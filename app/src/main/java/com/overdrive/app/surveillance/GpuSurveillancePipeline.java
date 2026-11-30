@@ -2125,6 +2125,10 @@ public class GpuSurveillancePipeline {
             logger.warn("Failed to wire encoder writing probe: " + e.getMessage());
         }
 
+        // Nothing reaches this encoder before start() (the recorder binds it
+        // there), so its drainer waits for start() instead of polling an idle
+        // codec, e.g. after a daemon restart with ACC OFF that resolves to NONE.
+        encoder.setDeferDrainerStart(true);
         encoder.init();
 
         // Seed the clip segment length from the shared recording config so the
@@ -2645,6 +2649,10 @@ public class GpuSurveillancePipeline {
             // Reinitialize if stopped (encoder/recorder were released)
             if (!initialized) {
                 init();
+            }
+            HardwareEventRecorderGpu startEncoder = encoder;
+            if (startEncoder != null) {
+                startEncoder.startDeferredDrainer();
             }
             requireCurrentCameraStartEpoch(startEpoch, "pipeline initialization");
             

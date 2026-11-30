@@ -42,8 +42,7 @@ import java.util.regex.Pattern;
  * Same pattern as {@link com.overdrive.app.trips.TripDatabase}: daemon UID
  * 2000 owns the file, app UID reads via the {@code /api/recordings} HTTP
  * surface (not direct JDBC). Cross-UID reads go through HTTP only —
- * {@code FILE_LOCK=SOCKET} is for cross-process coordination within the
- * daemon JVM, not cross-UID JDBC.
+ * {@code FILE_LOCK=FS} guards against a second process, not cross-UID JDBC.
  *
  * <p><b>Backward compat:</b>
  * <ul>
@@ -88,16 +87,16 @@ public final class RecordingsIndex {
     // lock file would otherwise block the next CameraDaemon boot with
     // "Locked by another process".
     //
-    // FILE_LOCK=SOCKET: process-level lock via a localhost socket, NOT
-    // suitable for cross-UID coordination. App UID never opens this DB
-    // directly; it reads via /api/recordings.
+    // FILE_LOCK=FS: kernel lock on the .mv.db against a second process, NOT
+    // cross-UID coordination. App UID never opens this DB directly; it reads
+    // via /api/recordings.
     // AUTO_COMPACT_FILL_RATE=0: idle-CPU tuning shared by all H2 stores.
     // Disables background MVStore compaction loop while parked, saving ~25% CPU.
     // AUTO_COMPACT_FILL_RATE=0 keeps idle CPU near zero, so dead MVStore chunks
     // are reclaimed at startup via SHUTDOWN COMPACT once the file exceeds 32 MiB.
     private static final long COMPACT_THRESHOLD_BYTES = 32L * 1024L * 1024L;
     private static final String JDBC_URL = "jdbc:h2:file:" + DB_PATH +
-            ";FILE_LOCK=SOCKET;TRACE_LEVEL_FILE=0;DB_CLOSE_ON_EXIT=FALSE" +
+            ";FILE_LOCK=FS;TRACE_LEVEL_FILE=0;DB_CLOSE_ON_EXIT=FALSE" +
             ";AUTO_COMPACT_FILL_RATE=0;WRITE_DELAY=5000";
 
     // Filename patterns mirror RecordingsApiHandler exactly. Kept in sync

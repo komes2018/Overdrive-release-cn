@@ -365,6 +365,14 @@ public class HardwareEventRecorderGpu {
     private static H264ByteRingBuffer sharedPreRecordBuffer;
     private static int sharedPreRecordBudgetBytes = 0;  // actual size of allocated ring, 0 if none
     private static final Object bufferLock = new Object();
+    // Encoders attached to sharedPreRecordBuffer, and when the count last reached zero.
+    // Once no encoder has held the ring for SHARED_RING_IDLE_RELEASE_MS it is dropped
+    // (tens of MB of Java heap); the next init() allocates it again on the cold path.
+    // Guarded by bufferLock.
+    private static int sharedRingUsers = 0;
+    private static long sharedRingIdleSinceMs = 0L;
+    static final long SHARED_RING_IDLE_RELEASE_MS = 120_000L;
+    private static java.util.concurrent.ScheduledThreadPoolExecutor sharedRingReleaser;
     // Java-heap headroom that must REMAIN after a shared-ring regrow. On Android
     // a direct ByteBuffer is heap-backed (byte[]), so the old and new arenas are
     // both heap-resident until the next GC reclaims the old one. The margin keeps
@@ -448,6 +456,8 @@ public class HardwareEventRecorderGpu {
      * GC); shared references just get unhooked, leaving the static buffer
      * alive for the next encoder. */
     private boolean preRecordBufferIsInstance = false;
+    /** This encoder is counted in sharedRingUsers. */
+    private boolean holdsSharedRing = false;
     // Volatile + accessed only under startStopLock for read-modify-write safety.
     // Concurrent triggerEventRecording calls (e.g., RecordingModeManager + the
     // deferred-format listener thread firing in the same window) used to both
@@ -1287,6 +1297,15 @@ public class HardwareEventRecorderGpu {
     private volatile boolean drainerRunning = false;
     private Thread drainerThread;
     private static final int DRAIN_INTERVAL_MS = 16;  // ~60Hz cadence, matches frame arrival rate
+    // Drainer thread: block in the codec for up to 50 ms (under one frame at 15 fps),
+    // so an idle wait is one codec round trip instead of 10 ms polls plus sleeps.
+    // It also bounds how long a stop waits for an idle drainer: the native dequeue
+    // is not interruptible, and camera close stops both drainers in turn.
+    static final long DRAINER_DEQUEUE_TIMEOUT_US = 50_000L;
+    // Synchronous final drain in closeEventRecording keeps its short wait.
+    static final long SYNC_DRAIN_DEQUEUE_TIMEOUT_US = 10_000L;
+    // Set by each drainEncoderInternal pass, read by its caller (same thread).
+    private boolean lastDrainPassWaitedInCodec;
     // Set by release() before its final stopDrainerThread() so any nested
     // close path (closeEventRecording → startDrainerThread) skips the
     // restart. Without this, release() and closeEventRecording fight: close
@@ -1320,6 +1339,12 @@ public class HardwareEventRecorderGpu {
     // abort the stop-before-close ordering exists to prevent. Same shape as
     // drainerRestartSuppressed (release()'s permanent-stop latch).
     private volatile boolean drainerSuppressedForCameraClose = false;
+
+    // Set before init() by the pipeline's own encoder. The daemon builds it at
+    // boot whatever the mode, and nothing can feed it before the pipeline starts,
+    // so init() leaves the drainer (and the disk writer it starts) to
+    // startDeferredDrainer() instead of polling an idle codec until then.
+    private volatile boolean deferDrainerStart = false;
 
     // TERMINAL latch (audit follow-up): set when EITHER worker (codec drainer,
     // disk writer) fails its verified stop. A wedged worker cannot be recovered
@@ -2175,6 +2200,10 @@ public class HardwareEventRecorderGpu {
                     }
                 }
                 preRecordBuffer = sharedPreRecordBuffer;
+                if (preRecordBuffer != null && !holdsSharedRing) {
+                    holdsSharedRing = true;
+                    noteSharedRingAttached();
+                }
             }
         } else {
             logger.info("Pre-record buffer disabled (stream-only mode)");
@@ -2182,7 +2211,11 @@ public class HardwareEventRecorderGpu {
         }
 
         // SOTA: Start background drainer thread (moves SD card I/O off GL thread)
-        startDrainerThread();
+        if (deferDrainerStart) {
+            logger.info("Encoder drainer deferred until the pipeline starts");
+        } else {
+            startDrainerThread();
+        }
 
         logger.info("Encoder initialized successfully"
                 + (usePreRecordBuffer ? " (event pre-record="
@@ -2383,6 +2416,76 @@ public class HardwareEventRecorderGpu {
                     + (sharedPreRecordBudgetBytes / 1024 / 1024) + "MB: "
                     + allocationError.getMessage());
             return false;
+        }
+    }
+
+    /** An encoder attached to the shared ring. Package-visible for tests. */
+    static void noteSharedRingAttached() {
+        synchronized (bufferLock) {
+            sharedRingUsers++;
+        }
+    }
+
+    /**
+     * Bookkeeping for an encoder letting go of the shared ring. Package-visible for tests.
+     *
+     * @return true when no encoder holds the ring any more and the idle release is due.
+     */
+    static boolean noteSharedRingDetached(long nowMs) {
+        synchronized (bufferLock) {
+            if (sharedRingUsers > 0) sharedRingUsers--;
+            if (sharedRingUsers > 0 || sharedPreRecordBuffer == null) return false;
+            sharedRingIdleSinceMs = nowMs;
+            return true;
+        }
+    }
+
+    /** An encoder let go of the shared ring; schedule the idle check when none holds it. */
+    private static void onSharedRingDetached(long nowMs) {
+        if (!noteSharedRingDetached(nowMs)) return;
+        synchronized (bufferLock) {
+            try {
+                if (sharedRingReleaser == null) {
+                    sharedRingReleaser = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
+                        Thread t = new Thread(r, "PreRecordRingIdle");
+                        t.setDaemon(true);
+                        return t;
+                    });
+                    sharedRingReleaser.setKeepAliveTime(10, java.util.concurrent.TimeUnit.SECONDS);
+                    sharedRingReleaser.allowCoreThreadTimeOut(true);
+                }
+                sharedRingReleaser.schedule(() -> {
+                    // Return the arena now: the cameras have been off for 2 minutes, and an
+                    // uncollected ring would still count against the next init's heap check.
+                    if (releaseIdleSharedRing(android.os.SystemClock.elapsedRealtime())) {
+                        Runtime.getRuntime().gc();
+                    }
+                }, SHARED_RING_IDLE_RELEASE_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (RuntimeException e) {
+                logger.warn("Pre-record ring idle release not scheduled: " + e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Drops the shared ring when no encoder has held it for SHARED_RING_IDLE_RELEASE_MS.
+     * Its content is never carried into the next session (init() clears it), and a
+     * running export cursor keeps its own reference. Package-visible for tests.
+     *
+     * @return true when the ring was released.
+     */
+    static boolean releaseIdleSharedRing(long nowMs) {
+        synchronized (bufferLock) {
+            if (sharedRingUsers > 0 || sharedPreRecordBuffer == null
+                    || nowMs - sharedRingIdleSinceMs < SHARED_RING_IDLE_RELEASE_MS) {
+                return false;
+            }
+            logger.info("Releasing idle pre-record byte ring ("
+                    + (sharedPreRecordBudgetBytes / 1024 / 1024) + "MB): no encoder for "
+                    + (SHARED_RING_IDLE_RELEASE_MS / 1000) + "s");
+            sharedPreRecordBuffer = null;
+            sharedPreRecordBudgetBytes = 0;
+            return true;
         }
     }
 
@@ -4944,6 +5047,10 @@ public class HardwareEventRecorderGpu {
         //       to read from it.
         preRecordBuffer = null;
         preRecordBufferIsInstance = false;
+        if (holdsSharedRing) {
+            holdsSharedRing = false;
+            onSharedRingDetached(android.os.SystemClock.elapsedRealtime());
+        }
 
         // Drain the per-instance muxer packet pools. Without this drain,
         // a bitrate-only reinit (release → new encoder) leaves the old
@@ -5043,6 +5150,12 @@ public class HardwareEventRecorderGpu {
             // to 16 ms — at idle we converge to ~50 wakeups/s instead of
             // ~250, halving CPU at idle while preserving sub-frame
             // responsiveness when the encoder restarts producing.
+            //
+            // The first dequeue now blocks up to DRAINER_DEQUEUE_TIMEOUT_US
+            // (when recording/streaming/unseeded), so a pass that waited that long
+            // in the codec needs no sleep on top. The backoff stays for idle or
+            // early-returning passes (no active consumer, no encoder, codec error,
+            // writer abort, format change) so those cannot hot-spin.
             long emptyDrainSleepMs = 4L;
             int emptyDrainStreak = 0;
             final long minEmptySleepMs = 4L;
@@ -5050,10 +5163,14 @@ public class HardwareEventRecorderGpu {
             final long maxIdleEmptySleepMs = 250L;
             while (drainerRunning) {
                 try {
-                    int drained = drainEncoderInternal();
+                    int drained = drainEncoderInternal(DRAINER_DEQUEUE_TIMEOUT_US);
                     if (drained > 0) {
                         // Real work flowed — reset backoff and skip sleep.
-                        // Next iteration's 10 ms blocking dequeue paces us.
+                        // Next iteration's blocking dequeue paces us.
+                        emptyDrainStreak = 0;
+                        emptyDrainSleepMs = minEmptySleepMs;
+                    } else if (lastDrainPassWaitedInCodec) {
+                        // The codec wait was the idle pacing; go straight back.
                         emptyDrainStreak = 0;
                         emptyDrainSleepMs = minEmptySleepMs;
                     } else {
@@ -5273,6 +5390,24 @@ public class HardwareEventRecorderGpu {
         if (!drainerRunning) {
             startDrainerThread();
             logger.info("Drainer restarted after camera reopen");
+        }
+    }
+
+    /** Before init(): leave the drainer to {@link #startDeferredDrainer()}. */
+    public void setDeferDrainerStart(boolean defer) {
+        deferDrainerStart = defer;
+    }
+
+    /**
+     * Pipeline start: starts the drainer init() deferred. A no-op when it is
+     * already running. Unlike restartDrainerAfterCameraClose() it keeps the
+     * release latch, so it can never revive a released encoder.
+     */
+    public void startDeferredDrainer() {
+        if (!deferDrainerStart) return;
+        deferDrainerStart = false;
+        if (!drainerRunning) {
+            startDrainerThread();
         }
     }
     
@@ -5719,6 +5854,23 @@ public class HardwareEventRecorderGpu {
      *         not new frames produced by the encoder this tick).
      */
     private int drainEncoderInternal() {
+        return drainEncoderInternal(SYNC_DRAIN_DEQUEUE_TIMEOUT_US);
+    }
+
+    /**
+     * True when a pass's first, blocking dequeue really waited in the codec:
+     * it timed out with nothing to hand back after most of its timeout. A codec
+     * that answers "try again" early does not count, so the drainer keeps its
+     * backoff sleep instead of spinning on it.
+     */
+    static boolean drainPassWaitedInCodec(int firstResult, long timeoutUs, long waitedNs) {
+        return firstResult == MediaCodec.INFO_TRY_AGAIN_LATER
+            && timeoutUs > 0
+            && waitedNs >= timeoutUs * 1000L / 2L;
+    }
+
+    private int drainEncoderInternal(long firstDequeueTimeoutUs) {
+        lastDrainPassWaitedInCodec = false;
         if (encoder == null) {
             return 0;
         }
@@ -5863,8 +6015,13 @@ public class HardwareEventRecorderGpu {
             int outputBufferIndex;
             try {
                 boolean activeOrUnseeded = recording || isWritingToFile || !streamCallbacks.isEmpty() || savedFormat == null;
-                long dequeueTimeoutUs = (firstDequeue && activeOrUnseeded) ? 10_000L : 0L;
+                long dequeueTimeoutUs = (firstDequeue && activeOrUnseeded) ? firstDequeueTimeoutUs : 0L;
+                long waitStartNs = firstDequeue ? System.nanoTime() : 0L;
                 outputBufferIndex = encoder.dequeueOutputBuffer(bufferInfo, dequeueTimeoutUs);
+                if (firstDequeue) {
+                    lastDrainPassWaitedInCodec = drainPassWaitedInCodec(outputBufferIndex,
+                        dequeueTimeoutUs, System.nanoTime() - waitStartNs);
+                }
                 firstDequeue = false;
             } catch (Exception e) {
                 // Encoder may have been released

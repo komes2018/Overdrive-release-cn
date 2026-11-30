@@ -1796,28 +1796,49 @@ BYD.events = {
     async _persistWatched(rec, key) {
         if (this._watchActiveKey !== key || rec.watched) return;
         this._watchActiveKey = null;
-        try {
-            const response = await fetch('/api/recordings/id/' + encodeURIComponent(rec.id)
-                    + '/watched', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ sizeBytes: rec.size, mp4Mtime: rec.mp4Mtime })
-            });
-            if (!response.ok) throw new Error('HTTP ' + response.status);
-            const result = await response.json();
-            if (!result.success) throw new Error('Watched status not saved');
-            rec.watched = true;
-            const current = this.findRecording(key);
-            if (current && current.id === rec.id && current.size === rec.size
-                    && current.mp4Mtime === rec.mp4Mtime) {
-                current.watched = true;
-                document.querySelectorAll('.recording-card[data-recording-key]').forEach(card => {
-                    if (card.dataset.recordingKey === key) card.classList.add('watched');
+        const retryDelays = [1000, 2000, 4000];
+        let lastError = null;
+        for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+            try {
+                const response = await fetch('/api/recordings/id/' + encodeURIComponent(rec.id)
+                        + '/watched', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sizeBytes: rec.size, mp4Mtime: rec.mp4Mtime })
                 });
+                if (!response.ok) {
+                    const retryable = response.status === 404 || response.status === 408
+                        || response.status === 429 || response.status >= 500;
+                    if (!retryable || attempt === retryDelays.length) {
+                        lastError = new Error('HTTP ' + response.status);
+                        break;
+                    }
+                } else {
+                    const result = await response.json();
+                    if (result && result.success) {
+                        rec.watched = true;
+                        const current = this.findRecording(key);
+                        if (current && current.id === rec.id && current.size === rec.size
+                                && current.mp4Mtime === rec.mp4Mtime) {
+                            current.watched = true;
+                            document.querySelectorAll('.recording-card[data-recording-key]').forEach(card => {
+                                if (card.dataset.recordingKey === key) card.classList.add('watched');
+                            });
+                        }
+                        return true;
+                    }
+                    lastError = new Error('Watched status not saved');
+                    if (attempt === retryDelays.length) break;
+                }
+            } catch (error) {
+                lastError = error;
+                if (attempt === retryDelays.length) break;
             }
-        } catch (error) {
-            console.warn('[events] Unable to persist watched state:', error);
+            await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
         }
+        console.warn('[events] Unable to persist watched state:', lastError);
+        return false;
     },
 
     playVideo(recordingKey) {

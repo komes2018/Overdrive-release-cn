@@ -76,7 +76,7 @@ class RoadSenseStore private constructor() {
 
         /**
          * JDBC URL — identical flag set to SocHistoryDatabase:
-         *  • FILE_LOCK=SOCKET     — socket lock, the real cross-process safety net.
+         *  • FILE_LOCK=FS         — kernel lock on the .mv.db, the cross-process guard.
          *  • TRACE_LEVEL_FILE=0   — no .trace.db spew.
          *  • DB_CLOSE_ON_EXIT=FALSE — we drive shutdown from [stop]; H2's JVM
          *    shutdown hook must not race our explicit close (the "Database is
@@ -88,7 +88,7 @@ class RoadSenseStore private constructor() {
         // AUTO_COMPACT_FILL_RATE=50: idle-CPU tuning shared by all seven H2
         // stores (see SocHistoryDatabase.JDBC_URL for the rationale).
         private const val JDBC_URL =
-            "jdbc:h2:file:$DB_PATH;FILE_LOCK=SOCKET;TRACE_LEVEL_FILE=0;DB_CLOSE_ON_EXIT=FALSE" +
+            "jdbc:h2:file:$DB_PATH;FILE_LOCK=FS;TRACE_LEVEL_FILE=0;DB_CLOSE_ON_EXIT=FALSE" +
                 ";AUTO_COMPACT_FILL_RATE=0;WRITE_DELAY=5000"
 
         private const val TABLE = "roadsense_hazards"

@@ -373,8 +373,8 @@ android {
         // value (e.g. `-PoverdriveVersionName=27.4 -PoverdriveVersionCode=12`)
         // without a source edit per release; the defaults track the current
         // rolling head so a plain local build is still accurate.
-        versionCode = (project.findProperty("overdriveVersionCode") as? String)?.toIntOrNull() ?: 49946
-        versionName = (project.findProperty("overdriveVersionName") as? String) ?: "49.9.46"
+        versionCode = (project.findProperty("overdriveVersionCode") as? String)?.toIntOrNull() ?: 49947
+        versionName = (project.findProperty("overdriveVersionName") as? String) ?: "49.9.47"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         
         // Note: abiFilters removed - using splits.abi instead for size optimization
@@ -644,17 +644,20 @@ dependencies {
     
     implementation(libs.androidx.work.runtime.ktx)
     
-    // TensorFlow Lite for AI inference. CPU-only (XNNPACK) — GPU delegate
+    // LiteRT (formerly TensorFlow Lite) for AI inference. CPU-only (XNNPACK) — GPU delegate
     // intentionally removed: on Adreno 610 (unified-memory SoC) concurrent
     // OpenCL inference and the H.265 hardware encoder share one DDR bus,
     // producing 200–300 ms eglSwapBuffers stalls during recording. CPU
     // inference is the only physical bypass for the bandwidth contention.
     // See YoloDetector.kt for the full mechanism comment.
-    implementation("org.tensorflow:tensorflow-lite:2.14.0")
-    implementation("org.tensorflow:tensorflow-lite-support:0.4.4")
+    // LiteRT 1.x is the same runtime under its new coordinates (package org.tensorflow.lite
+    // unchanged). From this line on, XNNPACK also runs convolutions with INT8 weights and
+    // float activations, which is what the shipped yolo26n is made of.
+    implementation("com.google.ai.edge.litert:litert:1.4.2")
+    implementation("com.google.ai.edge.litert:litert-support:1.4.2")
     
     // OkHttp for Telegram HTTP client with proxy support
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.1")
     
     // Encrypted SharedPreferences for secure token/owner storage
     implementation("androidx.security:security-crypto:1.1.0-alpha06")

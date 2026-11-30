@@ -105,24 +105,29 @@ jobs:
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event.inputs.publish_release == 'true')
         with:
           tag_name: "v${{ env.APP_VERSION }}-cn-sec"
-          name: "OverDrive v${{ env.APP_VERSION }} - 修复老车机WebView设定卡死并默认国内BYD云，含导航栏与蓝牙自动化修复"
+          name: "OverDrive v${{ env.APP_VERSION }} - 底层性能与功耗减半优化、H2 锁与落盘防丢加固及稳定性全面修复"
           body: |
-            ## OverDrive v${{ env.APP_VERSION }} 定制版（老车机 WebView 兼容性修复 + BYD 云默认国内与常用地区置顶）
+            ## OverDrive v${{ env.APP_VERSION }} 定制版（P0 安全加固 · LiteRT 1.4.2 降载 · H2 防损坏 · 功耗与稳定性优化）
 
-            ### 🩹 1. 老车机 WebView 兼容性与 BYD 云体验修复（v${{ env.APP_VERSION }}）
-            - **修复 DiLink 3/4（如元 Plus / Atto 3）车机端无法点击设定页的问题**：移除 `surveillance.js` 与 `about.html` 中不兼容 Chrome < 80 WebView 的 ES2020 可选链（`?.`）语法，并刷新页面脚本缓存标识（`survtoggle10`），彻底解决车机端「哨兵监控」「BYD 云」「通知」页面因脚本解析失败而停留在锁定状态、只能通过手机浏览器修改设置的问题；
-            - **BYD 云默认国家/服务器改为中国大陆（`CN`）**：未配置时默认选中中国大陆服务器，同时在中文界面为国家下拉框补充中文名称并将 `中国大陆 (CN)`、`中国香港 (HK)`、`中国澳门 (MO)`、`新加坡 (SG)` 置顶方便查找，不影响已有国内或海外/港澳账号配置。
+            ### 🚀 1. 推理与功耗大幅下降（v${{ env.APP_VERSION }} 核心优化）
+            - **升级推理引擎至 LiteRT 1.4.2 + 零分配输入复用**：集成 `com.google.ai.edge.litert:1.4.2` 与 `NormalizedRgbInput`，复用 YOLO 归一化浮点缓冲，降低常态检测 CPU 占用与 GC 抖动；
+            - **行车自动释放 YOLO / 熄火空闲卸载**：ACC 上电行车时释放 YOLO 检测器并归还缓存资源；`NONE` 模式下驻车未布防或行车空闲 5 分钟自动卸载模型并在重新布防时按需重载；
+            - **编码器延迟启动与长超时阻塞出队 + 空闲退避**：`GpuSurveillancePipeline` 启动前不再空转 `GpuEncoderDrainer`，出队超时调优至 `50ms` 并保留驻车无录制 `250ms` 退避，显著降低后台唤醒；
+            - **预录环形缓冲按需释放 & 守护进程堆上限提升**：无使用者空闲 2 分钟自动释放共享预录 ring 内存，启动时提升小堆上限并记录 GC 统计；
+            - **配置内容增量校验 + DiLink 3/4 `VehicleSignalHub`**：`UnifiedConfigManager` 守护进程 UID=2000 增加只读字节比对避免每秒重复解析 JSON；DiLink 3/4 转速/车速/刹车/档位通过 `VehicleSignalHub` 150ms 内多路复用，减少重复 Binder 调用。
 
-            ### 🩹 2. 界面与导航栏修复（继承自 v49.9.45）
-            - 消除左侧导航栏「行程」与「自动化」之间的空白占位间隙（`railDestRoadSense` / `railDestMap`）。
+            ### 🛡️ 2. 存储安全与稳定性加固（v${{ env.APP_VERSION }}）
+            - **H2 全库切换 `FILE_LOCK=FS` + 用户数据库提交点保护**：所有 8 个 H2 数据库启用 `FILE_LOCK=FS`（保持 `AUTO_COMPACT_FILL_RATE=0`），用户记录库（SoC/通知/驻车/行程/GroundTruth）移除延迟写入并通过 `H2CommitPoint` 保障提交落盘；
+            - **Config 缓存先拷贝后修改**：`UnifiedConfigManager`、`NavMapConfig`、`RecordingModeManager`、`SurveillanceApiHandler` 写入前拷贝分段 JSON，避免写入失败污染内存缓存；
+            - **目录监听降噪 & GL 资源回滚**：`RecordingsIndexFileWatcher` 移除高开销 `MODIFY` 事件监听；`GpuDownscaler` `initDirectFbo()` 失败自动调用 `releaseDirectResources()`；
+            - **接口与边界修复**：`AbrpApiHandler`/`MqttApiHandler` 通过 `DaemonIpcHttpProxy` 剥离注入字段，OkHttp 升级至 `4.12.1`；HTTP 未写响应异常统一返回 500 JSON，`/api/surveillance/impact/status` 校验 JSON；`TelegramBotDaemon` 解析异常回包 `Invalid JSON`，`TcpCommandServer` 停止中断睡眠；`NetworkMonitor` 过滤 `-127`/`0` 无效 RSSI；Web 已看状态写入增加 3 次指数退避重试（兼容 DiLink 3/4 老 WebView）。
 
-            ### ⚡ 3. 任务自动化蓝牙能力（继承自 v49.9.44）
-            - 支持蓝牙信号强度 `btRssi`（dBm）、蓝牙靠近区域 `btProximity`（`near` / `transition` / `away` / `unknown`）触发器与条件判断，以及已配对蓝牙设备下拉选择。
+            ### 🩹 3. 历史功能继承（v49.9.43 ~ v49.9.46）
+            - **兼容 DiLink 3/4 老车机 WebView & BYD 云默认中国大陆（CN）**，常用地区置顶（v49.9.46）；
+            - **消除左侧导航栏空白间隙**（v49.9.45）；
+            - **自动化蓝牙 RSSI / 靠近区域 & 靠近感知解闭锁修复**（v49.9.43 ~ v49.9.44）。
 
-            ### 🔧 4. 靠近感知（自动解闭锁）完整修复（继承自 v49.9.43）
-            - 补齐 `com.overdrive.app.remoteaccess` 蓝牙 RSSI 采样、驻车蓝牙重连、车钥匙 CAN `0x180` 监听及 `RemoteKeyControl` 4 字节固定帧头修复。
-
-            ### 🔒 5. 签名与升级说明
+            ### 🔒 4. 签名与升级说明
             - 沿用独立车机永久密钥签名（SHA-256 指纹锁死校验），支持应用内检查更新直接覆盖，或通过两步法 `adb push` + `pm install -r` 无损升级。
           files: release-assets/*.apk
         env:

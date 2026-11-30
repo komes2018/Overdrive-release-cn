@@ -406,13 +406,17 @@ public class HttpServer {
     }
 
     private void handleClient(Socket client) {
+        ResponseTrackingOutputStream trackedOut = null;
+        // Only a routed HTTP request gets an error reply; idle or upgraded sockets do not.
+        boolean routed = false;
         try {
             client.setSoTimeout(15000);
             // Force UTF-8 so the body byte-count loop below is deterministic.
             // The platform default on Android is UTF-8 anyway, but pinning it
             // here removes the implicit dependency on the JVM property.
             BufferedReader reader = new BufferedReader(new InputStreamReader(client.getInputStream(), "UTF-8"));
-            OutputStream out = new BufferedOutputStream(client.getOutputStream());
+            trackedOut = new ResponseTrackingOutputStream(new BufferedOutputStream(client.getOutputStream()));
+            OutputStream out = trackedOut;
 
             String requestLine = reader.readLine();
             if (requestLine == null) {
@@ -593,6 +597,7 @@ public class HttpServer {
                 }
                 body = sb.toString();
             }
+            routed = true;
 
             String[] parts = requestLine.split(" ");
             if (parts.length < 2) {
@@ -624,6 +629,7 @@ public class HttpServer {
                     || wsPathOnly.equals(RemoteDevViewWebSocketStream.PATH))
                     && websocketKey != null
                     && "websocket".equalsIgnoreCase(upgradeHeader)) {
+                routed = false;
                 if (GenAiRequestSecurity.isGenAiPath(wsPathOnly)
                         && !GenAiRequestSecurity.isAllowedOrigin(
                                 originHeader, hostHeader, forwardedHostHeader)) {
@@ -940,6 +946,11 @@ public class HttpServer {
             }
         } catch (Exception e) {
             CameraDaemon.log("HTTP error: " + e.getMessage());
+            if (routed && trackedOut != null && !trackedOut.hasWritten()) {
+                try {
+                    HttpResponse.sendJsonError(trackedOut, "Internal server error");
+                } catch (Exception ignored) { /* peer may have disconnected */ }
+            }
         } finally {
             try { client.close(); } catch (Exception e) {}
         }
@@ -2572,4 +2583,34 @@ public class HttpServer {
     public static void setRecordingBitrateStatic(String bitrate) { QualitySettingsApiHandler.setRecordingBitrateStatic(bitrate); }
     public static void setRecordingCodecStatic(String codec) { QualitySettingsApiHandler.setRecordingCodecStatic(codec); }
     public static void persistSettingsStatic() { QualitySettingsApiHandler.persistSettings(); }
+
+    /** Tracks whether any response bytes reached the underlying stream. */
+    private static final class ResponseTrackingOutputStream extends java.io.FilterOutputStream {
+        private boolean written = false;
+
+        ResponseTrackingOutputStream(OutputStream out) {
+            super(out);
+        }
+
+        boolean hasWritten() {
+            return written;
+        }
+
+        @Override
+        public void write(int b) throws java.io.IOException {
+            written = true;
+            out.write(b);
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) throws java.io.IOException {
+            if (len > 0) written = true;
+            out.write(b, off, len);
+        }
+
+        @Override
+        public void flush() throws java.io.IOException {
+            out.flush();
+        }
+    }
 }

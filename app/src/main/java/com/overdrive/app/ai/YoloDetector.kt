@@ -5,7 +5,6 @@ import com.overdrive.app.logging.DaemonLogger
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.support.common.FileUtil
-import org.tensorflow.lite.support.common.ops.NormalizeOp
 import org.tensorflow.lite.support.image.ImageProcessor
 import org.tensorflow.lite.support.image.TensorImage
 import org.tensorflow.lite.support.image.ops.ResizeOp
@@ -186,10 +185,10 @@ class YoloDetector(private val context: Context) {
     private var outputElements = 84 * 8400
     private var int8OutputBuffer: ByteArray? = null  // raw output for int8 path
 
-    // SOTA: Native C++ image processor (SIMD-accelerated bilinear resize
-    // + optional normalize). Built lazily in init() once we know the
-    // input tensor dtype.
+    // Preserve the support library's bilinear resize for non-native sizes.
+    // FP32 normalization is handled separately without per-call tensor allocation.
     private var imageProcessor: ImageProcessor? = null
+    private var normalizedInput: NormalizedRgbInput? = null
     
     // COCO class IDs
     companion object {
@@ -266,6 +265,10 @@ class YoloDetector(private val context: Context) {
             // versus the encoder/drainer (nice -2) keeps the encoder fed
             // even when YOLO threads happen to land on the same physical
             // core.
+            // setNumThreads reaches only the kernels XNNPACK leaves out (33 of 435 nodes on
+            // yolo26n with LiteRT 1.4). The default XNNPACK delegate itself runs on one
+            // thread, the cheapest choice measured on DiLink 3 at the 500 ms AI cadence:
+            // 2-4 threads cut latency but raise CPU by 60-140%.
             try {
                 val cpuOptions = Interpreter.Options()
                 cpuOptions.setNumThreads(4)
@@ -336,23 +339,13 @@ class YoloDetector(private val context: Context) {
                 return false
             }
 
-            // Build the preprocessing pipeline that matches the model's
-            // expected input dtype:
-            //   - FP32 model: resize + normalize (0..255 -> 0.0..1.0)
-            //   - INT8 model: resize only; the interpreter's embedded
-            //     input quantization params handle the uint8 -> int8 mapping
-            //     internally with no host-side normalize step.
+            // Preserve bilinear resize for inputs that need it. The FP32 path
+            // uses a reusable direct buffer instead of NormalizeOp's new tensors.
             inputImageBuffer = TensorImage(DataType.UINT8)
-            imageProcessor = if (inputIsQuantized) {
-                ImageProcessor.Builder()
-                    .add(ResizeOp(inputSize, inputSize, ResizeOp.ResizeMethod.BILINEAR))
-                    .build()
-            } else {
-                ImageProcessor.Builder()
-                    .add(ResizeOp(inputSize, inputSize, ResizeOp.ResizeMethod.BILINEAR))
-                    .add(NormalizeOp(0f, 255f))
-                    .build()
-            }
+            imageProcessor = ImageProcessor.Builder()
+                .add(ResizeOp(inputSize, inputSize, ResizeOp.ResizeMethod.BILINEAR))
+                .build()
+            normalizedInput = null
 
             // Pre-allocate output buffer sized to the actual tensor layout+dtype
             // (outputElements was computed from the probed shape above).
@@ -434,30 +427,33 @@ class YoloDetector(private val context: Context) {
         synchronized(interpLock) {
             val interp = interpreter ?: return emptyList()
 
-            // Reuse the shaped TensorBuffer across calls. Re-allocate only on
-            // dimension change (rare). Same for the float output array.
-            var sb = shapedBuffer
-            if (sb == null || shapedBufferW != width || shapedBufferH != height) {
-                sb = TensorBuffer.createFixedSize(intArrayOf(height, width, 3), DataType.UINT8)
-                shapedBuffer = sb
-                shapedBufferW = width
-                shapedBufferH = height
+            val modelInput = if (!inputIsQuantized && width == inputSize && height == inputSize
+                    && processedData.size == inputSize * inputSize * 3) {
+                // An opaque RGB image already at model resolution needs no
+                // Bitmap round-trip or identity resize.
+                floatInput().prepare(processedData)
+            } else {
+                // Reuse the shaped TensorBuffer across calls. Re-allocate only on
+                // dimension change (rare).
+                val cached = shapedBuffer
+                val sb = if (cached == null || shapedBufferW != width || shapedBufferH != height) {
+                    TensorBuffer.createFixedSize(intArrayOf(height, width, 3), DataType.UINT8).also {
+                        shapedBuffer = it
+                        shapedBufferW = width
+                        shapedBufferH = height
+                    }
+                } else cached
+                sb.loadBuffer(ByteBuffer.wrap(processedData))
+                inputImageBuffer!!.load(sb)
+                val resized = imageProcessor!!.process(inputImageBuffer).buffer
+                if (inputIsQuantized) resized else floatInput().prepare(resized)
             }
-            sb.loadBuffer(ByteBuffer.wrap(processedData))
-
-            inputImageBuffer!!.load(sb)
-
-            // SOTA: Process with native C++ ops. Pipeline differs by model
-            // dtype: FP32 path normalizes 0..255 -> 0.0..1.0; INT8 path is
-            // resize-only and the interpreter's input quantization handles
-            // the uint8 mapping internally.
-            val tensorImage = imageProcessor!!.process(inputImageBuffer)
 
             // Run inference (CPU XNNPACK). interp.run() blocks until the
             // last layer is computed; there's no async/queue model on the
             // CPU backend (unlike the previous GPU delegate).
             outputBuffer!!.rewind()
-            interp.run(tensorImage.buffer, outputBuffer)
+            interp.run(modelInput, outputBuffer)
             outputBuffer!!.rewind()
 
             var fo = floatOutput
@@ -1113,6 +1109,32 @@ class YoloDetector(private val context: Context) {
         return if (unionArea > 0) interArea.toFloat() / unionArea else 0f
     }
     
+    // Accessed only under interpLock; reused until close or model re-init.
+    private fun floatInput(): NormalizedRgbInput {
+        val cached = normalizedInput
+        if (cached != null) return cached
+        return NormalizedRgbInput(inputSize * inputSize * 3).also { normalizedInput = it }
+    }
+
+    /**
+     * Drop the Java-heap input/output scratch (FP32 input tensor,
+     * resize bitmap, output copy) while keeping the interpreter. Every buffer is
+     * re-created lazily inside detect() under interpLock before it is used.
+     */
+    fun releaseScratchBuffers() {
+        synchronized(interpLock) {
+            if (interpreter == null) return
+            inputImageBuffer = TensorImage(DataType.UINT8)
+            shapedBuffer = null
+            shapedBufferW = -1
+            shapedBufferH = -1
+            floatOutput = null
+            boxesScratch = null
+            nmsScratch = null
+            normalizedInput = null
+        }
+    }
+
     /**
      * Clean up resources
      */
@@ -1130,6 +1152,7 @@ class YoloDetector(private val context: Context) {
             floatOutput = null
             boxesScratch = null
             nmsScratch = null
+            normalizedInput = null
         }
     }
 }
