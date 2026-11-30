@@ -20,6 +20,8 @@ import org.junit.Test;
 /** Pins the display-only translation codes to the English catalog the page renders them with. */
 public class RemoteAccessMessageCodesTest {
 
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\w+)\\}");
+
     @Test
     public void nestedPhrasesAndDetailAreReported() throws Exception {
         RemoteAccessMessageCodes.Code code = RemoteAccessMessageCodes.classify(
