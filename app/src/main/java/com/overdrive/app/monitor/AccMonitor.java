@@ -34,6 +34,7 @@ public class AccMonitor {
     // it stays unrecorded for the rest of the drive.
     private static volatile boolean accOnAuthoritative = false;
     private static volatile long accStateUpdatedAtElapsedMs;
+    private static volatile long lastAccOnEdgeElapsedMs;
     private static final long DILINK5_SAFETY_STATE_MAX_AGE_MS = 15_000L;
 
     // DiLink 5 car_service power-mode dump source: ACC-OFF admission dampener.
@@ -157,6 +158,11 @@ public class AccMonitor {
         return inSentryMode;
     }
 
+    /** elapsedRealtime of the latest OFF→ON edge, or the first ON report (0 = none this process). */
+    public static long lastAccOnEdgeElapsedMs() {
+        return lastAccOnEdgeElapsedMs;
+    }
+
     /**
      * True iff setAccState() has been called at least once since process
      * start — i.e. we have an authoritative reading from AccSentryDaemon
@@ -246,6 +252,7 @@ public class AccMonitor {
     private static void notifyAccEdge(boolean isAccOn) {
         if (lastEdgeState == (isAccOn ? 1 : 0)) return;  // no real transition
         lastEdgeState = isAccOn ? 1 : 0;
+        if (isAccOn) lastAccOnEdgeElapsedMs = android.os.SystemClock.elapsedRealtime();
         if (!isAccOn) {
             // Load-bearing ordering for BOTH legacy and DI5: every map/app stop
             // below may physically retire the OEM projection source. Detach

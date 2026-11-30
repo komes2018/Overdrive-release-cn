@@ -154,6 +154,7 @@ public class NetworkMonitor {
     }
 
     private static void readWifiDetailsAndroid() {
+        signalPercent = -1;
         try {
             WifiManager wm = (WifiManager) appContext.getSystemService(Context.WIFI_SERVICE);
             if (wm == null) {
@@ -178,7 +179,7 @@ public class NetworkMonitor {
                 wifiSsid = ssid;
             }
             int rssi = info.getRssi();
-            signalPercent = Math.max(0, Math.min(100, (rssi + 90) * 100 / 60));
+            signalPercent = signalPercentForRssi(rssi);
         } catch (Exception e) {
             CameraDaemon.log("NetworkMonitor: WifiInfo error: " + e.getMessage());
             wifiSsid = "WiFi";
@@ -311,11 +312,22 @@ public class NetworkMonitor {
         if (wpa.startsWith("RSSI=")) {
             try {
                 int rssi = Integer.parseInt(wpa.substring(5).trim());
-                signalPercent = Math.max(0, Math.min(100, (rssi + 90) * 100 / 60));
+                signalPercent = signalPercentForRssi(rssi);
                 return;
             } catch (NumberFormatException ignored) {}
         }
         signalPercent = -1;
+    }
+
+    private static int usableRssi(int rssi) {
+        return rssi > -127 && rssi < 0 ? rssi : Integer.MIN_VALUE;
+    }
+
+    /** Keep unavailable RSSI distinct from a genuine zero-percent signal. */
+    static int signalPercentForRssi(int rssi) {
+        int usable = usableRssi(rssi);
+        return usable == Integer.MIN_VALUE
+                ? -1 : Math.max(0, Math.min(100, (usable + 90) * 100 / 60));
     }
 
     // ==================== STATUS API ====================

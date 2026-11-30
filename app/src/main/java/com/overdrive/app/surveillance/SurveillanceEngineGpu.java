@@ -697,6 +697,19 @@ public class SurveillanceEngineGpu {
     private android.content.Context yoloContext = null;
     private android.content.res.AssetManager yoloAssetManager = null;
     
+    // Guards yoloDetector close/reload against engine release() and idle-unload ticks.
+    private final Object yoloLifecycleLock = new Object();
+    private boolean yoloReleased = false;
+    // Drive/parked-disarmed unload: YOLO only runs while armed with ACC off, so after
+    // YOLO_IDLE_RELEASE_MS of ACC on (disarmed) or parked+disarmed the interpreter is
+    // closed and enable() reloads it before arming. Guarded by yoloLifecycleLock.
+    private static final long YOLO_IDLE_RELEASE_MS = 5 * 60_000L;
+    private java.util.concurrent.ScheduledFuture<?> yoloIdleCheck = null;
+    private boolean yoloClosedForDrive = false;
+    // elapsedRealtime since when the loaded detector has been unused (engine
+    // disarmed); 0 while armed.
+    private long yoloIdleSinceMs = 0L;
+
     // Object detection filters (SOTA: Quadrant-relative height filter in YoloDetector)
     private float minObjectSize = 0.12f;  // 12% of QUADRANT height (~8m for person in 2x2 grid)
     private float aiConfidence = 0.25f;  // 25% confidence (lowered for debugging)
@@ -1884,6 +1897,7 @@ public class SurveillanceEngineGpu {
         }
         
         logger.info("Initialized surveillance engine (buffer=" + FRAME_SIZE + " bytes)");
+        scheduleYoloIdleCheck(YOLO_IDLE_RELEASE_MS);
 
         // Sweep orphan recordings: any .mp4 without a sibling hero .jpg is
         // either pre-fix legacy or a daemon-killed-mid-finalizer victim.
@@ -7916,15 +7930,23 @@ public class SurveillanceEngineGpu {
 
         // Unload YOLO when AI is now off; load lazily again on next call when re-enabled
         // (lazy re-init is handled where YoloDetector is constructed in init()).
-        if (!aiEnabled && yoloDetector != null) {
-            try {
-                yoloDetector.close();
-            } catch (Exception e) {
-                logger.warn("YoloDetector close failed: " + e.getMessage());
+        if (!aiEnabled) {
+            synchronized (yoloLifecycleLock) {
+                if (yoloIdleCheck != null) {
+                    yoloIdleCheck.cancel(false);
+                    yoloIdleCheck = null;
+                }
+                if (yoloDetector != null) {
+                    try {
+                        yoloDetector.close();
+                    } catch (Exception e) {
+                        logger.warn("YoloDetector close failed: " + e.getMessage());
+                    }
+                    yoloDetector = null;
+                    logger.info("YOLO detector closed: all object classes disabled by user");
+                }
             }
-            yoloDetector = null;
-            logger.info("YOLO detector closed: all object classes disabled by user");
-        } else if (aiEnabled && !hadAi) {
+        } else if (!hadAi) {
             logger.info("Object detection re-enabled; YOLO will be reloaded on next inference");
         }
 
@@ -7981,7 +8003,9 @@ public class SurveillanceEngineGpu {
      * regular runs both work. Idempotent and safe to call when AI is already loaded.
      */
     private void reloadYoloDetectorIfPossible() {
-        if (yoloDetector != null) return;
+        synchronized (yoloLifecycleLock) {
+            if (yoloReleased || yoloDetector != null) return;
+        }
         try {
             // Audit fix: construct + init() into a LOCAL and publish to the
             // field only after init() succeeds. Publishing first let a queued
@@ -7999,14 +8023,131 @@ public class SurveillanceEngineGpu {
             }
             boolean ok = candidate.init();
             if (ok) {
-                yoloDetector = candidate;
-                useObjectDetection = true;
+                synchronized (yoloLifecycleLock) {
+                    if (yoloReleased) {
+                        try { candidate.close(); } catch (Throwable ignored) {}
+                        return;
+                    }
+                    yoloDetector = candidate;
+                    useObjectDetection = true;
+                    yoloClosedForDrive = false;
+                }
                 logger.info("YOLO detector reloaded (object detection re-enabled)");
+                scheduleYoloIdleCheck(YOLO_IDLE_RELEASE_MS);
             } else {
                 logger.warn("YOLO reload failed");
             }
         } catch (Exception e) {
             logger.warn("YOLO reload threw: " + e.getMessage());
+        }
+    }
+
+    /** (Re)arms the one-shot drive/parked-idle unload check. No-op when nothing is loaded. */
+    private void scheduleYoloIdleCheck(long delayMs) {
+        synchronized (yoloLifecycleLock) {
+            if (yoloIdleCheck != null) yoloIdleCheck.cancel(false);
+            yoloIdleCheck = null;
+            if (yoloReleased || yoloDetector == null) return;
+            if (!active && yoloIdleSinceMs == 0L) {
+                yoloIdleSinceMs = android.os.SystemClock.elapsedRealtime();
+            }
+            try {
+                yoloIdleCheck = aiScheduler.schedule(this::yoloIdleCheckTick,
+                        Math.max(60_000L, delayMs), java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.RejectedExecutionException ignored) {
+                // Engine released.
+            }
+        }
+    }
+
+    /**
+     * ACC on and disarmed: drop the heap scratch (first tick, >=60 s), close the interpreter
+     * once ACC has been on for YOLO_IDLE_RELEASE_MS. Parked and disarmed: close it once
+     * unused for YOLO_IDLE_RELEASE_MS. Armed: keep it (disable() re-arms the check).
+     * Under stateTransitionLock so it can never close the detector between enable()'s reload
+     * and active=true.
+     */
+    private void yoloIdleCheckTick() {
+        synchronized (stateTransitionLock) {
+            synchronized (yoloLifecycleLock) {
+                yoloIdleCheck = null;
+                final YoloDetector det = yoloDetector;
+                if (yoloReleased || det == null || active) return;
+                long nextDelay = YOLO_IDLE_RELEASE_MS;
+                if (com.overdrive.app.monitor.AccMonitor.isAccOn()) {
+                    long onSince = com.overdrive.app.monitor.AccMonitor.lastAccOnEdgeElapsedMs();
+                    long onFor = onSince > 0
+                            ? android.os.SystemClock.elapsedRealtime() - onSince : 0;
+                    if (onSince > 0 && onFor >= YOLO_IDLE_RELEASE_MS) {
+                        try {
+                            det.close();
+                        } catch (Throwable t) {
+                            logger.warn("YoloDetector close failed: " + t.getMessage());
+                        }
+                        yoloDetector = null;
+                        yoloClosedForDrive = true;
+                        logger.info("YOLO detector closed: ACC on for " + (onFor / 1000)
+                                + " s with sentry disarmed (reloaded before next arm)");
+                        return;
+                    }
+                    try {
+                        det.releaseScratchBuffers();
+                    } catch (Throwable t) {
+                        logger.warn("YOLO scratch release failed: " + t.getMessage());
+                    }
+                    if (onSince > 0) nextDelay = YOLO_IDLE_RELEASE_MS - onFor;
+                } else {
+                    // Parked and disarmed: nothing runs YOLO until the next arm, which
+                    // reloads it (reloadYoloForArm).
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    long idleFor = yoloIdleSinceMs > 0L ? now - yoloIdleSinceMs : 0L;
+                    if (parkedYoloIdleExpired(yoloIdleSinceMs, now)) {
+                        try {
+                            det.close();
+                        } catch (Throwable t) {
+                            logger.warn("YoloDetector close failed: " + t.getMessage());
+                        }
+                        yoloDetector = null;
+                        yoloClosedForDrive = true;
+                        logger.info("YOLO detector closed: parked with sentry disarmed for "
+                                + (idleFor / 1000) + " s (reloaded before next arm)");
+                        return;
+                    }
+                    if (yoloIdleSinceMs > 0L) nextDelay = YOLO_IDLE_RELEASE_MS - idleFor;
+                }
+                scheduleYoloIdleCheck(nextDelay);
+            }
+        }
+    }
+
+    /** True once a parked, disarmed engine has left YOLO unused for YOLO_IDLE_RELEASE_MS. */
+    static boolean parkedYoloIdleExpired(long idleSinceMs, long nowMs) {
+        return idleSinceMs > 0L && nowMs - idleSinceMs >= YOLO_IDLE_RELEASE_MS;
+    }
+
+    /**
+     * Arm path: the drive/idle-unloaded detector is back before active=true and before
+     * any baseline seed. A failed reload degrades to motion-only like a failed
+     * cold-start load, and is retried on the next arm.
+     */
+    private void reloadYoloForArm() {
+        boolean needed;
+        synchronized (yoloLifecycleLock) {
+            if (yoloIdleCheck != null) yoloIdleCheck.cancel(false);
+            yoloIdleCheck = null;
+            yoloIdleSinceMs = 0L;
+            needed = yoloClosedForDrive && yoloDetector == null && !yoloReleased;
+        }
+        if (!needed) return;
+        if (continuousMode || !aiEnabled) return;
+        long t0 = android.os.SystemClock.elapsedRealtime();
+        reloadYoloDetectorIfPossible();
+        if (yoloDetector != null) {
+            logger.info("YOLO reloaded for arming in "
+                    + (android.os.SystemClock.elapsedRealtime() - t0) + " ms");
+        } else {
+            useObjectDetection = false;
+            logger.error("YOLO reload before arming failed - sentry runs motion-only this session");
         }
     }
     
@@ -11839,6 +11980,8 @@ public class SurveillanceEngineGpu {
             continuousMode = false;
         }
 
+        reloadYoloForArm();
+
         if (continuousMode) {
             // Plain rolling 4-cam recording: skip motion + YOLO + baseline
             // entirely. NativeMotion is not required, so don't gate on it.
@@ -12098,6 +12241,15 @@ public class SurveillanceEngineGpu {
     }
 
     private void disableLocked() {
+        synchronized (yoloLifecycleLock) {
+            // A real disarm, or the first stamp; a repeated disable() keeps the window.
+            if (active || yoloIdleSinceMs == 0L) {
+                yoloIdleSinceMs = android.os.SystemClock.elapsedRealtime();
+            }
+        }
+        // ACC-on disarm: drop YOLO scratch within a minute, unload it after the drive delay.
+        // Parked disarm: unload it after the same delay.
+        scheduleYoloIdleCheck(com.overdrive.app.monitor.AccMonitor.isAccOn() ? 0 : YOLO_IDLE_RELEASE_MS);
         // Sentry disarmed → publish surveillanceArmed=off (before the continuous-mode
         // early return so both modes emit it). try/catch — never blocks teardown.
         try {
@@ -13058,9 +13210,16 @@ public class SurveillanceEngineGpu {
         latestMosaicJpeg = null;
 
         // Clean up YOLO detector
-        if (yoloDetector != null) {
-            yoloDetector.close();
-            yoloDetector = null;
+        synchronized (yoloLifecycleLock) {
+            yoloReleased = true;
+            if (yoloIdleCheck != null) {
+                yoloIdleCheck.cancel(false);
+                yoloIdleCheck = null;
+            }
+            if (yoloDetector != null) {
+                yoloDetector.close();
+                yoloDetector = null;
+            }
         }
 
         currentFrame = null;
