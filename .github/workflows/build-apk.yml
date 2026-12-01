@@ -67,6 +67,9 @@ jobs:
           echo "Building OverDrive version: $VERSION (versionCode: $VERSION_CODE)"
           ./gradlew assembleDebug -PoverdriveVersionName="$VERSION" -PoverdriveVersionCode="$VERSION_CODE" -PoverdriveUpdateChannel=alpha --stacktrace --no-daemon
 
+      - name: Run Targeted Unit Tests
+        run: ./gradlew testDebugUnitTest --tests "com.overdrive.app.byd.StatisticManagerMileageTest" --tests "com.overdrive.app.byd.BydDataCollectorDiLink5TelemetryTest" --tests "com.overdrive.app.surveillance.ThumbnailFinalizationPolicyTest" --stacktrace --no-daemon
+
       - name: Verify APK signature fingerprint
         run: |
           APK=$(find app/build/outputs/apk -name "*.apk" | head -1)
@@ -105,25 +108,22 @@ jobs:
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event.inputs.publish_release == 'true')
         with:
           tag_name: "v${{ env.APP_VERSION }}-cn-sec"
-          name: "OverDrive v${{ env.APP_VERSION }} - 底层性能与功耗减半优化、H2 锁与落盘防丢加固及稳定性全面修复"
+          name: "OverDrive v${{ env.APP_VERSION }} - 修复手机仪表盘裁切与 1048575 里程异常、ROI 防区开启死锁、告警缩略图等比高清化及多语言错译"
           body: |
-            ## OverDrive v${{ env.APP_VERSION }} 定制版（P0 安全加固 · LiteRT 1.4.2 降载 · H2 防损坏 · 功耗与稳定性优化）
+            ## OverDrive v${{ env.APP_VERSION }} 定制版（手机仪表盘/里程过滤 · ROI 编辑器与对比度 · 告警缩略图等比高清化 · 繁简中文修正）
 
-            ### 🚀 1. 推理与功耗大幅下降（v${{ env.APP_VERSION }} 核心优化）
-            - **升级推理引擎至 LiteRT 1.4.2 + 零分配输入复用**：集成 `com.google.ai.edge.litert:1.4.2` 与 `NormalizedRgbInput`，复用 YOLO 归一化浮点缓冲，降低常态检测 CPU 占用与 GC 抖动；
-            - **行车自动释放 YOLO / 熄火空闲卸载**：ACC 上电行车时释放 YOLO 检测器并归还缓存资源；`NONE` 模式下驻车未布防或行车空闲 5 分钟自动卸载模型并在重新布防时按需重载；
-            - **编码器延迟启动与长超时阻塞出队 + 空闲退避**：`GpuSurveillancePipeline` 启动前不再空转 `GpuEncoderDrainer`，出队超时调优至 `50ms` 并保留驻车无录制 `250ms` 退避，显著降低后台唤醒；
-            - **预录环形缓冲按需释放 & 守护进程堆上限提升**：无使用者空闲 2 分钟自动释放共享预录 ring 内存，启动时提升小堆上限并记录 GC 统计；
-            - **配置内容增量校验 + DiLink 3/4 `VehicleSignalHub`**：`UnifiedConfigManager` 守护进程 UID=2000 增加只读字节比对避免每秒重复解析 JSON；DiLink 3/4 转速/车速/刹车/档位通过 `VehicleSignalHub` 150ms 内多路复用，减少重复 Binder 调用。
+            ### 🩹 1. 本次重点修复（v${{ env.APP_VERSION }}）
+            - **手机端仪表盘右侧裁切 & `1,048,575`（`0xFFFFF`）无效里程分割屏蔽**：修复 `@media (max-width: 768px)` 网格未设 `minmax(0, 1fr)` 与 `.dash-card` / `.dash-metric` 缺少 `min-width: 0` 导致核心车况右侧溢出的问题；在后端 `BydDataCollector.isUsableMileage()` 与前端 `renderOdometer` 过滤比亚迪 HAL 哨兵值 `1,048,575`（`0xFFFFF`）及超出总里程的异常 EV/HEV 分项，避免出现 `EV 1,048,575 km · HEV 1,048,575 km`；
+            - **移动检测防区（ROI）开启死锁与交互修复**：开启 ROI 时若当前防区网格全为 `0` 自动恢复全帧有效块后再保存，解决开关被服务端弹回关闭的死锁；为快照加载加入代际校验（`snapshotGenerations`）并在切换摄像头时立即重绘防止旧图回写覆盖；无实时预览图时提升选中态对比度；检查保存响应 `success === false`，统一使用 `_roiToast` 正确提示（`roi-schedule.js?v=4`）；
+            - **告警缩略图等比缩放、画质提升与标签防裁切**：`ThumbnailBuffer` 保持原始长宽比按长边 `640` 缩放（如 `320×240` 输出为 `640×480`，不再强行拉伸变形）、JPEG 质量提升至 `95`，并根据中文文本宽度对右边缘标注做钳位防裁切；
+            - **繁体/简体中文误译与缺失键修正**：修复 `zh-TW.json`（`events` 与 `roi` 中多处机翻错译并补齐 `roi.full_frame_off`）及 `zh-CN.json`（`prox_mid` / `deselect` / `legend_motion`）。
 
-            ### 🛡️ 2. 存储安全与稳定性加固（v${{ env.APP_VERSION }}）
-            - **H2 全库切换 `FILE_LOCK=FS` + 用户数据库提交点保护**：所有 8 个 H2 数据库启用 `FILE_LOCK=FS`（保持 `AUTO_COMPACT_FILL_RATE=0`），用户记录库（SoC/通知/驻车/行程/GroundTruth）移除延迟写入并通过 `H2CommitPoint` 保障提交落盘；
-            - **Config 缓存先拷贝后修改**：`UnifiedConfigManager`、`NavMapConfig`、`RecordingModeManager`、`SurveillanceApiHandler` 写入前拷贝分段 JSON，避免写入失败污染内存缓存；
-            - **目录监听降噪 & GL 资源回滚**：`RecordingsIndexFileWatcher` 移除高开销 `MODIFY` 事件监听；`GpuDownscaler` `initDirectFbo()` 失败自动调用 `releaseDirectResources()`；
-            - **接口与边界修复**：`AbrpApiHandler`/`MqttApiHandler` 通过 `DaemonIpcHttpProxy` 剥离注入字段，OkHttp 升级至 `4.12.1`；HTTP 未写响应异常统一返回 500 JSON，`/api/surveillance/impact/status` 校验 JSON；`TelegramBotDaemon` 解析异常回包 `Invalid JSON`，`TcpCommandServer` 停止中断睡眠；`NetworkMonitor` 过滤 `-127`/`0` 无效 RSSI；Web 已看状态写入增加 3 次指数退避重试（兼容 DiLink 3/4 老 WebView）。
+            ### 🚀 2. 底层性能、H2 与稳定性（继承自 v49.9.47）
+            - **LiteRT 1.4.2 推理降载 & 空闲卸载**：行车或 `NONE` 空闲按需释放 YOLO 与预录 ring 缓冲，编码器延迟启动与长超时退避降低功耗，`VehicleSignalHub` 复用 DiLink 3/4 信号；
+            - **H2 `FILE_LOCK=FS` + 提交点保护 & 配置先拷贝后写入**：全面防范数据库锁损与配置缓存污染，加强 HTTP/Daemon 边界异常处理。
 
-            ### 🩹 3. 历史功能继承（v49.9.43 ~ v49.9.46）
-            - **兼容 DiLink 3/4 老车机 WebView & BYD 云默认中国大陆（CN）**，常用地区置顶（v49.9.46）；
+            ### 🔧 3. 历史功能继承（v49.9.43 ~ v49.9.46）
+            - **兼容 DiLink 3/4 老车机 WebView & BYD 云默认中国大陆（CN）**（v49.9.46）；
             - **消除左侧导航栏空白间隙**（v49.9.45）；
             - **自动化蓝牙 RSSI / 靠近区域 & 靠近感知解闭锁修复**（v49.9.43 ~ v49.9.44）。
 

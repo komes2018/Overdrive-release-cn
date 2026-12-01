@@ -2,6 +2,12 @@
 // Tap or drag across blocks to toggle them. What you see = what the backend uses.
 // ES5 compatible. Toggle = UI only. Save = commits to backend.
 
+function _roiToast(m, t) {
+    if (window.BYD && BYD.utils && typeof BYD.utils.toast === 'function') BYD.utils.toast(m, t);
+    else if (window.BYD && BYD.core && typeof BYD.core.toast === 'function') BYD.core.toast(m, t);
+    else if (typeof window.showToast === 'function') window.showToast(m, t);
+}
+
 var RoiEditor = (function() {
     'use strict';
     var canvas, ctx, currentQuadrant = 0;
@@ -12,6 +18,7 @@ var RoiEditor = (function() {
     var savedBlocks = [null, null, null, null];
     var savedEnabled = [false, false, false, false];
     var snapshotImages = [null, null, null, null];
+    var snapshotGenerations = [0, 0, 0, 0];
     var canvasW = 640, canvasH = 480;
     function qName(q) {
         var keys = ['roi.cam_front', 'roi.cam_right', 'roi.cam_rear', 'roi.cam_left'];
@@ -73,6 +80,11 @@ var RoiEditor = (function() {
     function toggleRoi() {
         var cb = document.getElementById('roiEnabled');
         roiEnabledFlags[currentQuadrant] = cb ? cb.checked : false;
+        if (roiEnabledFlags[currentQuadrant] && activeCount() === 0) {
+            // SurveillanceApiHandler rejects an all-zero mask by flipping roiEnabled_* back to false;
+            // restore full-frame active blocks before auto-saving so re-enabling cannot deadlock.
+            for (var i = 0; i < TOTAL; i++) blocks[currentQuadrant][i] = 1;
+        }
         var c = document.getElementById('roiDrawingContent');
         if (c) c.style.display = roiEnabledFlags[currentQuadrant] ? 'block' : 'none';
         draw(); updateStatus(); updateUnsaved();
@@ -93,13 +105,23 @@ var RoiEditor = (function() {
         if (cb) cb.checked = roiEnabledFlags[q];
         var c = document.getElementById('roiDrawingContent');
         if (c) c.style.display = roiEnabledFlags[q] ? 'block' : 'none';
-        loadSnapshot(q); updateStatus(); updateUnsaved();
+        draw(); loadSnapshot(q); updateStatus(); updateUnsaved();
     }
 
     function loadSnapshot(q) {
+        // Ignore late responses from an earlier request for the same camera.
+        var generation = ++snapshotGenerations[q];
         var img = new Image(); img.crossOrigin = 'anonymous';
-        img.onload = function() { snapshotImages[q] = img; draw(); };
-        img.onerror = function() { snapshotImages[q] = null; draw(); };
+        img.onload = function() {
+            if (generation !== snapshotGenerations[q]) return;
+            snapshotImages[q] = img;
+            if (currentQuadrant === q) draw();
+        };
+        img.onerror = function() {
+            if (generation !== snapshotGenerations[q]) return;
+            snapshotImages[q] = null;
+            if (currentQuadrant === q) draw();
+        };
         img.src = '/api/surveillance/snapshot/' + q + '?t=' + Date.now();
     }
 
@@ -128,15 +150,17 @@ var RoiEditor = (function() {
                 var x = bx * bw, y = by * bh;
                 if (!b[idx]) {
                     // Inactive block — dim
-                    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+                    ctx.fillStyle = img ? 'rgba(0,0,0,0.5)' : 'rgba(0,0,0,0.65)';
                     ctx.fillRect(x, y, bw, bh);
                 } else {
-                    // Active block — subtle blue tint
-                    ctx.fillStyle = 'rgba(59,130,246,0.08)';
+                    // Active block — boost tint when no preview image so active vs cleared stays clear
+                    ctx.fillStyle = img ? 'rgba(59,130,246,0.08)' : 'rgba(59,130,246,0.22)';
                     ctx.fillRect(x, y, bw, bh);
                 }
                 // Grid lines
-                ctx.strokeStyle = b[idx] ? 'rgba(59,130,246,0.25)' : 'rgba(255,255,255,0.08)';
+                ctx.strokeStyle = b[idx]
+                    ? (img ? 'rgba(59,130,246,0.25)' : 'rgba(59,130,246,0.45)')
+                    : (img ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.12)');
                 ctx.lineWidth = 0.5;
                 ctx.strokeRect(x + 0.5, y + 0.5, bw - 1, bh - 1);
             }
@@ -193,14 +217,15 @@ var RoiEditor = (function() {
             .then(function(r) {
                 if (!r.ok) throw new Error('HTTP ' + r.status);
                 return r.json();
-            }).then(function() {
+            }).then(function(d) {
+                if (d && d.success === false) throw new Error(d.error || 'save_failed');
                 savedBlocks[currentQuadrant] = blocks[currentQuadrant].slice();
                 savedEnabled[currentQuadrant] = roiEnabledFlags[currentQuadrant];
                 updateUnsaved();
-                msg(BYD.i18n.t(en ? 'roi.zone_saved' : 'roi.roi_disabled', {cam: qName(currentQuadrant)}), 'success');
+                _roiToast(BYD.i18n.t(en ? 'roi.zone_saved' : 'roi.roi_disabled', {cam: qName(currentQuadrant)}), 'success');
                 // Re-read config to confirm persistence (catches backend issues early)
                 loadConfig();
-            }).catch(function() { msg(BYD.i18n.t('roi.save_failed'), 'error'); })
+            }).catch(function() { _roiToast(BYD.i18n.t('roi.save_failed'), 'error'); })
             .then(function() { if (saveBtn) saveBtn.disabled = false; });
     }
 
@@ -214,8 +239,6 @@ var RoiEditor = (function() {
         for (var i = 0; i < TOTAL; i++) blocks[currentQuadrant][i] = 0;
         draw(); updateUnsaved();
     }
-
-    function msg(m, t) { if (typeof window.showToast === 'function') window.showToast(m, t); }
 
     function loadConfig() {
         return fetch('/api/surveillance/config').then(function(r) { return r.json(); }).then(function(d) {
@@ -261,7 +284,6 @@ var ScheduleEditor = (function() {
     })();
     function init() { return loadConfig(); }
     function pad(n) { return n < 10 ? '0'+n : ''+n; }
-    function msg(m,t) { if (typeof window.showToast === 'function') window.showToast(m,t); }
 
     function toggle() {
         var cb = document.getElementById('scheduleEnabled'), en = cb ? cb.checked : false;
@@ -352,7 +374,7 @@ var ScheduleEditor = (function() {
         var cb = document.getElementById('scheduleEnabled'), en = cb ? cb.checked : false;
         // If enabled with no rules, auto-disable instead of blocking save
         if (en && rules.length === 0) { en = false; if (cb) cb.checked = false; }
-        if (en && hasErr()) { msg(BYD.i18n.t('roi.fix_errors_first'),'error'); return; }
+        if (en && hasErr()) { _roiToast(BYD.i18n.t('roi.fix_errors_first'),'error'); return; }
         var payload = { scheduleEnabled: en, scheduleRules: [] };
         for (var i = 0; i < rules.length; i++) payload.scheduleRules.push({ days:rules[i].days, startHour:rules[i].startHour, startMin:rules[i].startMin, endHour:rules[i].endHour, endMin:rules[i].endMin });
         var saveBtn = document.getElementById('scheduleSaveBtn');
@@ -361,11 +383,12 @@ var ScheduleEditor = (function() {
             .then(function(r){
                 if (!r.ok) throw new Error('HTTP ' + r.status);
                 return r.json();
-            }).then(function(){
-                msg(BYD.i18n.t('roi.schedule_saved'),'success');
+            }).then(function(d){
+                if (d && d.success === false) throw new Error(d.error || 'save_failed');
+                _roiToast(BYD.i18n.t('roi.schedule_saved'),'success');
                 var badge = document.getElementById('scheduleBadge');
                 if (badge) { badge.textContent = en ? BYD.i18n.t('roi.badge_on') : BYD.i18n.t('roi.badge_off'); badge.className = 'status-badge '+(en?'active':'inactive'); }
-            }).catch(function(){ msg(BYD.i18n.t('roi.save_failed'),'error'); })
+            }).catch(function(){ _roiToast(BYD.i18n.t('roi.save_failed'),'error'); })
             .then(function(){ if (saveBtn) saveBtn.disabled = false; updateSaveBtn(); });
     }
     function loadConfig() {

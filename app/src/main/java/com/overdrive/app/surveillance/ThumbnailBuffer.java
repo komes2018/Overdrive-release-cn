@@ -42,10 +42,10 @@ public final class ThumbnailBuffer {
 
     private static final DaemonLogger logger = DaemonLogger.getInstance("ThumbBuf");
 
-    /** Output JPEG side-length. The crop is resized to this from whatever the
-     *  source dimensions were (typically 640×640 foveated or 320×240 mosaic). */
+    /** Output JPEG long-edge side-length. Aspect-preserving scaling keeps
+     *  320×240 mosaic crops at 640×480 instead of stretching to square. */
     private static final int OUT_SIDE = 640;
-    private static final int JPEG_QUALITY = 85;
+    private static final int JPEG_QUALITY = 95;
 
     /** Package-visible so the caller-driven per-actor writer (see
      *  {@link #writePerActorJpeg}) can iterate a snapshot of slots after
@@ -994,9 +994,12 @@ public final class ThumbnailBuffer {
             }
             bmp.setPixels(pixels, 0, s.srcW, 0, 0, s.srcW, s.srcH);
 
-            // Resize to OUT_SIDE if needed
-            if (s.srcW != OUT_SIDE || s.srcH != OUT_SIDE) {
-                out = Bitmap.createScaledBitmap(bmp, OUT_SIDE, OUT_SIDE, true);
+            // Scale proportionally so the longest side equals OUT_SIDE
+            float fit = (float) OUT_SIDE / Math.max(1, Math.max(s.srcW, s.srcH));
+            int outW = Math.max(1, Math.round(s.srcW * fit));
+            int outH = Math.max(1, Math.round(s.srcH * fit));
+            if (s.srcW != outW || s.srcH != outH) {
+                out = Bitmap.createScaledBitmap(bmp, outW, outH, true);
                 // bmp is now redundant — recycle eagerly (and null it so the
                 // finally block doesn't double-recycle). createScaledBitmap
                 // can also return the same bitmap if dims happened to match;
@@ -1017,8 +1020,8 @@ public final class ThumbnailBuffer {
             stroke.setStrokeWidth(4f);
             stroke.setColor(severityColor(s.severity));
 
-            float scaleX = (float) OUT_SIDE / s.srcW;
-            float scaleY = (float) OUT_SIDE / s.srcH;
+            float scaleX = (float) out.getWidth() / s.srcW;
+            float scaleY = (float) out.getHeight() / s.srcH;
             Rect r = new Rect(
                     Math.round(s.bboxX * scaleX),
                     Math.round(s.bboxY * scaleY),
@@ -1039,7 +1042,9 @@ public final class ThumbnailBuffer {
                 String text = Actor.severityLabelZh(s.severity) + " · "
                         + Actor.groupLabelZh(s.classGroup) + " · "
                         + Actor.proximityLabelZh(s.proximity);
-                canvas.drawText(text, Math.max(8, r.left), Math.max(32, r.top - 8), label);
+                float textWidth = label.measureText(text);
+                float drawX = Math.max(8f, Math.min(r.left, out.getWidth() - textWidth - 8f));
+                canvas.drawText(text, drawX, Math.max(32, r.top - 8), label);
             }
 
             // Atomic write: compress to <name>.tmp, fsync, rename to <name>.

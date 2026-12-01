@@ -29,6 +29,7 @@ public class StatisticManagerMileageTest {
                 BydFeatureIds.INVALID_VALUE_2,   // -2147482648
                 Integer.MIN_VALUE,               // "manager gave us nothing"
                 65535,
+                1_048_575,                       // 0xFFFFF 20-bit HAL sentinel
                 -1,
         };
         for (int s : sentinels) {

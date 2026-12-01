@@ -1276,6 +1276,7 @@
             border: 1px solid var(--border-subtle);
             border-radius: 8px;
             padding: 18px;
+            min-width: 0;
         }
 
         .dash-info-card { grid-column: 1 / -1; }
@@ -1511,11 +1512,13 @@
         }
 
         .dash-metric {
+            min-width: 0;
             min-height: 76px;
             padding: 13px;
             border-radius: 8px;
             background: var(--bg-elevated);
             border: 1px solid var(--border-subtle);
+            overflow: hidden;
         }
 
         .dash-metric span,
@@ -1622,7 +1625,7 @@
             .dash-command-grid,
             .dash-metric-grid,
             .dash-metric-grid.has-fuel {
-                grid-template-columns: 1fr 1fr;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
             }
             .dash-metric-grid--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             /* Media tiles (Live / Recordings / Trips) stay 3 across so the
@@ -2430,10 +2433,13 @@
                 var splitEl = document.getElementById('dashOdoSplit');
                 if (!splitEl) return;
                 // The split only means something on a hybrid: a BEV has no hevKm (or
-                // reports 0 on DiLink 5) and its evKm just repeats the total, so the
-                // tile shows the total alone unless the car has real HEV distance.
+                // reports 0 on DiLink 5), and some BYD clusters report 0xFFFFF
+                // (1,048,575) as "not available" — ignore both invalid sentinels and
+                // impossible splits exceeding total odometer.
                 var ev = km(odo.evKm), hev = km(odo.hevKm);
-                if (ev === null || hev === null || hev <= 0) { splitEl.style.display = 'none'; return; }
+                if (ev === null || hev === null || hev <= 0
+                        || ev === 1048575 || hev === 1048575
+                        || ev > total + 1 || hev > total + 1) { splitEl.style.display = 'none'; return; }
                 splitEl.textContent = (BYD.i18n.t('automation.mode_ev') || 'EV') + ' ' + fmt(ev)
                     + ' · ' + (BYD.i18n.t('automation.mode_hev') || 'HEV') + ' ' + fmt(hev);
                 splitEl.style.display = '';

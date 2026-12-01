@@ -5542,7 +5542,8 @@ public class BydDataCollector {
     }
 
     static boolean isUsableMileage(int value, boolean diLink5) {
-        return value >= (diLink5 ? 0 : 1) && value <= 2_000_000;
+        // 0xFFFFF is the statistic HAL's "not reported" value (e.g. EV/HEV split on a BEV).
+        return value >= (diLink5 ? 0 : 1) && value <= 2_000_000 && value != 1_048_575;
     }
 
     /**
