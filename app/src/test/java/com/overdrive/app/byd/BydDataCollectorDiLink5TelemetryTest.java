@@ -293,6 +293,8 @@ public class BydDataCollectorDiLink5TelemetryTest {
         assertTrue(BydDataCollector.isUsableMileage(0, true));
         assertFalse(BydDataCollector.isUsableMileage(0, false));
         assertTrue(BydDataCollector.isUsableMileage(1, false));
+        assertFalse(BydDataCollector.isUsableMileage(1_048_575, false));
+        assertFalse(BydDataCollector.isUsableMileage(1_048_575, true));
         assertFalse(BydDataCollector.isUsableMileage(2_000_001, true));
 
         assertTrue(BydDataCollector.isPlausibleTotalMileage(123456.7));
