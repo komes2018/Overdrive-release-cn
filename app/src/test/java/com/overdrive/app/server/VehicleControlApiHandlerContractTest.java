@@ -479,6 +479,61 @@ public class VehicleControlApiHandlerContractTest {
                 "!casting && !diLink5ModeRequired"));
     }
 
+    @Test
+    public void driverDoorLockFollowsConfiguredDriveSideAndClearsStaleCloud() throws Exception {
+        assertEquals("rf", VehicleControlApiHandler.driverLockCell(true));
+        assertEquals("lf", VehicleControlApiHandler.driverLockCell(false));
+
+        // RHD OTA-only read must populate "rf" (not "lf") and report driver_door scope.
+        org.json.JSONObject rhdOtaOnly = new org.json.JSONObject();
+        VehicleControlApiHandler.mergeDriverDoorLock(rhdOtaOnly, "rf", 1, false, -1);
+        assertEquals(1, rhdOtaOnly.getInt("rf"));
+        assertEquals(-1, rhdOtaOnly.optInt("lf", -1));
+        assertEquals(1, rhdOtaOnly.getInt("overall"));
+        assertEquals("driver_door", rhdOtaOnly.getString("scope"));
+        assertEquals("ota", rhdOtaOnly.getString("source"));
+
+        // RHD stale cloud snapshot (rf=2 unlocked, other doors=1) disagrees with live OTA (1 locked):
+        // stale cloud cells are reset to -1 so unlocked phantom doors do not linger.
+        org.json.JSONObject rhdStaleCloud = new org.json.JSONObject()
+                .put("lf", 1)
+                .put("rf", 2)
+                .put("lr", 1)
+                .put("rr", 1);
+        VehicleControlApiHandler.mergeDriverDoorLock(rhdStaleCloud, "rf", 1, true, -1);
+        assertEquals(-1, rhdStaleCloud.getInt("lf"));
+        assertEquals(1, rhdStaleCloud.getInt("rf"));
+        assertEquals(-1, rhdStaleCloud.getInt("lr"));
+        assertEquals(-1, rhdStaleCloud.getInt("rr"));
+        assertEquals(1, rhdStaleCloud.getInt("overall"));
+        assertEquals("driver_door", rhdStaleCloud.getString("scope"));
+        assertEquals("ota+cloud", rhdStaleCloud.getString("source"));
+
+        // RHD fresh consistent cloud keeps full 4-door vehicle scope.
+        org.json.JSONObject rhdConsistentCloud = new org.json.JSONObject()
+                .put("lf", 1)
+                .put("rf", 1)
+                .put("lr", 1)
+                .put("rr", 1);
+        VehicleControlApiHandler.mergeDriverDoorLock(rhdConsistentCloud, "rf", 1, true, -1);
+        assertEquals(1, rhdConsistentCloud.getInt("overall"));
+        assertEquals("vehicle", rhdConsistentCloud.getString("scope"));
+
+        // LHD OTA-only read keeps "lf" without touching "rf".
+        org.json.JSONObject lhdOtaOnly = new org.json.JSONObject();
+        VehicleControlApiHandler.mergeDriverDoorLock(lhdOtaOnly, "lf", 2, false, -1);
+        assertEquals(2, lhdOtaOnly.getInt("lf"));
+        assertEquals(-1, lhdOtaOnly.optInt("rf", -1));
+        assertEquals(2, lhdOtaOnly.getInt("overall"));
+        assertEquals("driver_door", lhdOtaOnly.getString("scope"));
+
+        String source = readRepositoryFile(
+                "app/src/main/java/com/overdrive/app/server/VehicleControlApiHandler.java");
+        assertTrue(source.contains("driverLockCell(isRightHandDrive())"));
+        assertTrue(source.contains("mergeDriverDoorLock(doors, driverCell, otaLf, cloudAvailable, sdkOverall)"));
+        assertFalse(source.contains("doors.put(\"lf\", otaLf);"));
+    }
+
     private static Object invokePrivate(String name, Class<?>[] parameterTypes, Object... args)
             throws Exception {
         Method method = VehicleControlApiHandler.class.getDeclaredMethod(name, parameterTypes);
