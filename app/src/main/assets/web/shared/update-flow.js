@@ -242,8 +242,12 @@
         var lanIps = (preview.localIpAddresses || []).join(', ');
         var downSec = preview.estimatedDowntimeSeconds || 150;
         var localSec = preview.localRecoverySeconds || 60;
+        var DEFAULT_INAPP_REASON = 'BYD clears the auto-start whitelist on every install. The in-car app prompts you to re-enable it; the webapp can\'t.';
         var recommend = preview.recommendInApp !== false;
-        var recommendReason = preview.recommendInAppReason || '';
+        var rawRecommendReason = (preview.recommendInAppReason || '').replace(/^\s+|\s+$/g, '');
+        var recommendReason = (rawRecommendReason && rawRecommendReason !== DEFAULT_INAPP_REASON)
+            ? rawRecommendReason
+            : '';
 
         var rotationRowHtml = rotates ?
             '<div class="upd-row">' +
