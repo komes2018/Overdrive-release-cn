@@ -58,7 +58,7 @@ public class SurveillanceApiHandler {
         if (cleanPath.startsWith("/api/surveillance/snapshot/")) {
             try {
                 int quadrant = Integer.parseInt(cleanPath.substring("/api/surveillance/snapshot/".length()));
-                sendQuadrantSnapshot(out, quadrant);
+                sendQuadrantSnapshot(path, out, quadrant);
             } catch (NumberFormatException e) {
                 HttpResponse.sendJsonError(out, Messages.get("errors.surveillance_invalid_quadrant_id"));
             }
@@ -2764,30 +2764,59 @@ public class SurveillanceApiHandler {
     
     /**
      * Serves a JPEG snapshot of a specific camera quadrant for the ROI drawing UI.
-     * 
+     *
      * Strategy:
-     * 1. Try live mosaic frame from surveillance engine (available when sentry is running)
-     * 2. Fall back to extracting a frame from the most recent event video on disk
+     * 1. When the camera pipeline is running, sample the live mapped 360 slice
+     *    (works even when Sentry is off, e.g. ACC=ON or live preview) and fall
+     *    back to the Sentry engine's mosaic RGB if available.
+     * 2. If {@code ?live=1} was requested and the pipeline is cold (or still
+     *    binding its first frame), reuse the single-flight preview cold-start
+     *    with its 30s orphan lease and respond with 503 warming-up.
+     * 3. Otherwise fall back to extracting a frame from the most recent event video on disk.
      */
-    private static void sendQuadrantSnapshot(OutputStream out, int quadrant) throws Exception {
+    private static void sendQuadrantSnapshot(String path, OutputStream out, int quadrant) throws Exception {
         if (quadrant < 0 || quadrant > 3) {
             HttpResponse.sendJsonError(out, Messages.get("errors.surveillance_invalid_quadrant_with_id", quadrant));
             return;
         }
-        
-        // Try live mosaic frame first
-        byte[] mosaicRgb = null;
+
+        boolean requestLive = "1".equals(getQueryParam(path, "live"))
+                || "true".equalsIgnoreCase(getQueryParam(path, "live"));
+
         GpuSurveillancePipeline gpuPipeline = CameraDaemon.getGpuPipeline();
-        if (gpuPipeline != null && gpuPipeline.getSentry() != null) {
-            mosaicRgb = gpuPipeline.getSentry().getLatestMosaicFrame();
+
+        if (requestLive) {
+            if (com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected()
+                    && !com.overdrive.app.camera.dilink5.DiLink5QCarCamBackend.isSupported()) {
+                HttpResponse.sendJsonError(out,
+                        "DiLink 5 camera backend is unavailable on this firmware");
+                return;
+            }
+            noteCameraPreviewRequest();
+        } else if (gpuPipeline != null && hasActiveCameraPreviewLeaseOwner(gpuPipeline)) {
+            // Keep an active live-preview lease warm when switching ROI camera tabs.
+            noteCameraPreviewRequest();
         }
-        
-        if (mosaicRgb != null) {
-            // Live frame available — crop quadrant from 640x480 mosaic
-            sendQuadrantFromMosaic(out, mosaicRgb, quadrant, 640, 480);
+
+        if (gpuPipeline != null && gpuPipeline.isRunning()) {
+            byte[] liveJpeg = captureLiveQuadrantJpeg(quadrant, gpuPipeline);
+            if (liveJpeg != null && liveJpeg.length > 0) {
+                sendJpegResponse(out, liveJpeg);
+                return;
+            }
+            if (requestLive) {
+                sendWarmingUp(out);
+                return;
+            }
+        } else if (requestLive) {
+            if (requestColdStartAsync(gpuPipeline)) {
+                sendWarmingUp(out);
+                return;
+            }
+            HttpResponse.sendJsonError(out, Messages.get("errors.surveillance_no_frame_available"));
             return;
         }
-        
+
         // Fallback: extract frame from most recent event video on disk
         android.graphics.Bitmap frameBitmap = getFrameFromLatestEvent();
         if (frameBitmap != null) {
@@ -2799,43 +2828,61 @@ public class SurveillanceApiHandler {
                 int qH = fullH / 2;
                 int startX = (quadrant % 2) * qW;
                 int startY = (quadrant / 2) * qH;
-                
+
                 android.graphics.Bitmap cropped = android.graphics.Bitmap.createBitmap(
                         frameBitmap, startX, startY, qW, qH);
-                
+
                 java.io.ByteArrayOutputStream jpegOut = new java.io.ByteArrayOutputStream();
                 cropped.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, jpegOut);
                 if (cropped != frameBitmap) cropped.recycle();
                 frameBitmap.recycle();
-                
-                byte[] jpegBytes = jpegOut.toByteArray();
-                String header = "HTTP/1.1 200 OK\r\n" +
-                        "Content-Type: image/jpeg\r\n" +
-                        "Content-Length: " + jpegBytes.length + "\r\n" +
-                        "Cache-Control: no-cache\r\n" +
-                        "Access-Control-Allow-Origin: *\r\n" +
-                        "\r\n";
-                out.write(header.getBytes());
-                out.write(jpegBytes);
-                out.flush();
+
+                sendJpegResponse(out, jpegOut.toByteArray());
             } catch (Exception e) {
                 frameBitmap.recycle();
                 HttpResponse.sendJsonError(out, Messages.get("errors.surveillance_event_frame_failed_with_detail", e.getMessage()));
             }
             return;
         }
-        
+
         HttpResponse.sendJsonError(out, Messages.get("errors.surveillance_no_frame_available"));
     }
-    
+
     /**
-     * Crops a quadrant from a raw RGB mosaic byte array and sends as JPEG.
+     * Samples a live JPEG for the requested logical quadrant (0=front, 1=right,
+     * 2=rear, 3=left) from an already-running GPU pipeline.
      */
-    private static void sendQuadrantFromMosaic(OutputStream out, byte[] mosaicRgb, int quadrant, int mosaicW, int mosaicH) throws Exception {
+    private static byte[] captureLiveQuadrantJpeg(int quadrant, GpuSurveillancePipeline gpuPipeline) {
+        if (gpuPipeline == null || !gpuPipeline.isRunning()) return null;
+        com.overdrive.app.camera.PanoramicSlice slice =
+                com.overdrive.app.parking.DaemonParkingEnvironment.sliceForQuadrant(quadrant);
+        if (slice != null) {
+            byte[] sliceJpeg =
+                    com.overdrive.app.camera.CameraPreviewHelper.capturePanoramicSliceJpeg(slice);
+            if (sliceJpeg != null && sliceJpeg.length > 0) {
+                return sliceJpeg;
+            }
+        }
+        SurveillanceEngineGpu sentry = gpuPipeline.getSentry();
+        if (sentry != null) {
+            byte[] mosaicRgb = sentry.getLatestMosaicFrame();
+            if (mosaicRgb != null) {
+                return encodeQuadrantFromMosaicRgb(mosaicRgb, quadrant, 640, 480);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Crops a quadrant from a raw RGB mosaic byte array and encodes it as JPEG.
+     */
+    private static byte[] encodeQuadrantFromMosaicRgb(
+            byte[] mosaicRgb, int quadrant, int mosaicW, int mosaicH) {
+        if (mosaicRgb == null || mosaicW < 2 || mosaicH < 2) return null;
         int qW = mosaicW / 2, qH = mosaicH / 2;
         int startX = (quadrant % 2) * qW;
         int startY = (quadrant / 2) * qH;
-        
+
         int[] pixels = new int[qW * qH];
         for (int y = 0; y < qH; y++) {
             for (int x = 0; x < qW; x++) {
@@ -2848,15 +2895,16 @@ public class SurveillanceApiHandler {
                 }
             }
         }
-        
+
         android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
                 pixels, qW, qH, android.graphics.Bitmap.Config.ARGB_8888);
-        
         java.io.ByteArrayOutputStream jpegOut = new java.io.ByteArrayOutputStream();
         bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, jpegOut);
         bitmap.recycle();
-        
-        byte[] jpegBytes = jpegOut.toByteArray();
+        return jpegOut.toByteArray();
+    }
+
+    private static void sendJpegResponse(OutputStream out, byte[] jpegBytes) throws Exception {
         String header = "HTTP/1.1 200 OK\r\n" +
                 "Content-Type: image/jpeg\r\n" +
                 "Content-Length: " + jpegBytes.length + "\r\n" +

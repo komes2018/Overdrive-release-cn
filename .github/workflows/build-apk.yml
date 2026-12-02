@@ -10,6 +10,7 @@ on:
         type: boolean
   push:
     branches: [ main, master ]
+    tags: [ 'v*-cn-sec' ]
 
 permissions:
   contents: write
@@ -68,7 +69,7 @@ jobs:
           ./gradlew assembleDebug -PoverdriveVersionName="$VERSION" -PoverdriveVersionCode="$VERSION_CODE" -PoverdriveUpdateChannel=alpha --stacktrace --no-daemon
 
       - name: Run Targeted Unit Tests
-        run: ./gradlew testDebugUnitTest --tests "com.overdrive.app.byd.StatisticManagerMileageTest" --tests "com.overdrive.app.byd.BydDataCollectorDiLink5TelemetryTest" --tests "com.overdrive.app.surveillance.ThumbnailFinalizationPolicyTest" --stacktrace --no-daemon
+        run: ./gradlew testDebugUnitTest --tests "com.overdrive.app.byd.StatisticManagerMileageTest" --tests "com.overdrive.app.byd.BydDataCollectorDiLink5TelemetryTest" --tests "com.overdrive.app.surveillance.ThumbnailFinalizationPolicyTest" --tests "com.overdrive.app.server.VehicleControlApiHandlerContractTest" --tests "com.overdrive.app.camera.LiveViewOrphanCleanupContractTest" --stacktrace --no-daemon
 
       - name: Verify APK signature fingerprint
         run: |
@@ -105,9 +106,9 @@ jobs:
 
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event.inputs.publish_release == 'true')
+        if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.publish_release == 'true') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         with:
-          tag_name: "v${{ env.APP_VERSION }}-cn-sec"
+          tag_name: "${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}-cn-sec', env.APP_VERSION) }}"
           name: "OverDrive v${{ env.APP_VERSION }} - 修复手机仪表盘裁切与 1048575 里程异常、ROI 防区开启死锁、告警缩略图等比高清化及多语言错译"
           body: |
             ## OverDrive v${{ env.APP_VERSION }} 定制版（手机仪表盘/里程过滤 · ROI 编辑器与对比度 · 告警缩略图等比高清化 · 繁简中文修正）

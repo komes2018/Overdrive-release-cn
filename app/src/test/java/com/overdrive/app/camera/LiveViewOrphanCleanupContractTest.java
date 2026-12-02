@@ -127,6 +127,34 @@ public class LiveViewOrphanCleanupContractTest {
                 send,
                 "noteCameraPreviewRequest()",
                 "requestColdStartAsync(gpuPipeline)");
+
+        String roiSnapshot = between(
+                source,
+                "private static void sendQuadrantSnapshot(",
+                "private static byte[] captureLiveQuadrantJpeg(");
+        assertOrdered(
+                roiSnapshot,
+                "getQueryParam(path, \"live\")",
+                "noteCameraPreviewRequest()",
+                "hasActiveCameraPreviewLeaseOwner(gpuPipeline)",
+                "captureLiveQuadrantJpeg(quadrant, gpuPipeline)",
+                "requestColdStartAsync(gpuPipeline)",
+                "sendWarmingUp(out)",
+                "getFrameFromLatestEvent()");
+        assertTrue(source.contains("DaemonParkingEnvironment.sliceForQuadrant(quadrant)"));
+        assertTrue(source.contains("CameraPreviewHelper.capturePanoramicSliceJpeg(slice)"));
+
+        String roiJs = readRepositoryFile(
+                "app/src/main/assets/web/shared/roi-schedule.js");
+        assertTrue(roiJs.contains("MAX_WARMUP_RETRIES"));
+        assertTrue(roiJs.contains("captureLiveSnapshot"));
+        assertTrue(roiJs.contains("?live=1&t="));
+        assertTrue(roiJs.contains("resp.status === 503"));
+        assertTrue(roiJs.contains("URL.revokeObjectURL"));
+
+        String indexHtml = readRepositoryFile(
+                "app/src/main/assets/web/local/index.html");
+        assertTrue(indexHtml.contains("#dashLock {\n            font-size: 16px;\n            line-height: 1.25;\n            white-space: normal;"));
     }
 
     @Test

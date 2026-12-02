@@ -18,7 +18,12 @@ var RoiEditor = (function() {
     var savedBlocks = [null, null, null, null];
     var savedEnabled = [false, false, false, false];
     var snapshotImages = [null, null, null, null];
+    var snapshotObjectUrls = [null, null, null, null];
+    var snapshotTimers = [null, null, null, null];
+    var snapshotWarming = [false, false, false, false];
     var snapshotGenerations = [0, 0, 0, 0];
+    var livePreviewRequested = false;
+    var MAX_WARMUP_RETRIES = 15;
     var canvasW = 640, canvasH = 480;
     function qName(q) {
         var keys = ['roi.cam_front', 'roi.cam_right', 'roi.cam_rear', 'roi.cam_left'];
@@ -95,34 +100,141 @@ var RoiEditor = (function() {
         // still go through the explicit Save Zone button — auto-save here
         // is scoped to the enable/disable flip itself, not the painted mask.
         save();
+        if (roiEnabledFlags[currentQuadrant] && !snapshotImages[currentQuadrant] && !snapshotWarming[currentQuadrant]) {
+            loadSnapshot(currentQuadrant, livePreviewRequested, 0);
+        }
     }
 
     function selectCamera(q) {
         currentQuadrant = q;
         var tabs = document.querySelectorAll('#roiCameraTabs .btn-toggle');
         for (var i = 0; i < tabs.length; i++) tabs[i].className = 'btn-toggle' + (i === q ? ' active' : '');
+        for (var k = 0; k < 4; k++) {
+            if (k !== q) {
+                clearSnapshotTimer(k);
+                snapshotWarming[k] = false;
+                snapshotGenerations[k]++;
+            }
+        }
         var cb = document.getElementById('roiEnabled');
         if (cb) cb.checked = roiEnabledFlags[q];
         var c = document.getElementById('roiDrawingContent');
         if (c) c.style.display = roiEnabledFlags[q] ? 'block' : 'none';
-        draw(); loadSnapshot(q); updateStatus(); updateUnsaved();
+        updateLiveButton();
+        draw(); loadSnapshot(q, livePreviewRequested, 0); updateStatus(); updateUnsaved();
     }
 
-    function loadSnapshot(q) {
+    function clearSnapshotTimer(q) {
+        if (snapshotTimers[q]) {
+            clearTimeout(snapshotTimers[q]);
+            snapshotTimers[q] = null;
+        }
+    }
+
+    function revokeSnapshotUrl(q) {
+        if (snapshotObjectUrls[q] && window.URL && typeof URL.revokeObjectURL === 'function') {
+            URL.revokeObjectURL(snapshotObjectUrls[q]);
+        }
+        snapshotObjectUrls[q] = null;
+    }
+
+    function updateLiveButton() {
+        var btn = document.getElementById('roiLiveSnapshotBtn');
+        if (!btn) return;
+        var warming = !!snapshotWarming[currentQuadrant];
+        btn.disabled = warming;
+        btn.style.opacity = warming ? '0.6' : '1';
+        btn.textContent = BYD.i18n.t(warming ? 'roi.capturing_live' : 'roi.capture_live');
+    }
+
+    function captureLiveSnapshot() {
+        livePreviewRequested = true;
+        loadSnapshot(currentQuadrant, true, 0);
+    }
+
+    function loadSnapshot(q, requestLive, retryAttempt) {
+        requestLive = !!requestLive;
+        retryAttempt = retryAttempt || 0;
+        clearSnapshotTimer(q);
         // Ignore late responses from an earlier request for the same camera.
         var generation = ++snapshotGenerations[q];
-        var img = new Image(); img.crossOrigin = 'anonymous';
-        img.onload = function() {
+        snapshotWarming[q] = requestLive;
+        if (q === currentQuadrant) updateLiveButton();
+        if (requestLive && retryAttempt > 0 && currentQuadrant === q) draw();
+
+        var url = '/api/surveillance/snapshot/' + q + (requestLive ? '?live=1&t=' : '?t=') + Date.now();
+        fetch(url, { cache: 'no-store' }).then(function(resp) {
             if (generation !== snapshotGenerations[q]) return;
-            snapshotImages[q] = img;
-            if (currentQuadrant === q) draw();
-        };
-        img.onerror = function() {
+            if (resp.status === 503) {
+                return resp.json().catch(function() { return {}; }).then(function(body) {
+                    if (generation !== snapshotGenerations[q]) return;
+                    if (requestLive && retryAttempt < MAX_WARMUP_RETRIES) {
+                        var retryMs = (body && typeof body.retryAfterMs === 'number') ? body.retryAfterMs : 2000;
+                        retryMs = Math.min(5000, Math.max(1000, retryMs));
+                        snapshotWarming[q] = true;
+                        if (q === currentQuadrant) { updateLiveButton(); draw(); }
+                        snapshotTimers[q] = setTimeout(function() {
+                            loadSnapshot(q, true, retryAttempt + 1);
+                        }, retryMs);
+                        return;
+                    }
+                    snapshotWarming[q] = false;
+                    snapshotImages[q] = null;
+                    revokeSnapshotUrl(q);
+                    if (q === currentQuadrant) { updateLiveButton(); draw(); }
+                    if (requestLive) _roiToast(BYD.i18n.t('roi.live_capture_failed'), 'error');
+                });
+            }
+            var ct = (resp.headers && resp.headers.get('content-type')) || '';
+            if (!resp.ok || ct.indexOf('image/') !== 0) {
+                if (generation !== snapshotGenerations[q]) return;
+                snapshotWarming[q] = false;
+                if (!requestLive) {
+                    snapshotImages[q] = null;
+                    revokeSnapshotUrl(q);
+                }
+                if (q === currentQuadrant) { updateLiveButton(); draw(); }
+                if (requestLive) _roiToast(BYD.i18n.t('roi.live_capture_failed'), 'error');
+                return;
+            }
+            return resp.blob().then(function(blob) {
+                if (generation !== snapshotGenerations[q]) return;
+                var blobUrl = URL.createObjectURL(blob);
+                var img = new Image();
+                img.onload = function() {
+                    if (generation !== snapshotGenerations[q]) {
+                        URL.revokeObjectURL(blobUrl);
+                        return;
+                    }
+                    revokeSnapshotUrl(q);
+                    snapshotObjectUrls[q] = blobUrl;
+                    snapshotImages[q] = img;
+                    snapshotWarming[q] = false;
+                    if (q === currentQuadrant) { updateLiveButton(); draw(); }
+                };
+                img.onerror = function() {
+                    URL.revokeObjectURL(blobUrl);
+                    if (generation !== snapshotGenerations[q]) return;
+                    snapshotWarming[q] = false;
+                    if (!requestLive) {
+                        snapshotImages[q] = null;
+                        revokeSnapshotUrl(q);
+                    }
+                    if (q === currentQuadrant) { updateLiveButton(); draw(); }
+                    if (requestLive) _roiToast(BYD.i18n.t('roi.live_capture_failed'), 'error');
+                };
+                img.src = blobUrl;
+            });
+        }).catch(function() {
             if (generation !== snapshotGenerations[q]) return;
-            snapshotImages[q] = null;
-            if (currentQuadrant === q) draw();
-        };
-        img.src = '/api/surveillance/snapshot/' + q + '?t=' + Date.now();
+            snapshotWarming[q] = false;
+            if (!requestLive) {
+                snapshotImages[q] = null;
+                revokeSnapshotUrl(q);
+            }
+            if (q === currentQuadrant) { updateLiveButton(); draw(); }
+            if (requestLive) _roiToast(BYD.i18n.t('roi.live_capture_failed'), 'error');
+        });
     }
 
     function draw() {
@@ -134,7 +246,13 @@ var RoiEditor = (function() {
         else {
             ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, canvasW, canvasH);
             ctx.fillStyle = '#3a5a7a'; ctx.font = '13px Inter,sans-serif'; ctx.textAlign = 'center';
-            ctx.fillText(qName(currentQuadrant) + ' \u2014 ' + BYD.i18n.t('roi.no_preview'), canvasW / 2, canvasH / 2);
+            if (snapshotWarming[currentQuadrant]) {
+                ctx.fillText(qName(currentQuadrant) + ' \u2014 ' + BYD.i18n.t('roi.waking_camera'), canvasW / 2, canvasH / 2);
+            } else {
+                ctx.fillText(qName(currentQuadrant) + ' \u2014 ' + BYD.i18n.t('roi.no_preview'), canvasW / 2, canvasH / 2 - 8);
+                ctx.fillStyle = '#64748b'; ctx.font = '11px Inter,sans-serif';
+                ctx.fillText(BYD.i18n.t('roi.tap_live_hint'), canvasW / 2, canvasH / 2 + 16);
+            }
         }
         if (!roiEnabledFlags[currentQuadrant]) {
             ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(0, 0, canvasW, canvasH);
@@ -261,7 +379,24 @@ var RoiEditor = (function() {
         }).catch(function() {});
     }
 
-    return { init: init, selectCamera: selectCamera, toggleRoi: toggleRoi, save: save, selectAll: selectAll, clear: clear };
+    if (typeof window !== 'undefined' && window.addEventListener) {
+        window.addEventListener('beforeunload', function() {
+            for (var i = 0; i < 4; i++) {
+                clearSnapshotTimer(i);
+                revokeSnapshotUrl(i);
+            }
+        });
+    }
+
+    return {
+        init: init,
+        selectCamera: selectCamera,
+        toggleRoi: toggleRoi,
+        captureLiveSnapshot: captureLiveSnapshot,
+        save: save,
+        selectAll: selectAll,
+        clear: clear
+    };
 })();
 
 

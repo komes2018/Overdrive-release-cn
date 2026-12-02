@@ -291,7 +291,7 @@ public final class DaemonParkingEnvironment implements ParkingEnvironment {
     }
 
     /** Logical quadrant (0=front,1=right,2=rear,3=left) → physical slice under the active mapping. */
-    static PanoramicSlice sliceForQuadrant(int quadrant) {
+    public static PanoramicSlice sliceForQuadrant(int quadrant) {
         CameraRole role;
         CameraVirtualView view;
         switch (quadrant) {

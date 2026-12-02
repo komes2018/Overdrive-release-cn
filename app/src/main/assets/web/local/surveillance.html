@@ -742,8 +742,9 @@
                             </div>
 
                             <!-- Buttons -->
-                            <div style="display:flex; gap:8px; margin-top:8px;">
-                                <button class="btn btn-primary" style="flex:1;" onclick="RoiEditor.save()" data-i18n="surveillance.roi_save">保存防区</button>
+                            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
+                                <button class="btn btn-primary" style="flex:1 1 120px;" onclick="RoiEditor.save()" data-i18n="surveillance.roi_save">保存防区</button>
+                                <button class="btn" id="roiLiveSnapshotBtn" style="flex:0 0 auto; background:var(--bg-secondary); color:var(--text-primary); border:1px solid var(--card-border); padding:8px 12px; font-size:12px;" onclick="RoiEditor.captureLiveSnapshot()" data-i18n="roi.capture_live">实时抓拍</button>
                                 <button class="btn" style="flex:0 0 auto; background:var(--bg-secondary); color:var(--text-primary); border:1px solid var(--card-border); padding:8px 12px; font-size:12px;" onclick="RoiEditor.selectAll()" data-i18n="surveillance.roi_all">全选</button>
                                 <button class="btn" style="flex:0 0 auto; background:var(--bg-secondary); color:var(--text-primary); border:1px solid var(--card-border); padding:8px 12px; font-size:12px;" onclick="RoiEditor.clear()" data-i18n="surveillance.roi_none">清空</button>
                             </div>
@@ -1740,7 +1741,7 @@
     <script src="../shared/settings-hydration.js?v=1"></script>
     <script src="../shared/surveillance.js?v=survtoggle10"></script>
     <script src="../shared/safe-locations.js?v=4"></script>
-    <script src="../shared/roi-schedule.js?v=4"></script>
+    <script src="../shared/roi-schedule.js?v=5"></script>
     <script src="../shared/parking-settings.js?v=3"></script>
     <script>
         function toggleSidebar() {

@@ -760,13 +760,16 @@ public class VehicleControlApiHandler {
             }
         }
 
-        // Track which source authoritatively set LF so we can derive `overall`
-        // correctly when cloud is missing. -1 = no authoritative LF yet.
+        // Track which source authoritatively set the driver door so we can derive
+        // `overall` correctly when cloud is missing. -1 = no authoritative read yet.
+        // BYD's front-axis labels are driver-relative (see DoorEventNotifier), so the
+        // OTA "LF" getter is the DRIVER door; it is painted on the driver's side.
         int otaLf = -1;
+        String driverCell = driverLockCell(isRightHandDrive());
         int cloudOverall = -1;
         boolean cloudAvailable = false;
 
-        // PRIMARY: OTA LF fast-path — the same live SDK read the surveillance
+        // PRIMARY: OTA driver-door fast-path — the same live SDK read the surveillance
         // lock gate trusts (CameraDaemon.readDoorLockStatus). Works ACC=OFF
         // with ~1.5s latency; this is the freshest signal we have.
         try {
@@ -831,64 +834,13 @@ public class VehicleControlApiHandler {
 
         // Merge: the live OTA read is the primary signal (same priority the
         // surveillance lock gate uses — OTA first, cloud secondary), so it
-        // always wins the LF cell, and an OTA "unlocked" also wins `overall`:
+        // always wins the driver's cell, and an OTA "unlocked" also wins `overall`:
         // the driver door being unlocked makes the vehicle unlocked no matter
         // what the (up to 5-min-old) cloud snapshot claims. Cloud keeps
         // `overall` only for states OTA cannot see — e.g. all-locked
-        // confirmation or a REAR door left unlocked while LF is locked.
+        // confirmation or a REAR door left unlocked while the driver door is locked.
         if (otaLf != -1) {
-            doors.put("lf", otaLf);
-            if (cloudAvailable) {
-                // Derive `overall` from the MERGED per-door cells, not from
-                // cloud's own unmerged view: cloud's LF cell can lag the OTA
-                // read by seconds (MQTT) to minutes (REST snapshot), and
-                // deriving from cloud's cells let its stale LF flip `overall`
-                // to "unlocked" after the user had already locked up (payload
-                // read lf=locked, overall=unlocked — self-contradictory).
-                int mLf = doors.optInt("lf", -1);
-                int mRf = doors.optInt("rf", -1);
-                int mLr = doors.optInt("lr", -1);
-                int mRr = doors.optInt("rr", -1);
-                boolean anyUnlocked = mLf == 2 || mRf == 2 || mLr == 2 || mRr == 2;
-                boolean allLocked = mLf == 1 && mRf == 1 && mLr == 1 && mRr == 1;
-                if (anyUnlocked) {
-                    // Definitive even with some cells unknown: one unlocked
-                    // door makes the vehicle unlocked.
-                    doors.put("overall", 2);
-                    doors.put("scope", "vehicle");
-                } else if (allLocked) {
-                    doors.put("overall", 1);
-                    doors.put("scope", "vehicle");
-                } else {
-                    // Some doors unknown, none unlocked: OTA still knows the
-                    // driver door — publish that rather than nothing, scoped
-                    // honestly so the UI never claims whole-car state.
-                    doors.put("overall", otaLf);
-                    doors.put("scope", "driver_door");
-                }
-                doors.put("source", "ota+cloud");
-            } else {
-                // No fresh cloud: an OTA reading describes the driver door
-                // only. Keep publishing it as `overall` for compatibility
-                // with the surveillance lock gate, but label the scope
-                // honestly so presentation layers never call it whole-car.
-                if (sdkOverall == -1) {
-                    doors.put("overall", otaLf);
-                    doors.put("scope", "driver_door");
-                    doors.put("source", "ota");
-                } else if (sdkOverall != otaLf) {
-                    // The two layers disagree: OTA is the fresher read, so it wins
-                    // for `overall` — but only the driver door is actually known.
-                    // Keeping the SDK value under scope "vehicle" made the payload
-                    // self-contradictory (lf unlocked, overall locked).
-                    doors.put("overall", otaLf);
-                    doors.put("scope", "driver_door");
-                    doors.put("source", "sdk+ota");
-                } else {
-                    doors.put("scope", "vehicle");
-                    doors.put("source", "sdk+ota");
-                }
-            }
+            mergeDriverDoorLock(doors, driverCell, otaLf, cloudAvailable, sdkOverall);
         }
         response.put("doors", doors);
 
@@ -3828,6 +3780,79 @@ public class VehicleControlApiHandler {
             return (int) Math.round((setpoint - 32) * 5.0 / 9.0);
         }
         return setpoint;
+    }
+
+    /** Same setting and default as DoorEventNotifier: anything but "lhd" is right-hand drive. */
+    private static boolean isRightHandDrive() {
+        try {
+            return !"lhd".equalsIgnoreCase(com.overdrive.app.config.UnifiedConfigManager
+                    .getVehicle().optString("driveSide", "rhd"));
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    /** Driver door key in the /api/vehicle/state {@code doors} payload for the configured drive side. */
+    static String driverLockCell(boolean rightHandDrive) {
+        return rightHandDrive ? "rf" : "lf";
+    }
+
+    /**
+     * Overlay the authoritative OTA driver-door lock state onto {@code doors}.
+     * Invalidates stale cloud cells when the cloud's driver cell disagrees
+     * with live OTA, routes the reading to {@code driverCell} ("lf" or "rf"),
+     * and keeps {@code overall} + {@code scope} self-consistent.
+     */
+    static void mergeDriverDoorLock(
+            JSONObject doors,
+            String driverCell,
+            int otaDriverLock,
+            boolean cloudAvailable,
+            int sdkOverall) throws org.json.JSONException {
+        if (doors == null || driverCell == null || otaDriverLock == -1) return;
+        // A cloud snapshot whose driver door disagrees with the live read predates
+        // the latest lock change (it can be up to 5 min old), so its other doors
+        // are stale too: show them as unknown rather than unlocked after lock-up.
+        int cloudDriver = cloudAvailable ? doors.optInt(driverCell, -1) : -1;
+        if (cloudDriver != -1 && cloudDriver != otaDriverLock) {
+            doors.put("lf", -1);
+            doors.put("rf", -1);
+            doors.put("lr", -1);
+            doors.put("rr", -1);
+        }
+        doors.put(driverCell, otaDriverLock);
+        if (cloudAvailable) {
+            int mLf = doors.optInt("lf", -1);
+            int mRf = doors.optInt("rf", -1);
+            int mLr = doors.optInt("lr", -1);
+            int mRr = doors.optInt("rr", -1);
+            boolean anyUnlocked = mLf == 2 || mRf == 2 || mLr == 2 || mRr == 2;
+            boolean allLocked = mLf == 1 && mRf == 1 && mLr == 1 && mRr == 1;
+            if (anyUnlocked) {
+                doors.put("overall", 2);
+                doors.put("scope", "vehicle");
+            } else if (allLocked) {
+                doors.put("overall", 1);
+                doors.put("scope", "vehicle");
+            } else {
+                doors.put("overall", otaDriverLock);
+                doors.put("scope", "driver_door");
+            }
+            doors.put("source", "ota+cloud");
+        } else {
+            if (sdkOverall == -1) {
+                doors.put("overall", otaDriverLock);
+                doors.put("scope", "driver_door");
+                doors.put("source", "ota");
+            } else if (sdkOverall != otaDriverLock) {
+                doors.put("overall", otaDriverLock);
+                doors.put("scope", "driver_door");
+                doors.put("source", "sdk+ota");
+            } else {
+                doors.put("scope", "vehicle");
+                doors.put("source", "sdk+ota");
+            }
+        }
     }
 
     /**

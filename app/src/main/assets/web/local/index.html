@@ -1108,14 +1108,25 @@
         .dash-glance-row span {
             color: var(--text-muted);
             font-weight: 700;
+            white-space: nowrap;
+            flex-shrink: 0;
         }
         .dash-glance-row strong {
             margin-left: auto;
+            min-width: 0;
+            text-align: right;
             color: var(--text-primary);
             font-weight: 700;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+        }
+        #glLockText {
+            white-space: normal;
+            overflow: visible;
+            text-overflow: clip;
+            overflow-wrap: break-word;
+            line-height: 1.25;
         }
         .dash-glance-row strong.warn { color: #f5a623; }
         .dash-glance-row strong.alert { color: #e74c3c; }
@@ -1542,6 +1553,18 @@
             line-height: 1.1;
         }
 
+        /* Lock status carries multi-word labels ("主驾车门已解锁" / "Driver door
+           unlocked") whose locked/unlocked state sits at the end of the phrase,
+           so keep it legible without mid-phrase ellipsis across compact grids. */
+        #dashLock {
+            font-size: 16px;
+            line-height: 1.25;
+            white-space: normal;
+            overflow: visible;
+            text-overflow: clip;
+            overflow-wrap: break-word;
+        }
+
         /* PHEV range breakdown line ("150 km EV · 260 km fuel") under the total. */
         .dash-metric small {
             display: block;
@@ -1628,6 +1651,8 @@
                 grid-template-columns: repeat(2, minmax(0, 1fr));
             }
             .dash-metric-grid--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .dash-metric strong { font-size: 18px; }
+            #dashLock { font-size: 16px; }
             /* Media tiles (Live / Recordings / Trips) stay 3 across so the
                row never widows a single tile on a second line. */
             .dash-command-grid-media {
