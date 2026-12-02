@@ -109,19 +109,19 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.publish_release == 'true') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         with:
           tag_name: "${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}-cn-sec', env.APP_VERSION) }}"
-          name: "OverDrive v${{ env.APP_VERSION }} - 修复手机仪表盘裁切与 1048575 里程异常、ROI 防区开启死锁、告警缩略图等比高清化及多语言错译"
+          name: "OverDrive v${{ env.APP_VERSION }} - 修复右舵主驾门锁映射与首页门锁状态截断、ROI 防区 360 实时抓拍兜底"
           body: |
-            ## OverDrive v${{ env.APP_VERSION }} 定制版（手机仪表盘/里程过滤 · ROI 编辑器与对比度 · 告警缩略图等比高清化 · 繁简中文修正）
+            ## OverDrive v${{ env.APP_VERSION }} 定制版（右舵门锁与首页展示 · ROI 360 实时抓拍 · CI 流程解耦）
 
-            ### 🩹 1. 本次重点修复（v${{ env.APP_VERSION }}）
-            - **手机端仪表盘右侧裁切 & `1,048,575`（`0xFFFFF`）无效里程分割屏蔽**：修复 `@media (max-width: 768px)` 网格未设 `minmax(0, 1fr)` 与 `.dash-card` / `.dash-metric` 缺少 `min-width: 0` 导致核心车况右侧溢出的问题；在后端 `BydDataCollector.isUsableMileage()` 与前端 `renderOdometer` 过滤比亚迪 HAL 哨兵值 `1,048,575`（`0xFFFFF`）及超出总里程的异常 EV/HEV 分项，避免出现 `EV 1,048,575 km · HEV 1,048,575 km`；
-            - **移动检测防区（ROI）开启死锁与交互修复**：开启 ROI 时若当前防区网格全为 `0` 自动恢复全帧有效块后再保存，解决开关被服务端弹回关闭的死锁；为快照加载加入代际校验（`snapshotGenerations`）并在切换摄像头时立即重绘防止旧图回写覆盖；无实时预览图时提升选中态对比度；检查保存响应 `success === false`，统一使用 `_roiToast` 正确提示（`roi-schedule.js?v=4`）；
-            - **告警缩略图等比缩放、画质提升与标签防裁切**：`ThumbnailBuffer` 保持原始长宽比按长边 `640` 缩放（如 `320×240` 输出为 `640×480`，不再强行拉伸变形）、JPEG 质量提升至 `95`，并根据中文文本宽度对右边缘标注做钳位防裁切；
-            - **繁体/简体中文误译与缺失键修正**：修复 `zh-TW.json`（`events` 与 `roi` 中多处机翻错译并补齐 `roi.full_frame_off`）及 `zh-CN.json`（`prox_mid` / `deselect` / `legend_motion`）。
+            ### 🩹 1. 本次重点更新（v${{ env.APP_VERSION }}）
+            - **右舵（RHD）主驾门锁映射与云端旧值覆盖修复**：`VehicleControlApiHandler` 按当前左右舵设置动态选择主驾门锁槽位（左舵 `lf` / 右舵 `rf`），并在写入实时 OTA 主驾状态时清理旧的云端对照槽位残留，同时在 `mergeDriverDoorLock` 正确派生整车总锁态，避免左舵/右舵混显示或图钉定位偏反；
+            - **首页「门锁状态」文案防截断**：放宽 Web 仪表盘 `#dashLock` 与速览栏 `#glLockText` 的单行省略限制（允许自然折行且小屏调优字号），完整展示“主驾车门已解锁 / 已锁止”等关键字；
+            - **移动检测防区（ROI）360 实时抓拍兜底**：`SurveillanceApiHandler` 支持 `?live=1` 与 `DaemonParkingEnvironment.sliceForQuadrant` 实时截取 360 象限画面（哨兵未开启但视频管线运行时直接抓取，冷启动可复用 30 秒只读预览租约返回 `503` 预热提示），防区页（`surveillance.html` / `roi-schedule.js?v=5`）新增「实时抓拍」按钮与中英繁多语言词条；
+            - **CI 单元测试与发包流程优化**：拆分独立 ROI 契约测试 `RoiSnapshotFallbackContractTest`，并将日常 `push main` 构建检查与 `Publish to GitHub Release`（仅 `workflow_dispatch` 勾选或 `v*-cn-sec` 标签）解耦。
 
-            ### 🚀 2. 底层性能、H2 与稳定性（继承自 v49.9.47）
-            - **LiteRT 1.4.2 推理降载 & 空闲卸载**：行车或 `NONE` 空闲按需释放 YOLO 与预录 ring 缓冲，编码器延迟启动与长超时退避降低功耗，`VehicleSignalHub` 复用 DiLink 3/4 信号；
-            - **H2 `FILE_LOCK=FS` + 提交点保护 & 配置先拷贝后写入**：全面防范数据库锁损与配置缓存污染，加强 HTTP/Daemon 边界异常处理。
+            ### 📦 2. 近期核心更新继承（v49.9.47 ~ v49.9.48）
+            - **手机仪表盘与里程显示修复**：修复窄屏右溢出，过滤 `1,048,575`（`0xFFFFF`）无效 EV/HEV 里程拆分；修复 ROI 全 0 开启死锁、快照代际竞争与繁简错译，告警缩略图改为长边 `640` 等比高清输出（v49.9.48）；
+            - **LiteRT 1.4.2 降载 & H2 断电防损**：行车或 `NONE` 空闲按需卸载 YOLO 与预录缓冲，`VehicleSignalHub` 复用 DiLink 3/4 信号，全量 8 个 H2 数据库启用 `FILE_LOCK=FS` + 提交点保护（v49.9.47）。
 
             ### 🔧 3. 历史功能继承（v49.9.43 ~ v49.9.46）
             - **兼容 DiLink 3/4 老车机 WebView & BYD 云默认中国大陆（CN）**（v49.9.46）；
