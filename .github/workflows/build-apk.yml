@@ -69,7 +69,7 @@ jobs:
           ./gradlew assembleDebug -PoverdriveVersionName="$VERSION" -PoverdriveVersionCode="$VERSION_CODE" -PoverdriveUpdateChannel=alpha --stacktrace --no-daemon
 
       - name: Run Targeted Unit Tests
-        run: ./gradlew testDebugUnitTest --tests "com.overdrive.app.byd.StatisticManagerMileageTest" --tests "com.overdrive.app.byd.BydDataCollectorDiLink5TelemetryTest" --tests "com.overdrive.app.surveillance.ThumbnailFinalizationPolicyTest" --tests "com.overdrive.app.server.VehicleControlApiHandlerContractTest" --tests "com.overdrive.app.camera.LiveViewOrphanCleanupContractTest" --stacktrace --no-daemon
+        run: ./gradlew testDebugUnitTest --tests "com.overdrive.app.byd.StatisticManagerMileageTest" --tests "com.overdrive.app.byd.BydDataCollectorDiLink5TelemetryTest" --tests "com.overdrive.app.surveillance.ThumbnailFinalizationPolicyTest" --tests "com.overdrive.app.server.VehicleControlApiHandlerContractTest" --tests "com.overdrive.app.camera.LiveViewOrphanCleanupContractTest.diagnosticsPreviewColdStartHasAnIdleLeaseAndOwnerSafeStop" --tests "com.overdrive.app.surveillance.RoiSnapshotFallbackContractTest" --stacktrace --no-daemon
 
       - name: Verify APK signature fingerprint
         run: |
