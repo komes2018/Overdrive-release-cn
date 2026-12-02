@@ -448,10 +448,9 @@ public class UpdateApiHandler {
         // Always recommend the in-car app: BYD's auto-start whitelist needs
         // re-checking after every install, and only the in-car SetupGuideDialog
         // deep-links to com.byd.appstartmanagement.
+        // Leave recommendInAppReason unset for the static default so the webapp
+        // renders `update.recommend_inapp_default` in the browser's active locale.
         r.put("recommendInApp", true);
-        r.put("recommendInAppReason",
-                "BYD clears the auto-start whitelist on every install. " +
-                "The in-car app prompts you to re-enable it; the webapp can't.");
 
         HttpResponse.sendJson(out, r.toString());
     }
