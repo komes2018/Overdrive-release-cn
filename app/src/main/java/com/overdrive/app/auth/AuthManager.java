@@ -497,6 +497,12 @@ public class AuthManager {
                 return JwtValidation.failure("Invalid signature");
             }
 
+            // Only browser/app session tokens are sessions. The same secret also signs thumb
+            // tokens (typ THM) and Shortcut tokens (typ SCT); neither may act as a session.
+            if (!isSessionTokenType(tokenTypOf(jwt))) {
+                return JwtValidation.failure("Invalid token type");
+            }
+
             String payloadJson = new String(base64UrlDecode(parts[1]), StandardCharsets.UTF_8);
             JSONObject payload = new JSONObject(payloadJson);
 
@@ -514,6 +520,26 @@ public class AuthManager {
 
         } catch (Exception e) {
             return JwtValidation.failure("Token validation error: " + e.getMessage());
+        }
+    }
+
+    /** Session tokens carry {@code typ "JWT"}; every other type (e.g. {@code THM}) is refused. */
+    static boolean isSessionTokenType(String typ) {
+        return "JWT".equals(typ);
+    }
+
+    /** Extract the JWT header {@code typ} field without requiring Android runtime Base64. */
+    static String tokenTypOf(String jwt) {
+        if (jwt == null) return null;
+        String[] parts = jwt.split("\\.", -1);
+        if (parts.length != 3 || parts[0].isEmpty()) return null;
+        try {
+            byte[] decoded = java.util.Base64.getUrlDecoder().decode(parts[0]);
+            JSONObject header = new JSONObject(new String(decoded, StandardCharsets.UTF_8));
+            String typ = header.optString("typ", "");
+            return typ.isEmpty() ? null : typ;
+        } catch (Exception e) {
+            return null;
         }
     }
 

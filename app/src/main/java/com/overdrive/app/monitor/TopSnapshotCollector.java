@@ -61,32 +61,24 @@ public final class TopSnapshotCollector {
             long startedAt = android.os.SystemClock.elapsedRealtime();
             try {
                 CommandResult result = runTop(true);
-                JSONObject parsed = parseSnapshot(
-                        result.output,
-                        MAX_ROWS,
+                JSONObject parsed = parseCommandResult(
+                        result,
                         Process.myPid(),
                         now,
                         android.os.SystemClock.elapsedRealtime() - startedAt,
                         "top -b -n 1 -m " + COMMAND_ROWS);
 
-                // Some older Toybox builds do not support -m. Retry once with
-                // the portable base command, then apply the row limit in Java.
-                if (!parsed.optBoolean("available", false) && result.exitCode != 0) {
+                // Some older Toybox builds do not support -m. Retry once after a completed
+                // command fails, not after a timeout.
+                if (result.shouldRetryWithoutLimit(true)) {
                     startedAt = android.os.SystemClock.elapsedRealtime();
-                    result = runTop(false);
-                    parsed = parseSnapshot(
-                            result.output,
-                            MAX_ROWS,
+                    CommandResult fallback = runTop(false);
+                    parsed = parseCommandResult(
+                            fallback,
                             Process.myPid(),
                             now,
                             android.os.SystemClock.elapsedRealtime() - startedAt,
                             "top -b -n 1");
-                }
-
-                if (!parsed.optBoolean("available", false) && result.timedOut) {
-                    parsed.put("error", "top timed out");
-                } else if (!parsed.optBoolean("available", false) && result.exitCode != 0) {
-                    parsed.put("error", "top exited with code " + result.exitCode);
                 }
                 cachedSnapshot = parsed;
                 cachedAtMs = now;
@@ -103,6 +95,21 @@ public final class TopSnapshotCollector {
                 return error;
             }
         }
+    }
+
+    /** Failed commands can contain valid-looking but incomplete process rows. */
+    static JSONObject parseCommandResult(
+            CommandResult result, int selfPid, long timestamp, long durationMs, String source)
+            throws Exception {
+        boolean succeeded = !result.timedOut && result.exitCode == 0;
+        JSONObject parsed = parseSnapshot(succeeded ? result.output : "",
+                MAX_ROWS, selfPid, timestamp, durationMs, source);
+        if (result.timedOut) {
+            parsed.put("error", "top timed out");
+        } else if (result.exitCode != 0) {
+            parsed.put("error", "top exited with code " + result.exitCode);
+        }
+        return parsed;
     }
 
     static JSONObject parseSnapshot(
@@ -343,7 +350,7 @@ public final class TopSnapshotCollector {
         }
     }
 
-    private static final class CommandResult {
+    static final class CommandResult {
         final String output;
         final int exitCode;
         final boolean timedOut;
@@ -352,6 +359,10 @@ public final class TopSnapshotCollector {
             this.output = output;
             this.exitCode = exitCode;
             this.timedOut = timedOut;
+        }
+
+        boolean shouldRetryWithoutLimit(boolean usedLimit) {
+            return usedLimit && !timedOut && exitCode != 0;
         }
     }
 }

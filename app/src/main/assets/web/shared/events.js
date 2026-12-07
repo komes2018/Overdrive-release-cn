@@ -94,6 +94,7 @@ BYD.events = {
     _watchActiveKey: null,
     _watchTimer: null,
     _watchListenersReady: false,
+    _watchRevision: 0,
 
     _esc(s) {
         return String(s == null ? '' : s)
@@ -104,8 +105,16 @@ BYD.events = {
             .replace(/'/g, '&#39;');
     },
 
+    /** Escape a value for embedding inside a single-quoted JS string in an HTML attribute. */
+    _jsStr(s) {
+        return String(s == null ? '' : s).replace(/[\\'"\r\n<>&]/g, '');
+    },
+
     recordingKey(rec) {
-        return rec && rec.id ? rec.id : (rec ? rec.filename : '');
+        // SECURITY (run-2 fix): the filename fallback must never carry markup or
+        // JS-string metacharacters into data-* attributes / onclick handlers.
+        if (rec && rec.id) return rec.id;
+        return rec ? String(rec.filename).replace(/[^a-zA-Z0-9_.\-]/g, '_') : '';
     },
 
     findRecording(key) {
@@ -638,6 +647,9 @@ BYD.events = {
         const stopOnExit = () => this.stopInflightPolling();
         window.addEventListener('pagehide', stopOnExit);
         window.addEventListener('beforeunload', stopOnExit);
+        window.addEventListener('pageshow', (event) => {
+            if (event.persisted) this._refreshWatchHistory();
+        });
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'hidden') { stopOnExit(); return; }
             // Coming back to the foreground: the index-down retry is a ONE-SHOT
@@ -649,7 +661,9 @@ BYD.events = {
             if (this._indexDown && !this._indexDownRetryTimer) {
                 this.scheduleIndexDownRetry(0);
             }
+            this._refreshWatchHistory();
         });
+        this._initDone = true;
     },
 
     /**
@@ -697,6 +711,49 @@ BYD.events = {
             clearTimeout(this._indexDownRetryTimer);
             this._indexDownRetryTimer = null;
         }
+    },
+
+    _listHidden() {
+        var el = document.getElementById('recordingsList');
+        return !!el && el.style.display === 'none';
+    },
+
+    // LAN and tunnel URLs have separate page instances. Re-read daemon state
+    // when returning to an already-open list, without blanking its cards.
+    _refreshWatchHistory() {
+        if (!this._initDone || document.hidden || this._listHidden()
+                || this._listPending || this._indexDown) return;
+        return this.loadRecordings(!this._listFailed);
+    },
+
+    _refreshAfterReconnect() {
+        if (document.hidden) {
+            if (this._reconnectDeferred) return;
+            this._reconnectDeferred = true;
+            var self = this;
+            var onShow = function () {
+                if (document.hidden) return;
+                document.removeEventListener('visibilitychange', onShow);
+                self._reconnectDeferred = false;
+                self._refreshAfterReconnect();
+            };
+            document.addEventListener('visibilitychange', onShow);
+            return;
+        }
+        this.loadStorageStats();
+        this.loadDatesWithRecordings();
+        if (this._listFailed || this._listPending) this.loadRecordings();
+        else return this._refreshWatchHistory();
+    },
+
+    _resumeHeldPolls() {
+        var held = this._heldPolls;
+        if (held) {
+            this._heldPolls = null;
+            if (held.inflight && this.inflightFilename && !this.inflightPollHandle) this.startInflightPolling();
+            if (held.warming && !this._warmingPollTimer && this.loadStorageStats) this.loadStorageStats();
+        }
+        this._refreshWatchHistory();
     },
 
     /**
@@ -1408,21 +1465,25 @@ BYD.events = {
         const fname = filename.length > 28 ? filename.substring(0, 25) + '...' : filename;
         const thumbUrl = '/thumb/' + encodeURIComponent(filename);
         return '' +
-            '<div class="recording-card recording-card-inflight" data-filename="' + filename + '">' +
+            '<div class="recording-card recording-card-inflight" data-filename="' + this._esc(filename) + '">' +
                 '<div class="recording-thumbnail" id="' + thumbId + '" data-thumb="' + thumbUrl + '">' +
                     '<div class="thumb-placeholder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg></div>' +
                     '<span class="inflight-badge"><span class="inflight-dot"></span>' + BYD.i18n.t('events.recording_badge') + '</span>' +
                 '</div>' +
                 '<div class="recording-info">' +
-                    '<div class="recording-name"><span class="recording-badge live">' + BYD.i18n.t('events.live_badge') + '</span>' + fname + '</div>' +
+                    '<div class="recording-name"><span class="recording-badge live">' + BYD.i18n.t('events.live_badge') + '</span>' + this._esc(fname) + '</div>' +
                     '<div class="recording-meta"><span>' + BYD.i18n.t('events.available_in_seconds') + '</span></div>' +
                 '</div>' +
             '</div>';
     },
 
-    async loadRecordings() {
+    async loadRecordings(quiet = false) {
         const list = document.getElementById('recordingsList');
-        list.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+        if (!quiet) list.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+        const seq = this._listSeq = (this._listSeq || 0) + 1;
+        const watchRevision = this._watchRevision;
+        this._listPending = true;
+        let reqUrl = null;
 
         try {
             let url = '/api/recordings';
@@ -1449,9 +1510,21 @@ BYD.events = {
             params.push('page=' + this.currentPage);
             params.push('pageSize=' + this.pageSize);
             url += '?' + params.join('&');
+            reqUrl = this._listUrl = url;
 
-            const res = await fetch(url);
+            const res = await fetch(url, { cache: 'no-store' });
             const data = await res.json();
+            const ok = !!data && (data.success === true || !!data.indexUnavailable);
+            if (url !== this._listUrl || (ok ? seq < (this._listOk || 0) : seq < (this._listLast || 0))) return;
+            // A list snapshot started before a successful watched POST can
+            // arrive afterwards. Never repaint it over the acknowledged badge.
+            if (data.success && !data.indexUnavailable && watchRevision !== this._watchRevision) {
+                if (seq === this._listSeq) return this.loadRecordings(quiet);
+                return;
+            }
+            if (ok) this._listOk = seq;
+            if (seq > (this._listLast || 0)) this._listLast = seq;
+            if (seq === this._listSeq) this._listPending = false;
 
             // Daemon reports its recordings index is down (H2 closed the
             // store). The clips ARE on disk — this is explicitly NOT an
@@ -1484,6 +1557,7 @@ BYD.events = {
             }
 
             if (data.success) {
+                this._listFailed = false;
                 // Index answered — reset the index-down backoff so a future
                 // outage starts at the 5s base instead of the 30s cap, and
                 // clear the flag so renderRecordings() shows the normal empty
@@ -1498,10 +1572,12 @@ BYD.events = {
                     if (this.loadStorageStats) this.loadStorageStats();
                     if (this.loadDatesWithRecordings) this.loadDatesWithRecordings();
                 }
-                this.recordings = data.recordings || [];
+                const recordings = data.recordings || [];
+                const unchanged = quiet && JSON.stringify(this.recordings) === JSON.stringify(recordings);
+                this.recordings = recordings;
                 this.totalPages = data.totalPages || 1;
                 this.totalCount = data.totalCount || this.recordings.length;
-                this.renderRecordings();
+                if (!unchanged) this.renderRecordings();
                 this.updatePagination();
                 document.getElementById('recordingsCount').textContent =
                     BYD.i18n.plural('events.video_count', this.totalCount);
@@ -1528,10 +1604,16 @@ BYD.events = {
                 // AFTER the recordings render so the user-visible list
                 // doesn't wait on this auxiliary fetch.
                 this.loadPlaceChips();
+            } else {
+                this._listFailed = true;
+                if (!quiet) list.innerHTML = '<div class="empty-state"><svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><div class="empty-title">' + BYD.i18n.t('events.empty_failed_title') + '</div><div class="empty-text">' + BYD.i18n.t('events.empty_failed_text') + '</div></div>';
             }
         } catch (e) {
+            if ((reqUrl !== null && reqUrl !== this._listUrl) || seq < (this._listLast || 0)) return;
+            this._listFailed = true;
+            if (seq === this._listSeq) this._listPending = false;
             console.error('Failed to load recordings:', e);
-            list.innerHTML = '<div class="empty-state"><svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><div class="empty-title">' + BYD.i18n.t('events.empty_failed_title') + '</div><div class="empty-text">' + BYD.i18n.t('events.empty_failed_text') + '</div></div>';
+            if (!quiet) list.innerHTML = '<div class="empty-state"><svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><div class="empty-title">' + BYD.i18n.t('events.empty_failed_title') + '</div><div class="empty-text">' + BYD.i18n.t('events.empty_failed_text') + '</div></div>';
         }
     },
     
@@ -1610,13 +1692,13 @@ BYD.events = {
             
             // Checkbox for select mode
             const checkbox = this.selectMode 
-                ? '<label class="select-checkbox-wrap" onclick="event.stopPropagation()"><input type="checkbox" class="select-checkbox" ' + (isSelected ? 'checked' : '') + ' onchange="BYD.events.toggleFileSelection(\'' + recordingKey + '\', event)"></label>'
+                ? '<label class="select-checkbox-wrap" onclick="event.stopPropagation()"><input type="checkbox" class="select-checkbox" ' + (isSelected ? 'checked' : '') + ' onchange="BYD.events.toggleFileSelection(\'' + this._jsStr(recordingKey) + '\', event)"></label>'
                 : '';
             
             // Card click handler depends on mode
             const cardClick = this.selectMode 
-                ? 'BYD.events.toggleFileSelection(\'' + recordingKey + '\')'
-                : 'BYD.events.playVideo(\'' + recordingKey + '\')';
+                ? 'BYD.events.toggleFileSelection(\'' + this._jsStr(recordingKey) + '\')'
+                : 'BYD.events.playVideo(\'' + this._jsStr(recordingKey) + '\')';
             
             // v3 enrichment (item 6): use hero JPEG when present, sev badge, actor summary
             const sev = (rec.peakSeverity || '').toUpperCase();
@@ -1683,16 +1765,16 @@ BYD.events = {
                 '<div class="recording-info">' +
                 '<span class="clip-watch-state clip-watch-state--unwatched"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="6"/></svg>' + this._esc(BYD.i18n.t('events.unwatched_clip')) + '</span>' +
                 '<span class="clip-watch-state clip-watch-state--watched"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>' + this._esc(BYD.i18n.t('events.watched_clip')) + '</span>' +
-                '<div class="recording-name"><span class="recording-badge ' + rec.type + '">' + badge + '</span>' + sevBadge + fname + '</div>' +
+                '<div class="recording-name" title="' + this._esc(rec.filename) + '"><span class="recording-badge ' + rec.type + '">' + badge + '</span>' + sevBadge + this._esc(fname) + '</div>' +
                 '<div class="recording-meta"><span>' + rec.dateFormatted + '</span><span>' + rec.timeFormatted + '</span><span>' + rec.sizeFormatted + '</span>' + storageChip + '</div>' +
                 placeRow +
                 actorRow +
                 '</div>' +
                 (this.selectMode ? '' : 
                 '<div class="recording-actions">' +
-                '<button class="action-btn" onclick="event.stopPropagation(); BYD.events.createIncidentPack(\'' + recordingKey + '\')" title="Create AI evidence pack"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/><path d="M5 5l14 14"/></svg></button>' +
-                '<button class="action-btn" onclick="event.stopPropagation(); BYD.events.downloadVideo(\'' + recordingKey + '\')" title="' + BYD.i18n.t('common.download') + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>' +
-                '<button class="action-btn delete" onclick="event.stopPropagation(); BYD.events.deleteRecording(\'' + recordingKey + '\')" title="' + BYD.i18n.t('common.delete') + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>' +
+                '<button class="action-btn" onclick="event.stopPropagation(); BYD.events.createIncidentPack(\'' + this._jsStr(recordingKey) + '\')" title="Create AI evidence pack"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/><path d="M5 5l14 14"/></svg></button>' +
+                '<button class="action-btn" onclick="event.stopPropagation(); BYD.events.downloadVideo(\'' + this._jsStr(recordingKey) + '\')" title="' + BYD.i18n.t('common.download') + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>' +
+                '<button class="action-btn delete" onclick="event.stopPropagation(); BYD.events.deleteRecording(\'' + this._jsStr(recordingKey) + '\')" title="' + BYD.i18n.t('common.delete') + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>' +
                 '</div>') +
                 '</div>';
         }).join('');
@@ -1818,6 +1900,7 @@ BYD.events = {
                     const result = await response.json();
                     if (result && result.success) {
                         rec.watched = true;
+                        this._watchRevision++;
                         const current = this.findRecording(key);
                         if (current && current.id === rec.id && current.size === rec.size
                                 && current.mp4Mtime === rec.mp4Mtime) {
@@ -2095,7 +2178,7 @@ BYD.events = {
     },
     
     updateCardSelection(recordingKey) {
-        const card = document.querySelector('[data-recording-key="' + recordingKey + '"]');
+        const card = document.querySelector('[data-recording-key="' + this._esc(recordingKey) + '"]');
         if (card) {
             card.classList.toggle('selected', this.selectedFiles.has(recordingKey));
             const checkbox = card.querySelector('.select-checkbox');

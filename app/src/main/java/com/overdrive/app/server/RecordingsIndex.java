@@ -94,6 +94,7 @@ public final class RecordingsIndex {
     // Disables background MVStore compaction loop while parked, saving ~25% CPU.
     // AUTO_COMPACT_FILL_RATE=0 keeps idle CPU near zero, so dead MVStore chunks
     // are reclaimed at startup via SHUTDOWN COMPACT once the file exceeds 32 MiB.
+    // User-owned watched acknowledgements explicitly sync before returning success.
     private static final long COMPACT_THRESHOLD_BYTES = 32L * 1024L * 1024L;
     private static final String JDBC_URL = "jdbc:h2:file:" + DB_PATH +
             ";FILE_LOCK=FS;TRACE_LEVEL_FILE=0;DB_CLOSE_ON_EXIT=FALSE" +
@@ -833,9 +834,24 @@ public final class RecordingsIndex {
      * @return true if the row was inserted/updated, false on parse failure or
      *         when the file was removed while we were parsing.
      */
+    /**
+     * SECURITY (run-2 fix): only filenames from the known recording grammar are
+     * indexable, so arbitrary on-disk names never reach the web UI (XSS vector).
+     */
+    static boolean isIndexableName(String name) {
+        return name != null && SAFE_MP4_NAME.matcher(name).matches();
+    }
+
+    private static final java.util.regex.Pattern SAFE_MP4_NAME =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_\\-]+\\.mp4");
+
     public boolean upsert(File mp4) {
         if (mp4 == null || !mp4.isFile() || !mp4.canRead()) return false;
         if (!mp4.getName().endsWith(".mp4")) return false;
+        // SECURITY (run-2 fix): only index filenames from the known recording
+        // grammar. Arbitrary on-disk names must never reach the web UI, where a
+        // crafted name would be an HTML/JS injection vector (events.js XSS).
+        if (!isIndexableName(mp4.getName())) return false;
 
         // Sample BEFORE parsing so any remove() landing during the parse is
         // detected by upsertRow and the stale MERGE is refused.
@@ -1028,16 +1044,89 @@ public final class RecordingsIndex {
     public synchronized boolean removeById(String recordingId) {
         if (recordingId == null || recordingId.isEmpty()) return false;
         noteRemoval(recordingId);
+        // A row whose delete failed on a damaged index after the one repair: each attempt
+        // spins 2 s in H2 under this monitor, so don't retry it this process.
+        if (undeletableIds.contains(recordingId)) return false;
         final String id = recordingId;
         return withRetry("removeById(" + recordingId + ")", Boolean.FALSE, () -> {
-            try (PreparedStatement ps = connection.prepareStatement(
-                    "DELETE FROM recordings WHERE recording_id = ?")) {
-                ps.setString(1, id);
-                boolean deleted = ps.executeUpdate() > 0;
-                if (deleted) invalidateStatsCache();
-                return deleted;
+            try {
+                return deleteRow(id);
+            } catch (Exception e) {
+                int code = lostIndexEntryCode(e);
+                if (code == 0) throw e;
+                return repairAndDelete(id, code, e);
             }
         });
+    }
+
+    private boolean deleteRow(String id) throws Exception {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "DELETE FROM recordings WHERE recording_id = ?")) {
+            ps.setString(1, id);
+            boolean deleted = ps.executeUpdate() > 0;
+            if (deleted) invalidateStatsCache();
+            return deleted;
+        }
+    }
+
+    private final Set<String> undeletableIds = new HashSet<>();
+    private boolean secondaryIndexRebuildTried;
+
+    /**
+     * 90112 / 90143 anywhere in the cause chain: an index of recordings lost this row's
+     * entry. H2 retries those until the lock timeout and then reports 50200, so the code
+     * that names the damage is only in the cause.
+     */
+    private static int lostIndexEntryCode(Throwable failure) {
+        Throwable t = failure;
+        for (int depth = 0; t != null && depth < 16; depth++, t = t.getCause()) {
+            int code = t instanceof java.sql.SQLException ? ((java.sql.SQLException) t).getErrorCode()
+                    : t instanceof org.h2.message.DbException ? ((org.h2.message.DbException) t).getErrorCode()
+                    : 0;
+            if (code == org.h2.api.ErrorCode.ROW_NOT_FOUND_WHEN_DELETING_1
+                    || code == org.h2.api.ErrorCode.ROW_NOT_FOUND_IN_PRIMARY_INDEX) {
+                return code;
+            }
+            if (t.getCause() == t) break;
+        }
+        return 0;
+    }
+
+    /**
+     * Rebuilds the secondary indexes once per process, then retries the delete once. A
+     * damaged primary index (90143) is not rebuilt here: only the open-time corrupt-store
+     * wipe in {@link #init()} recovers that, so the row is skipped and reported.
+     */
+    private boolean repairAndDelete(String id, int code, Exception failure) throws Exception {
+        if (code == org.h2.api.ErrorCode.ROW_NOT_FOUND_IN_PRIMARY_INDEX || secondaryIndexRebuildTried) {
+            undeletableIds.add(id);
+            logger.error("removeById(" + id + "): recordings "
+                    + (code == org.h2.api.ErrorCode.ROW_NOT_FOUND_IN_PRIMARY_INDEX
+                            ? "primary index is damaged" : "index still damaged after rebuild")
+                    + " (" + code + "); row left in place, skipped until restart", failure);
+            return false;
+        }
+        secondaryIndexRebuildTried = true;
+        logger.error("removeById(" + id + "): a recordings index lost this row (" + code
+                + "); rebuilding the secondary indexes once", failure);
+        long started = System.currentTimeMillis();
+        try {
+            RecordingsIndexSchema.rebuildSecondaryIndexes(connection);
+        } finally {
+            invalidateStatsCache();
+        }
+        logger.warn("removeById(" + id + "): recordings secondary indexes rebuilt in "
+                + (System.currentTimeMillis() - started) + " ms");
+        try {
+            return deleteRow(id);
+        } catch (Exception retryFailure) {
+            int retryCode = lostIndexEntryCode(retryFailure);
+            if (retryCode == 0) throw retryFailure;
+            undeletableIds.add(id);
+            logger.error("removeById(" + id + "): delete still fails after the index rebuild ("
+                    + retryCode + "); row left in place, skipped until restart", retryFailure);
+            return false;
+        }
     }
 
     /**
@@ -1865,8 +1954,14 @@ public final class RecordingsIndex {
                 save.setLong(3, mp4Mtime);
                 save.setLong(4, System.currentTimeMillis());
                 save.executeUpdate();
-                return Boolean.TRUE;
             }
+            // Unlike the derived index, watch history cannot be rebuilt from
+            // the MP4s. Do not acknowledge it while H2 may still have the
+            // commit buffered (e.g. the daemon is killed during sleep).
+            try (Statement sync = connection.createStatement()) {
+                sync.execute("CHECKPOINT SYNC");
+            }
+            return Boolean.TRUE;
         });
     }
 

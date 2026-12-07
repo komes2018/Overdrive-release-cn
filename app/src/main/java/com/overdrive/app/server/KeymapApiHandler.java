@@ -174,6 +174,12 @@ public final class KeymapApiHandler {
     // poll; false when actively watching (not-bound, precondition-missing, or just
     // force-restarted) so the loop stays on the tight poll. Watchdog-thread-only.
     private static boolean watchdogTickSettled = false;
+    // Watchdog-thread-only (#1773): force-restarts since the service was last seen bound. On some
+    // head units (Seal D50F in default mode) a fresh process never binds either, so every drive
+    // force-stopped the app for nothing. A restart that produced no bind isn't repeated until a bind
+    // is seen again; where restarts do re-bind, each bind resets this and recovery is unchanged.
+    private static int restartsWithoutBind = 0;
+    private static boolean unproductiveRestartLogged = false;
 
     /**
      * Start the accessibility bind watchdog. Idempotent; call once at daemon
@@ -226,6 +232,11 @@ public final class KeymapApiHandler {
      * cheap re-assert; enabled+not-bound (sustained) → force-restart; enabled+bound
      * → healthy.
      */
+    /** #1773: a force-restart is worth trying only if none has failed since the last bind. */
+    static boolean restartMayHelp(int restartsWithoutBind) {
+        return restartsWithoutBind < 1;
+    }
+
     private static int watchdogTick(int notBound) {
         // Read the keymap section WITHOUT forceReload(). getKeymap()->loadConfig()
         // already re-parses on a real on-disk change (isCacheFresh's mtime check
@@ -266,6 +277,8 @@ public final class KeymapApiHandler {
 
         if (isAccessibilityServiceBound()) {
             watchdogTickSettled = true; // healthy — bound and dispatching; back off
+            restartsWithoutBind = 0;
+            unproductiveRestartLogged = false;
             return 0;
         }
 
@@ -289,10 +302,20 @@ public final class KeymapApiHandler {
             return notBound; // keep counting; fire once the cooldown clears
         }
 
+        if (!restartMayHelp(restartsWithoutBind)) {
+            if (!unproductiveRestartLogged) {
+                unproductiveRestartLogged = true;
+                logger.warn("Keymap a11y watchdog: the last force-restart didn't get the service bound; "
+                        + "not restarting the app again until a bind is seen (key mapping stays unavailable)");
+            }
+            watchdogTickSettled = true; // nothing to do until the state changes; back off
+            return notBound;
+        }
         logger.warn("Keymap a11y watchdog: CONFIRMED sustained bind wedge — force-restarting "
                 + "the app process so AMS re-binds the accessibility service into a fresh process");
         forceRestartAppForA11y();
         lastForceRestartMs = now;
+        restartsWithoutBind++;
         return 0; // give the fresh process a full poll interval to come up + bind
     }
 

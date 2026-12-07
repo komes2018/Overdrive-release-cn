@@ -8332,6 +8332,10 @@ public class BydDataCollector {
         return computeIsPhev();
     }
 
+    private static final int DRIVETRAIN_VERDICT_BEV = 0;
+    private static final int DRIVETRAIN_VERDICT_PHEV = 1;
+    private static final int DRIVETRAIN_VERDICT_PROBE = 2;
+
     private boolean computeIsPhev() {
         // The cache check and the establishment write are one transaction. Without this lock, two
         // startup callers can both pass the UNKNOWN check, perform the same sentinel-only probe,
@@ -8339,21 +8343,54 @@ public class BydDataCollector {
         // independent confirmation. Keep this off the collector monitor: engine callbacks can
         // probe while holding chargingEdgePublishLock, whereas collectAll takes the collector
         // monitor before that lock.
+        //
+        // drivetrainProbeLock is a leaf: never call outside this class while holding it.
+        // SohEstimator calls back into isPhev while it holds its own lock (auto-detect → capacity
+        // snapshot), so reading its nominal under this lock closed a lock-order cycle that hung
+        // daemon startup: main held SohEstimator's lock and waited here, while SocHistoryDB held
+        // this lock and waited for SohEstimator's. A fresh or throttled verdict needs no outside
+        // input; a due probe reads the nominal first and decides under the lock.
         synchronized (drivetrainProbeLock) {
-            return computeIsPhevLocked();
+            int quick = quickDrivetrainVerdictLocked(System.currentTimeMillis());
+            if (quick != DRIVETRAIN_VERDICT_PROBE) return quick == DRIVETRAIN_VERDICT_PHEV;
+        }
+        double knownNominal = readKnownNominalKwh();
+        synchronized (drivetrainProbeLock) {
+            long now = System.currentTimeMillis();
+            // Another caller may have probed while this one read the nominal.
+            int quick = quickDrivetrainVerdictLocked(now);
+            if (quick != DRIVETRAIN_VERDICT_PROBE) return quick == DRIVETRAIN_VERDICT_PHEV;
+            return probeDrivetrainLocked(now, knownNominal);
         }
     }
 
-    private boolean computeIsPhevLocked() {
-        long now = System.currentTimeMillis();
+    /**
+     * Under {@code drivetrainProbeLock}: the cached verdict, or
+     * {@link #DRIVETRAIN_VERDICT_PROBE} when a probe is due.
+     */
+    private int quickDrivetrainVerdictLocked(long now) {
         if (cachedDrivetrain != DRIVETRAIN_UNKNOWN
                 && (now - lastDrivetrainProbeMs) < DRIVETRAIN_REPROBE_MS) {
             if (cachedDrivetrain == DRIVETRAIN_PHEV) {
                 establishedDrivetrain = DRIVETRAIN_PHEV;
             }
-            return cachedDrivetrain == DRIVETRAIN_PHEV;
+            return cachedDrivetrain == DRIVETRAIN_PHEV
+                    ? DRIVETRAIN_VERDICT_PHEV : DRIVETRAIN_VERDICT_BEV;
         }
+        return DRIVETRAIN_VERDICT_PROBE;
+    }
 
+    /** SohEstimator's known nominal pack size in kWh, or 0. Never call it under drivetrainProbeLock. */
+    private static double readKnownNominalKwh() {
+        try {
+            com.overdrive.app.abrp.SohEstimator sohEst =
+                com.overdrive.app.monitor.SocHistoryDatabase.getInstance().getSohEstimator();
+            if (sohEst != null) return sohEst.getNominalCapacityKwh();
+        } catch (Exception ignored) {}
+        return 0;
+    }
+
+    private boolean probeDrivetrainLocked(long now, double knownNominal) {
         // ── Pre-probe: capacity-based PHEV gate ────────────────────────────
         // If the daemon has already locked in a known small (<30 kWh) nominal
         // pack — typically because the user picked a Sealion 6 / Song / Tang
@@ -8369,12 +8406,7 @@ public class BydDataCollector {
         // Inverse risk (BEV with <30 kWh nominal) is ~zero — the smallest BYD
         // BEV is the Atto 3 at 49.9 kWh. Capacity sub-30 kWh uniquely names a
         // PHEV pack across the catalog.
-        double knownNominal = 0;
-        try {
-            com.overdrive.app.abrp.SohEstimator sohEst =
-                com.overdrive.app.monitor.SocHistoryDatabase.getInstance().getSohEstimator();
-            if (sohEst != null) knownNominal = sohEst.getNominalCapacityKwh();
-        } catch (Exception ignored) {}
+        // knownNominal was read before this lock was taken (see computeIsPhev).
         if (knownNominal > 0 && knownNominal < 30.0) {
             cachedDrivetrain = DRIVETRAIN_PHEV;
             establishedDrivetrain = DRIVETRAIN_PHEV;
@@ -12310,10 +12342,9 @@ public class BydDataCollector {
             if (args != null && args.length > 0) {
                 Object value = args[0];
                 double dVal = BydDeviceHelper.getDoubleValue(value);
-                logger.info("[mode-diag] energy raw event"
-                        + " int=" + diagnosticValue(
-                                BydDeviceHelper.getIntValue(value))
-                        + " double=" + (Double.isNaN(dVal) ? "n/a" : dVal));
+                String detail = " int=" + diagnosticValue(BydDeviceHelper.getIntValue(value))
+                        + " double=" + (Double.isNaN(dVal) ? "n/a" : dVal);
+                logEnergyDiagnostic("raw", detail, "[mode-diag] energy raw event" + detail);
             }
             return;
         }
@@ -12323,12 +12354,12 @@ public class BydDataCollector {
                 Object value = args[1];
                 double dVal = BydDeviceHelper.getDoubleValue(value);
                 String sVal = BydDeviceHelper.getStringValue(value);
-                logger.info("[mode-diag] energy feature event id=" + eventId
-                        + " (0x" + Integer.toHexString(eventId) + ")"
-                        + " int=" + diagnosticValue(
-                                BydDeviceHelper.getIntValue(value))
+                String detail = " int=" + diagnosticValue(BydDeviceHelper.getIntValue(value))
                         + " double=" + (Double.isNaN(dVal) ? "n/a" : dVal)
-                        + (sVal == null ? "" : " string=" + sVal));
+                        + (sVal == null ? "" : " string=" + sVal);
+                logEnergyDiagnostic("id=" + eventId, detail,
+                        "[mode-diag] energy feature event id=" + eventId
+                                + " (0x" + Integer.toHexString(eventId) + ")" + detail);
             }
             return;
         }
@@ -12360,6 +12391,23 @@ public class BydDataCollector {
                 }
             }
         }
+    }
+
+    /**
+     * #1911: the Energy device re-sends unchanged values about 6 times a second, which filled most
+     * of a 1.5 MB log upload. Each id's first event, every value change and the first event after
+     * 30 s of silence still log in full; plain repeats become one count line per minute.
+     */
+    private final com.overdrive.app.logging.LogFloodGate energyDiagnosticGate =
+            new com.overdrive.app.logging.LogFloodGate(60_000L, 30_000L, 64);
+
+    private void logEnergyDiagnostic(String key, String value, String line) {
+        com.overdrive.app.logging.LogFloodGate.Verdict verdict =
+                energyDiagnosticGate.offer(key, value, System.nanoTime() / 1_000_000L);
+        if (verdict.summary != null) {
+            logger.info("[mode-diag] energy events unchanged: " + verdict.summary);
+        }
+        if (verdict.log) logger.info(line);
     }
 
     private void onCollectDataCallback(String method, Object[] args) {

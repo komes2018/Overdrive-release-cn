@@ -11,6 +11,7 @@ import android.net.LinkAddress;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.SystemClock;
 
 import com.overdrive.app.daemon.CameraDaemon;
 
@@ -42,7 +43,8 @@ public class NetworkMonitor {
     private static volatile String wifiSsid = "";
     private static volatile String ipAddress = "";
     private static volatile int signalPercent = -1;
-    private static volatile long lastUpdate = 0;
+    private static volatile long lastUpdateElapsed = -1L;
+    private static final NetworkRefreshGate REFRESH_GATE = new NetworkRefreshGate();
     private static volatile Context appContext;
     private static volatile boolean shellFallbackLogged = false;
 
@@ -64,6 +66,10 @@ public class NetworkMonitor {
      * Refresh network state. Tries Android APIs first, falls back to shell.
      */
     public static void refresh() {
+        REFRESH_GATE.force(NetworkMonitor::refreshNow);
+    }
+
+    private static void refreshNow() {
         // Try Android APIs first
         if (appContext != null && tryAndroidApis()) {
             return;
@@ -115,21 +121,21 @@ public class NetworkMonitor {
                 networkType = "wifi";
                 ipAddress = ip;
                 readWifiDetailsAndroid();
-                lastUpdate = System.currentTimeMillis();
+                lastUpdateElapsed = SystemClock.elapsedRealtime();
                 return true;
             } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
                 networkType = "cellular";
                 ipAddress = ip;
                 wifiSsid = "";
                 signalPercent = -1;
-                lastUpdate = System.currentTimeMillis();
+                lastUpdateElapsed = SystemClock.elapsedRealtime();
                 return true;
             } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
                 networkType = "ethernet";
                 ipAddress = ip;
                 wifiSsid = "";
                 signalPercent = -1;
-                lastUpdate = System.currentTimeMillis();
+                lastUpdateElapsed = SystemClock.elapsedRealtime();
                 return true;
             }
 
@@ -238,7 +244,7 @@ public class NetworkMonitor {
                 String ssid = shellGetWifiSsid();
                 wifiSsid = (ssid != null && !ssid.isEmpty()) ? ssid : "WiFi";
                 shellGetWifiSignal();
-                lastUpdate = System.currentTimeMillis();
+                lastUpdateElapsed = SystemClock.elapsedRealtime();
                 return;
             }
 
@@ -251,7 +257,7 @@ public class NetworkMonitor {
                     ipAddress = rmnetIp;
                     wifiSsid = "";
                     signalPercent = -1;
-                    lastUpdate = System.currentTimeMillis();
+                    lastUpdateElapsed = SystemClock.elapsedRealtime();
                     return;
                 }
             }
@@ -263,7 +269,7 @@ public class NetworkMonitor {
                 ipAddress = ethIp;
                 wifiSsid = "";
                 signalPercent = -1;
-                lastUpdate = System.currentTimeMillis();
+                lastUpdateElapsed = SystemClock.elapsedRealtime();
                 return;
             }
 
@@ -272,7 +278,7 @@ public class NetworkMonitor {
             ipAddress = "";
             wifiSsid = "";
             signalPercent = -1;
-            lastUpdate = System.currentTimeMillis();
+            lastUpdateElapsed = SystemClock.elapsedRealtime();
         } catch (Exception e) {
             CameraDaemon.log("NetworkMonitor: shell fallback error: " + e.getMessage());
         }
@@ -332,31 +338,38 @@ public class NetworkMonitor {
 
     // ==================== STATUS API ====================
 
+    /** A missing timestamp or an invalid elapsed age cannot represent a fresh cache. */
+    static boolean needsNetworkRefresh(long lastElapsed, long nowElapsed) {
+        long age = nowElapsed - lastElapsed;
+        return lastElapsed < 0L || age < 0L || age > 10_000L;
+    }
+
     /**
      * Get network info as JSON for the /status endpoint.
      * Auto-refreshes if data is older than 10 seconds.
      */
     public static JSONObject getNetworkInfo() {
-        if (System.currentTimeMillis() - lastUpdate > 10000) {
-            refresh();
-        }
-        JSONObject net = new JSONObject();
-        long monthlyBytes = getMonthlyMobileDataBytes();
-        boolean isWarning = isWarningUsage();
-        boolean isExceeded = monthlyBytes >= DEFAULT_MOBILE_LIMIT_BYTES;
+        return REFRESH_GATE.read(
+                () -> needsNetworkRefresh(lastUpdateElapsed, SystemClock.elapsedRealtime()),
+                NetworkMonitor::refreshNow, () -> {
+                    JSONObject net = new JSONObject();
+                    long monthlyBytes = getMonthlyMobileDataBytes();
+                    boolean isWarning = isWarningUsage();
+                    boolean isExceeded = monthlyBytes >= DEFAULT_MOBILE_LIMIT_BYTES;
 
-        try {
-            net.put("type", networkType);
-            net.put("ssid", wifiSsid);
-            net.put("ip", ipAddress);
-            net.put("signal", signalPercent);
-            net.put("monthlyMobileBytes", monthlyBytes);
-            net.put("monthlyMobileFormatted", formatDataSize(monthlyBytes));
-            net.put("limitBytes", DEFAULT_MOBILE_LIMIT_BYTES);
-            net.put("isWarning", isWarning);
-            net.put("isExceeded", isExceeded);
-        } catch (Exception ignored) {}
-        return net;
+                    try {
+                        net.put("type", networkType);
+                        net.put("ssid", wifiSsid);
+                        net.put("ip", ipAddress);
+                        net.put("signal", signalPercent);
+                        net.put("monthlyMobileBytes", monthlyBytes);
+                        net.put("monthlyMobileFormatted", formatDataSize(monthlyBytes));
+                        net.put("limitBytes", DEFAULT_MOBILE_LIMIT_BYTES);
+                        net.put("isWarning", isWarning);
+                        net.put("isExceeded", isExceeded);
+                    } catch (Exception ignored) {}
+                    return net;
+                });
     }
 
     /**

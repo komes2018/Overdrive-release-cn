@@ -35,6 +35,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * - AccMonitor: Sentry mode when ACC goes off
  */
 public class CameraDaemon {
+    /** SECURITY (V60-05): never log the raw DID — it is the CredentialCipher key seed. */
+    static String redactDid(String did) {
+        if (did == null || did.length() <= 8) return "****";
+        return did.substring(0, 4) + "…" + did.substring(did.length() - 4) + " (redacted)";
+    }
+
 
     private static final String TAG = "CameraDaemon";
 
@@ -729,7 +735,7 @@ public class CameraDaemon {
         generateDeviceId();
 
         log("Output dir: " + outputDir);
-        log("Device ID: " + deviceId);
+        log("Device ID: " + redactDid(deviceId));
 
         // Camera scan disabled — opening/closing all camera IDs can briefly
         // disrupt the BYD dashcam. Camera ID is auto-detected in GpuSurveillancePipeline.init()
@@ -794,6 +800,14 @@ public class CameraDaemon {
             log("Parked impact controller startup failed: " + t.getMessage());
         }
 
+        // Proximity collector: the head unit can kill the app process at switch-off, taking
+        // the phone collector with it. Same posture: a disabled feature costs a config read per tick.
+        try {
+            com.overdrive.app.remoteaccess.ProximityCollectorWatchdog.attach();
+        } catch (Throwable t) {
+            log("Proximity collector watchdog attach failed: " + t.getMessage());
+        }
+
         if (leavingDiLink5) {
             Thread avmCleanup = new Thread(() -> {
                 boolean stopped =
@@ -811,6 +825,13 @@ public class CameraDaemon {
             try {
                 sharedAppContext = createAppContext();
             } catch (Throwable ignored) {}
+        }
+        // #1831: this process reads the bodywork power level too; give its readers the same
+        // check on a stuck OFF as AccSentry (see IgnitionBroadcastOverride).
+        if (com.overdrive.app.power.IgnitionBroadcastOverride.register(sharedAppContext,
+                mainHandler, (action, on) -> log("BYD ignition broadcast "
+                        + action.substring(action.lastIndexOf('.') + 1))) == null) {
+            log("BYD ignition broadcast receiver could not be registered");
         }
 
         // Dark-panel recovery (boot). If a previous session turned the backlight
@@ -2331,8 +2352,11 @@ public class CameraDaemon {
         Object device = rawAccGetInstanceMethod.invoke(null, sharedAppContext);
         if (device == null) return null;
         Object value = rawAccGetPowerLevelMethod.invoke(device);
+        // #1831: a stuck OFF reads as ON after BYD's ignition broadcast.
         return value instanceof Number
-            ? Integer.valueOf(((Number) value).intValue()) : null;
+            ? Integer.valueOf(com.overdrive.app.power.IgnitionBroadcastOverride
+                .correct(((Number) value).intValue()))
+            : null;
     }
 
     private static boolean isDilink4ModeActive() {
@@ -7937,6 +7961,7 @@ public class CameraDaemon {
     }
 
     public static void onAccStateChanged(boolean accIsOff) {
+        com.overdrive.app.power.IgnitionBroadcastOverride.setAccSentrySaysOff(accIsOff);
         onAccStateChanged(accIsOff, 0L);
     }
 
@@ -9880,7 +9905,7 @@ public class CameraDaemon {
                 reader.close();
                 if (fileId != null && !fileId.isEmpty() && fileId.startsWith("byd-")) {
                     deviceId = fileId;
-                    log("Device ID loaded from file: " + deviceId);
+                    log("Device ID loaded from file: " + redactDid(deviceId));
                     return;
                 }
             }
@@ -9904,7 +9929,7 @@ public class CameraDaemon {
         }
         deviceId = hex.toString();
         saveDeviceId(deviceId);
-        log("Device ID generated randomly: " + deviceId);
+        log("Device ID generated randomly: " + redactDid(deviceId));
     }
 
     private static void saveDeviceId(String id) {

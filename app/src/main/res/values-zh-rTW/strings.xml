@@ -1362,6 +1362,9 @@
     <string name="notif_channel_daemon_keepalive_desc">保持背景守護進程持續運行</string>
     <string name="notif_channel_overdrive_status">OverDrive 運行狀態</string>
     <string name="notif_channel_overdrive_status_desc">OverDrive 背景服務聚合狀態列</string>
+    <string name="notif_channel_proximity_collector">靠近感應採集服務</string>
+    <string name="notif_proximity_collector_title">靠近感應執行中</string>
+    <string name="notif_proximity_collector_text">保持藍牙訊號監聽以支援自動解鎖與上鎖</string>
     <string name="notif_channel_network_hotspot">網路與熱點橋接</string>
     <string name="notif_channel_remote_voice">遠端對講與語音</string>
     <string name="notif_channel_roadsense_overlay">RoadSense 路況浮動層</string>

@@ -1955,6 +1955,9 @@
     <string name="notif_channel_daemon_keepalive_desc">Keeps daemons running in background</string>
     <string name="notif_channel_overdrive_status">Overdrive Status</string>
     <string name="notif_channel_overdrive_status_desc">Combined status row for Overdrive\'s background services</string>
+    <string name="notif_channel_proximity_collector">Proximity lock</string>
+    <string name="notif_proximity_collector_title">Proximity</string>
+    <string name="notif_proximity_collector_text">Watching for your phone while parked</string>
     <string name="notif_channel_network_hotspot">Network &amp; Hotspot</string>
     <string name="notif_channel_remote_voice">Remote voice</string>
     <string name="notif_channel_roadsense_overlay">RoadSense overlay</string>

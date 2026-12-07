@@ -4,6 +4,7 @@ import android.app.ActivityManager;
 import android.content.Context;
 import android.os.Debug;
 import android.os.Process;
+import android.os.SystemClock;
 
 import com.overdrive.app.logging.DaemonLogger;
 
@@ -114,6 +115,7 @@ public class PerformanceMonitor {
     private volatile boolean isRunning = false;
     
     // SOTA: Client connection tracking for on-demand polling
+    // Last heartbeat in elapsed realtime milliseconds, not epoch time.
     private final java.util.concurrent.ConcurrentHashMap<String, Long> activeClients = new java.util.concurrent.ConcurrentHashMap<>();
     private ScheduledExecutorService clientCleanupScheduler;
     
@@ -191,7 +193,7 @@ public class PerformanceMonitor {
         }
         
         boolean wasEmpty = activeClients.isEmpty();
-        activeClients.put(clientId, System.currentTimeMillis());
+        activeClients.put(clientId, SystemClock.elapsedRealtime());
         
         logger.debug("Client connected: " + clientId + " (total: " + activeClients.size() + ")");
         
@@ -209,7 +211,7 @@ public class PerformanceMonitor {
      */
     public void clientHeartbeat(String clientId) {
         if (clientId != null && activeClients.containsKey(clientId)) {
-            activeClients.put(clientId, System.currentTimeMillis());
+            activeClients.put(clientId, SystemClock.elapsedRealtime());
         } else if (clientId != null) {
             // New client via heartbeat - register it
             clientConnected(clientId);
@@ -266,7 +268,7 @@ public class PerformanceMonitor {
      * Remove clients that haven't sent a heartbeat within the timeout period.
      */
     private void cleanupStaleClients() {
-        long now = System.currentTimeMillis();
+        long now = SystemClock.elapsedRealtime();
         java.util.List<String> staleClients = new java.util.ArrayList<>();
         
         for (java.util.Map.Entry<String, Long> entry : activeClients.entrySet()) {
@@ -1008,7 +1010,7 @@ public class PerformanceMonitor {
      * resolving which zone is the right one). Once a zone is cached, reads are a
      * single open+parse with no directory scan.
      */
-    private Double readTempFile(java.io.File f, boolean sanityCheck) {
+    private static Double readTempFile(java.io.File f, boolean sanityCheck) {
         try (BufferedReader reader = new BufferedReader(new FileReader(f))) {
             String line = reader.readLine();
             if (line == null || line.trim().isEmpty()) return null;
@@ -1020,7 +1022,35 @@ public class PerformanceMonitor {
             return null;
         }
     }
-    
+
+    static JSONArray discoverThermalZones(java.io.File zonesDirectory, int[] indices) {
+        JSONArray zones = new JSONArray();
+        for (int index : indices) {
+            java.io.File directory = new java.io.File(zonesDirectory, "thermal_zone" + index);
+            try (BufferedReader reader = new BufferedReader(new FileReader(
+                    new java.io.File(directory, "type")))) {
+                String type = reader.readLine();
+                if (type == null || type.trim().isEmpty()) continue;
+
+                JSONObject zone = new JSONObject();
+                zone.put("zone", index);
+                zone.put("type", type.trim());
+                Double temp = readTempFile(new java.io.File(directory, "temp"), false);
+                // An identified zone is still useful for diagnostics without a reading.
+                // JSON null distinguishes unavailable readings from an actual zero.
+                if (temp == null || !Double.isFinite(temp)) {
+                    zone.put("temp", JSONObject.NULL);
+                } else {
+                    zone.put("temp", temp);
+                }
+                zones.put(zone);
+            } catch (Exception ignored) {
+                // No readable type: skip this unidentified zone.
+            }
+        }
+        return zones;
+    }
+
     /**
      * Diagnostic method to discover available thermal zones and GPU paths.
      * Call this to identify what's available on the device.
@@ -1029,31 +1059,11 @@ public class PerformanceMonitor {
         JSONObject discovery = new JSONObject();
         
         try {
-            // Discover thermal zones
-            JSONArray thermalZones = new JSONArray();
-            for (int i = 0; i < 40; i++) {
-                try {
-                    String typePath = "/sys/class/thermal/thermal_zone" + i + "/type";
-                    BufferedReader typeReader = new BufferedReader(new FileReader(typePath));
-                    String type = typeReader.readLine();
-                    typeReader.close();
-                    
-                    String tempPath = "/sys/class/thermal/thermal_zone" + i + "/temp";
-                    BufferedReader tempReader = new BufferedReader(new FileReader(tempPath));
-                    String tempLine = tempReader.readLine();
-                    tempReader.close();
-                    
-                    if (type != null && tempLine != null) {
-                        JSONObject zone = new JSONObject();
-                        zone.put("zone", i);
-                        zone.put("type", type.trim());
-                        double temp = Double.parseDouble(tempLine.trim());
-                        zone.put("temp", temp > 1000 ? temp / 1000.0 : temp);
-                        thermalZones.put(zone);
-                    }
-                } catch (Exception ignored) {}
-            }
-            discovery.put("thermalZones", thermalZones);
+            // Keep identified zones even when their live temperature is unavailable.
+            int[] indices = new int[40];
+            for (int i = 0; i < indices.length; i++) indices[i] = i;
+            discovery.put("thermalZones", discoverThermalZones(
+                    new java.io.File("/sys/class/thermal"), indices));
             
             // Check GPU paths
             JSONArray gpuPaths = new JSONArray();
