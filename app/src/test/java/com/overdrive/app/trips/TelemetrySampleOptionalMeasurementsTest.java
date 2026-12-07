@@ -10,7 +10,7 @@ import org.junit.Test;
 public class TelemetrySampleOptionalMeasurementsTest {
 
     @Test
-    public void nonFiniteOptionalMeasurementsAreOmittedWithoutTruncatingJson() {
+    public void nonFiniteOptionalMeasurementsAreOmittedWithoutTruncatingJson() throws Exception {
         TelemetrySample sample = new TelemetrySample(
                 123456L, 42, 10, 0, false, 4,
                 31.23, 121.47, 15.0,
