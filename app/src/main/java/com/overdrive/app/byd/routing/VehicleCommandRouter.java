@@ -1233,6 +1233,50 @@ public final class VehicleCommandRouter {
         public boolean executeViaSdk(BydDataCollector c) { return c.setFanOnlyMode(on); }
     }
 
+    /** AC airflow (wind) mode 1..7. SDK-only, named-method HAL call. */
+    public static final class AcAirflowCommand extends VehicleCommand {
+        public final int mode;
+        public AcAirflowCommand(int mode) { this.mode = mode; }
+        public String name() { return "ac-airflow"; }
+        public Capability sdkCapability() { return Capability.REQUIRED; }
+        public RoutePreference defaultPreference() { return RoutePreference.SDK_ONLY; }
+        public boolean executeViaSdk(BydDataCollector c) { return c.setAcWindMode(mode); }
+    }
+
+    /** Front vent mode for one side (free/focus/avoid/swing/off). SDK-only. */
+    public static final class AcVentModeCommand extends VehicleCommand {
+        public final int side;
+        public final String mode;
+        public AcVentModeCommand(int side, String mode) { this.side = side; this.mode = mode; }
+        public String name() { return "ac-vent-mode"; }
+        public Capability sdkCapability() { return Capability.REQUIRED; }
+        public RoutePreference defaultPreference() { return RoutePreference.SDK_ONLY; }
+        public boolean executeViaSdk(BydDataCollector c) { return c.setAcVentMode(side, mode); }
+    }
+
+    /** Direction of one front vent, in degrees. SDK-only; publishes the clamped pair sent. */
+    public static final class AcVentDirectionCommand extends VehicleCommand {
+        public final int vent;
+        public final int h;
+        public final int v;
+        public final boolean rightHandDrive;
+        /** {h, v} actually written after clamping, or null. */
+        public volatile int[] sent;
+        public AcVentDirectionCommand(int vent, int h, int v, boolean rightHandDrive) {
+            this.vent = vent;
+            this.h = h;
+            this.v = v;
+            this.rightHandDrive = rightHandDrive;
+        }
+        public String name() { return "ac-vent-direction"; }
+        public Capability sdkCapability() { return Capability.REQUIRED; }
+        public RoutePreference defaultPreference() { return RoutePreference.SDK_ONLY; }
+        public boolean executeViaSdk(BydDataCollector c) {
+            sent = c.setAcVentDirection(vent, h, v, rightHandDrive);
+            return sent != null;
+        }
+    }
+
     /**
      * Steering-wheel heating, SDK-first with a composite-cloud fallback.
      * The cloud leg is available only when it can preserve all four front-seat

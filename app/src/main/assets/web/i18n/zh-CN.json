@@ -507,9 +507,14 @@
         "tyre_load_failed": "无法加载保存的限制 - 显示默认值。",
         "tyre_err_order": "最大值必须高于最小值。",
         "tyre_err_critical": "关键值不能超过任何轴最小值。",
-        "tyre_err_range": "请输入介于 {min} 到 {max} kPa 之间的整数。",
+        "tyre_err_range_unit": "请输入介于 {min} 到 {max} {unit} 之间的数值。",
         "tyre_unit": "胎压显示单位",
-        "tyre_unit_note": "仪表盘和预警通知中胎压的呈现单位。下方限额均以 kPa 为基准。",
+        "tyre_unit_limits_note": "用于仪表盘、预警通知及下方限值中胎压的显示单位。",
+        "tyre_front_low_limit_aria": "前轴最低胎压",
+        "tyre_front_high_limit_aria": "前轴最高胎压",
+        "tyre_rear_low_limit_aria": "后轴最低胎压",
+        "tyre_rear_high_limit_aria": "后轴最高胎压",
+        "tyre_critical_low_limit_aria": "严重过低胎压",
         "disabled_on_device": "已在此设备上停用通知。",
         "disable_failed": "停用失败: {error}",
         "backend_not_initialized": "后台未初始化。请先预约 Zrok URL。",
@@ -4973,7 +4978,10 @@
         "safe_zones_outside_detail": "受限动作当前可按信号规则执行，仍会校验全部安全条件。",
         "safe_zones_unknown_suffix": "已暂停，直到最新准确定位确认车辆位于安全区域外。",
         "safe_zones_missing_detail": "原选择已保留，但对应安全地点已不存在。移除失效地点或重新添加前将保持暂停。",
-        "safe_zones_choose_required": "开启安全区域限制前，请至少选择一个安全地点。"
+        "safe_zones_choose_required": "开启安全区域限制前，请至少选择一个安全地点。",
+        "parked_phone_audio_off": "驻车时保持通话与音乐留在手机端",
+        "parked_phone_audio_off_desc": "实验性功能。车辆熄火驻车时，用于近场感应的蓝牙连接会拒接通话音频并断开媒体音频，从而让来电与音乐留在手机端播放。车辆通电后两者均会自动恢复。部分手机仍可能在车内响铃。",
+        "parked_bluetooth_audio_warning": "开启后，驻车期间蓝牙通话与媒体可能保持连接，无线手机互联也可能保持活动状态。手机近场感应需要维持实时蓝牙连接，音频与互联功能不会单独暂停。"
     },
     "widgets": {
         "page_title": "桌面微件",

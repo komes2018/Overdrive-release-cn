@@ -752,11 +752,16 @@
         "tyre_saved": "Tyre limits saved",
         "tyre_save_failed": "Could not save tyre limits",
         "tyre_load_failed": "Could not load saved limits — showing defaults.",
-        "tyre_err_range": "Enter a whole number between {min} and {max} kPa.",
+        "tyre_err_range_unit": "Enter a value between {min} and {max} {unit}.",
         "tyre_err_order": "The maximum must be higher than the minimum.",
         "tyre_err_critical": "The critical value must not exceed either axle minimum.",
         "tyre_unit": "Display unit",
-        "tyre_unit_note": "How pressure readings are shown across the dashboard and in alerts. Limits below are always set in kPa."
+        "tyre_unit_limits_note": "How pressure readings are shown across the dashboard, in alerts and in the limits below.",
+        "tyre_front_low_limit_aria": "Front minimum pressure",
+        "tyre_front_high_limit_aria": "Front maximum pressure",
+        "tyre_rear_low_limit_aria": "Rear minimum pressure",
+        "tyre_rear_high_limit_aria": "Rear maximum pressure",
+        "tyre_critical_low_limit_aria": "Critical low pressure"
     },
     "charge": {
         "title": "Charging",
@@ -4973,7 +4978,10 @@
         "safe_zones_outside_detail": "Restricted actions can follow saved signal rules. All other safety checks still apply.",
         "safe_zones_unknown_suffix": "paused until a fresh, accurate location confirms the car is outside selected zones.",
         "safe_zones_missing_detail": "Saved selection retained. Restricted actions stay paused until you remove it or restore the location.",
-        "safe_zones_choose_required": "Choose at least one safe location before saving a restriction."
+        "safe_zones_choose_required": "Choose at least one safe location before saving a restriction.",
+        "parked_phone_audio_off": "Keep calls and music on the phone while parked",
+        "parked_phone_audio_off_desc": "Experimental. While the car is off, the Bluetooth link kept for proximity refuses call audio and disconnects media audio, so calls and music stay on your phone. Both come back when the car powers on. Some phones may still ring in the car.",
+        "parked_bluetooth_audio_warning": "When enabled, Bluetooth calls and media may stay connected, and wireless phone projection may remain active while parked. Phone proximity requires a live Bluetooth connection; audio and projection are not suspended separately."
     },
     "widgets": {
         "page_title": "Widgets",

@@ -10,6 +10,7 @@ BYD.events = {
     selectedDate: null,
     currentFilter: 'all',
     recordings: [],
+    _thumbnailBatch: null,
     totalCount: 0,
     datesWithRecordings: new Map(),
     currentPage: 1,
@@ -1479,7 +1480,7 @@ BYD.events = {
 
     async loadRecordings(quiet = false) {
         const list = document.getElementById('recordingsList');
-        if (!quiet) list.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+        if (!quiet) this._replaceRecordingList(list, '<div class="loading"><div class="spinner"></div></div>');
         const seq = this._listSeq = (this._listSeq || 0) + 1;
         const watchRevision = this._watchRevision;
         this._listPending = true;
@@ -1532,7 +1533,7 @@ BYD.events = {
             // rendering a misleading "no recordings" empty state.
             if (data.indexUnavailable) {
                 this._indexDown = true;
-                list.innerHTML = this._indexDownCardHtml();
+                this._replaceRecordingList(list, this._indexDownCardHtml());
                 // Clear the stale pagination bar + count. Without this the
                 // user is left with "Page 3 of 5" and an enabled Next button
                 // sitting above the error card, and clicking Next just walks
@@ -1606,14 +1607,14 @@ BYD.events = {
                 this.loadPlaceChips();
             } else {
                 this._listFailed = true;
-                if (!quiet) list.innerHTML = '<div class="empty-state"><svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><div class="empty-title">' + BYD.i18n.t('events.empty_failed_title') + '</div><div class="empty-text">' + BYD.i18n.t('events.empty_failed_text') + '</div></div>';
+                if (!quiet) this._replaceRecordingList(list, '<div class="empty-state"><svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><div class="empty-title">' + BYD.i18n.t('events.empty_failed_title') + '</div><div class="empty-text">' + BYD.i18n.t('events.empty_failed_text') + '</div></div>');
             }
         } catch (e) {
             if ((reqUrl !== null && reqUrl !== this._listUrl) || seq < (this._listLast || 0)) return;
             this._listFailed = true;
             if (seq === this._listSeq) this._listPending = false;
             console.error('Failed to load recordings:', e);
-            if (!quiet) list.innerHTML = '<div class="empty-state"><svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><div class="empty-title">' + BYD.i18n.t('events.empty_failed_title') + '</div><div class="empty-text">' + BYD.i18n.t('events.empty_failed_text') + '</div></div>';
+            if (!quiet) this._replaceRecordingList(list, '<div class="empty-state"><svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><div class="empty-title">' + BYD.i18n.t('events.empty_failed_title') + '</div><div class="empty-text">' + BYD.i18n.t('events.empty_failed_text') + '</div></div>');
         }
     },
     
@@ -1668,7 +1669,7 @@ BYD.events = {
 
         if (visible.length === 0) {
             if (inflightHtml) {
-                list.innerHTML = inflightHtml;
+                this._replaceRecordingList(list, inflightHtml);
             } else if (this._indexDown) {
                 // The index is down, so "empty" is unknown, not zero. Several
                 // handlers (select-mode toggle, select/deselect-all, the
@@ -1676,14 +1677,14 @@ BYD.events = {
                 // without refetching — without this branch any one of them
                 // would overwrite the honest card with "No recordings found",
                 // reinstating exactly the lie this fix removes.
-                list.innerHTML = this._indexDownCardHtml();
+                this._replaceRecordingList(list, this._indexDownCardHtml());
             } else {
-                list.innerHTML = '<div class="empty-state"><svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg><div class="empty-title">' + BYD.i18n.t('events.empty_none_title') + '</div><div class="empty-text">' + BYD.i18n.t('events.empty_none_text') + '</div></div>';
+                this._replaceRecordingList(list, '<div class="empty-state"><svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg><div class="empty-title">' + BYD.i18n.t('events.empty_none_title') + '</div><div class="empty-text">' + BYD.i18n.t('events.empty_none_text') + '</div></div>');
             }
             return;
         }
 
-        list.innerHTML = inflightHtml + visible.map(rec => {
+        this._replaceRecordingList(list, inflightHtml + visible.map(rec => {
             const recordingKey = this.recordingKey(rec);
             const thumbId = this._thumbDomId(recordingKey);
             const badge = rec.type === 'sentry' ? BYD.i18n.t('events.badge_sentry') : rec.type === 'proximity' ? BYD.i18n.t('events.badge_proximity') : rec.type === 'replay' ? BYD.i18n.t('events.badge_replay') : BYD.i18n.t('events.badge_normal');
@@ -1777,66 +1778,105 @@ BYD.events = {
                 '<button class="action-btn delete" onclick="event.stopPropagation(); BYD.events.deleteRecording(\'' + this._jsStr(recordingKey) + '\')" title="' + BYD.i18n.t('common.delete') + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>' +
                 '</div>') +
                 '</div>';
-        }).join('');
+        }).join(''));
         
         // Load thumbnails async after render
         this.loadThumbnailsAsync();
     },
     
-    // Load thumbnails asynchronously without blocking
+    // A rendered list owns its thumbnail requests, retry timers and blob URLs.
+    // Replacing it must not leave work running against detached cards.
+    _replaceRecordingList(list, html) {
+        const batch = this._thumbnailBatch;
+        this._thumbnailBatch = null;
+        if (batch) {
+            batch.timers.forEach(timer => clearTimeout(timer));
+            batch.timers.clear();
+            if (batch.controller) batch.controller.abort();
+            batch.urls.forEach(url => URL.revokeObjectURL(url));
+            batch.urls.clear();
+        }
+        list.innerHTML = html;
+    },
+
+    _thumbnailIsCurrent(batch, container) {
+        return this._thumbnailBatch === batch && batch.list.contains(container);
+    },
+
+    // Load thumbnails asynchronously without blocking.
     loadThumbnailsAsync() {
-        document.querySelectorAll('.recording-thumbnail[data-thumb]').forEach(container => {
+        const list = document.getElementById('recordingsList');
+        if (!list || this._thumbnailBatch) return;
+        const batch = {
+            list: list,
+            timers: new Set(),
+            urls: new Set(),
+            // Chrome 58 lacks AbortController. Identity checks still stop retries
+            // and discard late results on that WebView.
+            controller: typeof AbortController === 'function' ? new AbortController() : null
+        };
+        this._thumbnailBatch = batch;
+        list.querySelectorAll('.recording-thumbnail[data-thumb]').forEach(container => {
             const thumbUrl = container.dataset.thumb;
-            if (!thumbUrl) return;
-            
-            this.loadSingleThumbnail(container, thumbUrl, 0);
+            if (thumbUrl) this.loadSingleThumbnail(batch, container, thumbUrl, 0);
         });
     },
-    
-    // Load single thumbnail with retry on 202
-    loadSingleThumbnail(container, url, retryCount) {
+
+    _thumbnailUnavailable(container) {
+        const placeholder = container.querySelector('.thumb-placeholder');
+        if (placeholder) {
+            placeholder.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg><span>' + BYD.i18n.t('events.no_preview') + '</span>';
+        }
+    },
+
+    // Keep the existing retry schedule for cards that still belong to the list.
+    async loadSingleThumbnail(batch, container, url, retryCount) {
+        if (!this._thumbnailIsCurrent(batch, container)) return;
         if (retryCount > 8) {
-            // After max retries, show "no preview" state
-            const placeholder = container.querySelector('.thumb-placeholder');
-            if (placeholder) {
-                placeholder.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg><span>' + BYD.i18n.t('events.no_preview') + '</span>';
-            }
+            this._thumbnailUnavailable(container);
             return;
         }
-        
-        fetch(url).then(res => {
-            if (res.status === 200) {
-                return res.blob();
-            } else if (res.status === 202) {
-                // Generating, retry with exponential backoff
+
+        let imgUrl = null;
+        try {
+            const res = await fetch(url, batch.controller ? { signal: batch.controller.signal } : undefined);
+            if (!this._thumbnailIsCurrent(batch, container)) return;
+            if (res.status === 202) {
                 const delay = Math.min(1000 * Math.pow(1.5, retryCount), 5000);
-                setTimeout(() => this.loadSingleThumbnail(container, url, retryCount + 1), delay);
-                return null;
+                const timer = setTimeout(() => {
+                    batch.timers.delete(timer);
+                    this.loadSingleThumbnail(batch, container, url, retryCount + 1);
+                }, delay);
+                batch.timers.add(timer);
+                return;
             }
-            return null;
-        }).then(blob => {
-            if (blob && blob.size > 0) {
-                const imgUrl = URL.createObjectURL(blob);
-                const placeholder = container.querySelector('.thumb-placeholder');
-                if (placeholder) {
-                    const img = document.createElement('img');
-                    img.src = imgUrl;
-                    img.alt = BYD.i18n.t('events.thumbnail_alt');
-                    img.onload = () => placeholder.remove();
-                    img.onerror = () => {
-                        URL.revokeObjectURL(imgUrl);
-                        placeholder.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg><span>' + BYD.i18n.t('events.no_preview') + '</span>';
-                    };
-                    container.insertBefore(img, container.firstChild);
-                }
-            }
-        }).catch(() => {
-            // Network error - show fallback
+            if (res.status !== 200) return;
+            const blob = await res.blob();
+            if (!this._thumbnailIsCurrent(batch, container) || !blob || !blob.size) return;
             const placeholder = container.querySelector('.thumb-placeholder');
-            if (placeholder) {
-                placeholder.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg><span>' + BYD.i18n.t('events.no_preview') + '</span>';
-            }
-        });
+            if (!placeholder) return;
+            const img = document.createElement('img');
+            imgUrl = URL.createObjectURL(blob);
+            // Keep the URL while the image is displayed (e.g. browser save image),
+            // but release it when the list is replaced or image decoding fails.
+            batch.urls.add(imgUrl);
+            img.alt = BYD.i18n.t('events.thumbnail_alt');
+            img.onload = () => {
+                if (this._thumbnailIsCurrent(batch, container)) placeholder.remove();
+            };
+            img.onerror = () => {
+                if (batch.urls.delete(imgUrl)) URL.revokeObjectURL(imgUrl);
+                if (this._thumbnailIsCurrent(batch, container)) {
+                    img.remove();
+                    this._thumbnailUnavailable(container);
+                }
+            };
+            container.insertBefore(img, container.firstChild);
+            img.src = imgUrl;
+        } catch (e) {
+            if (imgUrl && batch.urls.delete(imgUrl)) URL.revokeObjectURL(imgUrl);
+            if (this._thumbnailIsCurrent(batch, container)) this._thumbnailUnavailable(container);
+        }
     },
     
     onThumbError(el) {

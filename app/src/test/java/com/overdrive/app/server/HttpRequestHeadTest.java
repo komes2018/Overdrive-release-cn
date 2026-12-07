@@ -137,6 +137,24 @@ public class HttpRequestHeadTest {
                 new ByteArrayInputStream("small".getBytes(StandardCharsets.UTF_8)), 9));
     }
 
+    @Test public void reusedHeaderBufferKeepsStringsIndependentAndValidatesShorterLines()
+            throws Exception {
+        String large = "X-Large: " + repeat('a', 16000) + "é";
+        HttpRequestHead head = reader("GET / HTTP/1.1\r\n" + large
+                + "\r\nX-Small: \tvalue\n\r\n!");
+        assertEquals("GET / HTTP/1.1", head.readRequestLine());
+        String first = head.readHeaderLine();
+        assertEquals("X-Small: \tvalue", head.readHeaderLine());
+        assertEquals("", head.readHeaderLine());
+        assertEquals(large, first);
+
+        HttpRequestHead invalid = reader("GET / HTTP/1.1\r\n" + large
+                + "\r\nX: \u0000\r\n\r\n");
+        invalid.readRequestLine();
+        invalid.readHeaderLine();
+        failsWith(400, invalid::readHeaderLine);
+    }
+
     private static String repeat(char ch, int count) {
         StringBuilder s = new StringBuilder(count);
         for (int i = 0; i < count; i++) s.append(ch);

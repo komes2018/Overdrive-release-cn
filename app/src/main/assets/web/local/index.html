@@ -107,11 +107,17 @@
                                 <rect id="glDoorLR" class="dash-car-door lr" x="27" y="148" width="5" height="44" rx="2.5"/>
                                 <rect id="glDoorRF" class="dash-car-door rf" x="118" y="98" width="5" height="44" rx="2.5"/>
                                 <rect id="glDoorRR" class="dash-car-door rr" x="118" y="148" width="5" height="44" rx="2.5"/>
-                                <!-- per-corner tyre PSI callouts -->
-                                <text id="glPsiFL" class="dash-car-psi" x="24" y="36" text-anchor="middle">--</text>
-                                <text id="glPsiFR" class="dash-car-psi" x="126" y="36" text-anchor="middle">--</text>
+                                <!-- Per-corner tyre pressure and temperature -->
+                                <text id="glPsiFL" class="dash-car-psi" x="24" y="25" text-anchor="middle">--</text>
+                                <text id="glPsiFR" class="dash-car-psi" x="126" y="25" text-anchor="middle">--</text>
                                 <text id="glPsiRL" class="dash-car-psi" x="24" y="240" text-anchor="middle">--</text>
                                 <text id="glPsiRR" class="dash-car-psi" x="126" y="240" text-anchor="middle">--</text>
+                                <g class="dash-car-temp" style="fill:var(--on-surface-variant);font-size:9px;font-weight:600;font-family:inherit">
+                                    <text id="glTempFL" x="24" y="42" text-anchor="middle">--</text>
+                                    <text id="glTempFR" x="126" y="42" text-anchor="middle">--</text>
+                                    <text id="glTempRL" x="24" y="255" text-anchor="middle">--</text>
+                                    <text id="glTempRR" x="126" y="255" text-anchor="middle">--</text>
+                                </g>
                                 <!-- centre lock glyph -->
                                 <g id="glLockGlyph" class="dash-car-lock" transform="translate(75,142)">
                                     <path id="glLockShackle" d="M-4 -3 v-3 a4 4 0 0 1 8 0 v3" fill="none"/>
@@ -2331,6 +2337,13 @@
                                 psiEl.textContent = pv;
                                 psiEl.setAttribute('class', 'dash-car-psi'
                                     + (state === 'warn' || state === 'alert' ? ' ' + state : ''));
+                            }
+                            // Temperature is supplied separately for each wheel.
+                            var tempEl = document.getElementById('glTemp' + suffix);
+                            if (tempEl) {
+                                var tempC = corner.temperatureC;
+                                tempEl.textContent = typeof tempC === 'number' && isFinite(tempC)
+                                    ? Math.round(tempC) + '°C' : '--';
                             }
                         }
                         if (worst === 'alert') {
