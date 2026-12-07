@@ -348,6 +348,9 @@
             #tyreLimitsCard .notif-row-text { padding-right: 0; }
             #tyreLimitsCard .notif-range { margin-top: 10px; }
             #tyreLimitsCard .notif-seg-compact { margin-top: 10px; }
+            #wecomSentryCard .notif-row { flex-wrap: wrap; }
+            #wecomSentryCard .notif-row-text { padding-right: 0; }
+            #wecomSentryCard .notif-seg-compact { margin-top: 10px; }
         }
 
         /* ============================================================
@@ -1044,6 +1047,37 @@
                             </div>
                         </div>
 
+                        <!-- Sentry Push Filter & Cooldown Card -->
+                        <div style="margin-top:18px;">
+                            <p class="notif-section-sub" data-i18n="notif.wecom_sentry_section_desc">独立控制企微 / Webhook 哨兵录像抓拍推送的最低级别与防刷屏冷却（不影响充电、胎压等其他通知；录像照常保存）。</p>
+                            <div class="notif-card" id="wecomSentryCard" style="padding: 6px 0;">
+                                <div class="notif-row">
+                                    <div class="notif-row-text">
+                                        <div class="notif-row-label" data-i18n="notif.wecom_sentry_min_severity">哨兵推送最低级别</div>
+                                        <div class="notif-row-note" data-i18n="notif.wecom_sentry_min_severity_desc">默认推送全部哨兵事件；调高后仅推送警告或紧急警报，其余级别仍正常录像不漏录。</div>
+                                    </div>
+                                    <div class="notif-seg notif-seg-compact" id="wecomSentryMinSeveritySeg" role="radiogroup" aria-label="哨兵推送最低级别">
+                                        <button type="button" class="notif-seg-btn" role="radio" aria-checked="true" data-value="NOTICE" onclick="WeComPrefs.setSentryMinSeverity('NOTICE')" data-i18n="notif.wecom_sentry_sev_notice">全部</button>
+                                        <button type="button" class="notif-seg-btn" role="radio" aria-checked="false" data-value="ALERT" onclick="WeComPrefs.setSentryMinSeverity('ALERT')" data-i18n="notif.wecom_sentry_sev_alert">警告+</button>
+                                        <button type="button" class="notif-seg-btn" role="radio" aria-checked="false" data-value="CRITICAL" onclick="WeComPrefs.setSentryMinSeverity('CRITICAL')" data-i18n="notif.wecom_sentry_sev_critical">仅紧急</button>
+                                    </div>
+                                </div>
+                                <div class="notif-row">
+                                    <div class="notif-row-text">
+                                        <div class="notif-row-label" data-i18n="notif.wecom_sentry_cooldown">哨兵推送冷却间隔</div>
+                                        <div class="notif-row-note" data-i18n="notif.wecom_sentry_cooldown_desc">默认关闭（每次均推）；开启后在冷却期内合并折叠非紧急推送并顺带附注数量，紧急警报始终立即穿透发送。</div>
+                                    </div>
+                                    <div class="notif-seg notif-seg-compact" id="wecomSentryCooldownSeg" role="radiogroup" aria-label="哨兵推送冷却间隔">
+                                        <button type="button" class="notif-seg-btn" role="radio" aria-checked="true" data-value="0" onclick="WeComPrefs.setSentryCooldown(0)" data-i18n="notif.wecom_sentry_cooldown_off">关闭</button>
+                                        <button type="button" class="notif-seg-btn" role="radio" aria-checked="false" data-value="60" onclick="WeComPrefs.setSentryCooldown(60)" data-i18n="notif.wecom_sentry_cooldown_1m">1 分钟</button>
+                                        <button type="button" class="notif-seg-btn" role="radio" aria-checked="false" data-value="180" onclick="WeComPrefs.setSentryCooldown(180)" data-i18n="notif.wecom_sentry_cooldown_3m">3 分钟</button>
+                                        <button type="button" class="notif-seg-btn" role="radio" aria-checked="false" data-value="300" onclick="WeComPrefs.setSentryCooldown(300)" data-i18n="notif.wecom_sentry_cooldown_5m">5 分钟</button>
+                                        <button type="button" class="notif-seg-btn" role="radio" aria-checked="false" data-value="600" onclick="WeComPrefs.setSentryCooldown(600)" data-i18n="notif.wecom_sentry_cooldown_10m">10 分钟</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Delivery Categories Card -->
                         <div style="margin-top:18px;">
                             <p class="notif-section-sub" data-i18n="notif.wecom_categories_desc">细化配置通过 Webhook 推送的具体事件分类。</p>
@@ -1503,6 +1537,17 @@
             function toast(msg, kind) {
                 if (window.BYD && BYD.utils && BYD.utils.toast) BYD.utils.toast(msg, kind || 'info');
             }
+            var _sentryMinSeverity = 'NOTICE';
+            var _sentryCooldownSec = 0;
+            function _paintSeg(segId, activeValue) {
+                var seg = $(segId); if (!seg) return;
+                var btns = seg.querySelectorAll('.notif-seg-btn');
+                var want = String(activeValue);
+                for (var i = 0; i < btns.length; i++) {
+                    var on = btns[i].getAttribute('data-value') === want;
+                    btns[i].setAttribute('aria-checked', on ? 'true' : 'false');
+                }
+            }
             function _repaint(state) {
                 var ids = ['wecomEnabled', 'wecomTierNotices', 'wecomTierAlerts', 'wecomTierCritical', 'wecomMotionImages', 'wecomSendStartPing', 'wecomCharging', 'wecomTyre', 'wecomTrips', 'wecomParkingDrain'];
                 ids.forEach(function (id) {
@@ -1535,8 +1580,24 @@
                             wecomTrips: s.trips !== false,
                             wecomParkingDrain: s.parkingDrain !== false
                         });
+                        _sentryMinSeverity = s.sentryMinSeverity || 'NOTICE';
+                        var cd = parseInt(s.sentryCooldownSec, 10);
+                        _sentryCooldownSec = isNaN(cd) || cd < 0 ? 0 : cd;
+                        _paintSeg('wecomSentryMinSeveritySeg', _sentryMinSeverity);
+                        _paintSeg('wecomSentryCooldownSeg', _sentryCooldownSec);
                     })
                     .catch(function () {});
+            }
+            function setSentryMinSeverity(val) {
+                _sentryMinSeverity = val || 'NOTICE';
+                _paintSeg('wecomSentryMinSeveritySeg', _sentryMinSeverity);
+                save();
+            }
+            function setSentryCooldown(sec) {
+                var n = parseInt(sec, 10);
+                _sentryCooldownSec = isNaN(n) || n < 0 ? 0 : n;
+                _paintSeg('wecomSentryCooldownSeg', _sentryCooldownSec);
+                save();
             }
             function save() {
                 var payload = {
@@ -1549,7 +1610,9 @@
                     charging: $('wecomCharging') ? $('wecomCharging').checked : true,
                     tyre: $('wecomTyre') ? $('wecomTyre').checked : true,
                     trips: $('wecomTrips') ? $('wecomTrips').checked : true,
-                    parkingDrain: $('wecomParkingDrain') ? $('wecomParkingDrain').checked : true
+                    parkingDrain: $('wecomParkingDrain') ? $('wecomParkingDrain').checked : true,
+                    sentryMinSeverity: _sentryMinSeverity,
+                    sentryCooldownSec: _sentryCooldownSec
                 };
                 if ($('wecomUrlInput')) {
                     payload.url = $('wecomUrlInput').value.trim();
@@ -1629,7 +1692,9 @@
                 load: load,
                 save: save,
                 saveUrl: saveUrl,
-                test: test
+                test: test,
+                setSentryMinSeverity: setSentryMinSeverity,
+                setSentryCooldown: setSentryCooldown
             };
         }());
 

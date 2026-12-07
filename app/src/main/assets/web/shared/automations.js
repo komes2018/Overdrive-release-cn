@@ -830,25 +830,23 @@ BYD.automations = {
         for (let section of sections) {
             grid.append(this.createSection(section));
         }
-        // Cloud-dependency notice: lock/unlock/flash/find-car have NO local SDK path on
-        // this platform — they need BYD Cloud. If the current automation uses one and
-        // cloud isn't configured, surface an inline warning so the rule doesn't silently
-        // no-op at fire time. Fetched lazily + cached; the banner re-evaluates on each
-        // render (adding/removing a cloud action updates it).
+        // Optional cloud-fallback notice: lock/unlock/flash/find-car run SDK_FIRST
+        // locally, so they still work without BYD Cloud, though configuring cloud
+        // adds fallback when the car is in deep sleep. Fetched lazily + cached; the
+        // banner re-evaluates on each render (adding/removing an action updates it).
         this._maybeRenderCloudWarning(grid);
     },
 
-    // Action ids with no local SDK fallback (cloud-only on this generation).
-    _CLOUD_ONLY_ACTIONS: ['lock', 'unlock', 'flash', 'findCar'],
+    // Action ids that use local SDK first and can fall back to BYD Cloud during deep sleep.
+    _CLOUD_FALLBACK_ACTIONS: ['lock', 'unlock', 'flash', 'findCar'],
 
-    // Show a warning at the top of the form when the automation uses a cloud-only action
-    // but BYD Cloud isn't configured. Non-blocking: fetches cloud status once (cached on
-    // this._cloudConfigured) and inserts the banner when it resolves.
+    // Show an informational hint at the top of the form when the automation uses an
+    // SDK_FIRST action with optional cloud fallback and BYD Cloud isn't configured.
     _maybeRenderCloudWarning(grid) {
-        const usesCloud = this._formUsesCloudOnlyAction();
+        const usesCloud = this._formUsesCloudFallbackAction();
         if (!usesCloud) return;
         const show = () => {
-            if (this._cloudConfigured) return; // configured → no warning
+            if (this._cloudConfigured) return; // configured → no hint needed
             if (grid.querySelector('.cloud-warning')) return; // already shown
             const warn = document.createElement('div');
             warn.classList.add('cloud-warning', 'field-help');
@@ -863,10 +861,10 @@ BYD.automations = {
             .then(() => { if (document.getElementById('formGrid') === grid) show(); });
     },
 
-    // True if any action (incl. nested loop/if child lists) in the current form is a
-    // cloud-only action. Walks the primary + else lists recursively.
-    _formUsesCloudOnlyAction() {
-        const cloud = this._CLOUD_ONLY_ACTIONS;
+    // True if any action (incl. nested loop/if child lists) in the current form can use
+    // BYD Cloud fallback. Walks the primary + else lists recursively.
+    _formUsesCloudFallbackAction() {
+        const cloud = this._CLOUD_FALLBACK_ACTIONS;
         const walk = (list) => {
             if (!Array.isArray(list)) return false;
             for (const a of list) {

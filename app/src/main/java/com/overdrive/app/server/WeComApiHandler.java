@@ -2,6 +2,8 @@ package com.overdrive.app.server;
 
 import com.overdrive.app.config.UnifiedConfigManager;
 import com.overdrive.app.notifications.sinks.WeComSink;
+import com.overdrive.app.wecom.WeComNotifier;
+import com.overdrive.app.wecom.WeComSentryPushPolicy;
 
 import org.json.JSONObject;
 
@@ -69,6 +71,10 @@ public final class WeComApiHandler {
         boolean trips = cfg.optBoolean("trips", true);
         boolean parkingDrain = cfg.optBoolean("parkingDrain", true);
         boolean sendStartPing = cfg.optBoolean("sendStartPing", false);
+        String sentryMinSeverity = WeComSentryPushPolicy.normalizeMinSeverity(
+                cfg.optString("sentryMinSeverity", WeComSentryPushPolicy.DEFAULT_MIN_SEVERITY));
+        int sentryCooldownSec = WeComSentryPushPolicy.clampCooldownSec(
+                cfg.optInt("sentryCooldownSec", WeComSentryPushPolicy.DEFAULT_COOLDOWN_SEC));
 
         JSONObject resp = new JSONObject();
         resp.put("success", true);
@@ -84,6 +90,8 @@ public final class WeComApiHandler {
         resp.put("trips", trips);
         resp.put("parkingDrain", parkingDrain);
         resp.put("sendStartPing", sendStartPing);
+        resp.put("sentryMinSeverity", sentryMinSeverity);
+        resp.put("sentryCooldownSec", sentryCooldownSec);
 
         HttpResponse.sendJson(out, resp.toString());
     }
@@ -109,8 +117,22 @@ public final class WeComApiHandler {
             if (req.has("trips")) values.put("trips", req.getBoolean("trips"));
             if (req.has("parkingDrain")) values.put("parkingDrain", req.getBoolean("parkingDrain"));
             if (req.has("sendStartPing")) values.put("sendStartPing", req.getBoolean("sendStartPing"));
+            boolean resetCooldown = false;
+            if (req.has("sentryMinSeverity")) {
+                values.put("sentryMinSeverity", WeComSentryPushPolicy.normalizeMinSeverity(
+                        req.optString("sentryMinSeverity", WeComSentryPushPolicy.DEFAULT_MIN_SEVERITY)));
+            }
+            if (req.has("sentryCooldownSec")) {
+                int cd = WeComSentryPushPolicy.clampCooldownSec(
+                        req.optInt("sentryCooldownSec", WeComSentryPushPolicy.DEFAULT_COOLDOWN_SEC));
+                values.put("sentryCooldownSec", cd);
+                if (cd == 0) resetCooldown = true;
+            }
 
             UnifiedConfigManager.setWeComValues(values);
+            if (resetCooldown) {
+                WeComNotifier.resetSentryCooldown();
+            }
 
             resp.put("success", true);
             HttpResponse.sendJson(out, resp.toString());

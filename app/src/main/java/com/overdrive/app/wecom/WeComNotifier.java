@@ -40,6 +40,7 @@ import java.util.concurrent.Executors;
 public class WeComNotifier {
 
     private static final String TAG = "WeComNotifier";
+    private static final WeComSentryPushPolicy sentryPushPolicy = new WeComSentryPushPolicy();
 
     // 独立线程池：MOTION/VIDEO 事件不阻塞 CRITICAL 告警
     private static final ExecutorService motionExecutor = Executors.newSingleThreadExecutor(r -> {
@@ -65,6 +66,30 @@ public class WeComNotifier {
         }
     }
 
+    public static String getSentryMinSeverity() {
+        try {
+            return WeComSentryPushPolicy.normalizeMinSeverity(
+                    com.overdrive.app.config.UnifiedConfigManager.getWeCom()
+                            .optString("sentryMinSeverity", WeComSentryPushPolicy.DEFAULT_MIN_SEVERITY));
+        } catch (Throwable t) {
+            return WeComSentryPushPolicy.DEFAULT_MIN_SEVERITY;
+        }
+    }
+
+    public static int getSentryCooldownSec() {
+        try {
+            return WeComSentryPushPolicy.clampCooldownSec(
+                    com.overdrive.app.config.UnifiedConfigManager.getWeCom()
+                            .optInt("sentryCooldownSec", WeComSentryPushPolicy.DEFAULT_COOLDOWN_SEC));
+        } catch (Throwable t) {
+            return WeComSentryPushPolicy.DEFAULT_COOLDOWN_SEC;
+        }
+    }
+
+    public static void resetSentryCooldown() {
+        sentryPushPolicy.reset();
+    }
+
     // ==================== 检测到移动/人/车 ====================
 
     /**
@@ -80,6 +105,11 @@ public class WeComNotifier {
                                     String camera, String severity,
                                     String vehicleStatus, String parkingStats) {
         motionExecutor.execute(() -> {
+            if (!WeComSink.isEnabled()) return;
+            if (!sentryPushPolicy.shouldSendStartPing(
+                    severity, getSentryMinSeverity(), getSentryCooldownSec(), System.currentTimeMillis())) {
+                return;
+            }
             String label = localizeDetection(aiDetection);
             String camStr = camera != null && !camera.isEmpty() ? "（" + localizeCamera(camera) + "摄像头）" : "";
             String sevStr = "CRITICAL".equals(severity) ? "🚨【哨兵紧急预警】" :
@@ -151,6 +181,14 @@ public class WeComNotifier {
                                              String vehicleStatus,
                                              String parkingStats) {
         motionExecutor.execute(() -> {
+            if (!WeComSink.isEnabled()) return;
+            WeComSentryPushPolicy.Decision decision = sentryPushPolicy.evaluateFinalized(
+                    severity, getSentryMinSeverity(), getSentryCooldownSec(), System.currentTimeMillis());
+            if (!decision.shouldSend) {
+                Log.d(TAG, "Sentry finalized push suppressed (" + decision.blockReason
+                        + ", sev=" + severity + ", collapsed=" + decision.collapsedCount + ")");
+                return;
+            }
             String label = localizeDetection(aiDetection);
             String camStr = camera != null && !camera.isEmpty() ? "（" + localizeCamera(camera) + "摄像头）" : "";
             String sevStr = "CRITICAL".equals(severity) ? "🚨【哨兵紧急警报】" :
@@ -185,6 +223,9 @@ public class WeComNotifier {
                 sb.append("\n• 现场抓拍：见下方照片 👇");
             } else {
                 sb.append("\n• 提示：可在车机或 Web 页面「事件录像」中查看回放");
+            }
+            if (decision.collapsedCount > 0) {
+                sb.append("\n• 冷却折叠：窗口内已合并忽略 ").append(decision.collapsedCount).append(" 次哨兵推送（录像均已保存）");
             }
 
             // 发送合并后的唯一文字通知

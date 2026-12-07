@@ -714,14 +714,14 @@
    toggle as a tidy 2-row cell (no centering drift, no brittle magic offsets). */
 .form-grid .row .inputs.has-cond-value { align-items: flex-start; }
 
-/* Cloud-dependency warning banner — shown at the top of the automation form when a
-   cloud-only action (lock/unlock/flash/find-car) is used but BYD Cloud isn't set up. */
+/* Informational BYD Cloud fallback hint — shown at the top of the automation form when
+   an SDK_FIRST action (lock/unlock/flash/find-car) is used without BYD Cloud configured. */
 .cloud-warning {
     margin: 0 0 12px 0;
     padding: 10px 12px;
-    border-left: 3px solid var(--warn, #e0a030);
+    border-left: 3px solid #3b82f6;
     border-radius: 0 8px 8px 0;
-    background: var(--warn-bg, rgba(224,160,48,0.12));
+    background: rgba(59, 130, 246, 0.10);
     color: var(--text-primary, #e8e8e8);
     font-size: 13px;
     line-height: 1.4;

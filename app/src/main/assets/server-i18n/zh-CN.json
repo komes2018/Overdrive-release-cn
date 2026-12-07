@@ -884,6 +884,15 @@
         "bt_state_description": "车机是否连接了蓝牙设备（手机）。",
         "bt_device_name": "蓝牙设备名称",
         "bt_device_name_description": "已连接的蓝牙设备的名称。未连接任何设备时为空。",
+        "bt_rssi": "蓝牙信号强度 (RSSI)",
+        "bt_rssi_description": "已连接蓝牙设备的实时信号强度（-127 至 20 dBm）。整车上电与下电状态均可持续采集，可用于数值阈值条件、循环判断及 ${signal:btRssi} 变量。",
+        "bt_rssi_unit": "dBm",
+        "bt_proximity": "蓝牙靠近区域",
+        "bt_proximity_description": "基于多样本防抖与滞回过滤的蓝牙距离区域状态（靠近 / 过渡 / 远离 / 未知）。整车上电时同样可用，适合直接触发靠近或离车自动化。",
+        "bt_proximity_near": "靠近",
+        "bt_proximity_transition": "过渡中",
+        "bt_proximity_away": "远离",
+        "bt_proximity_unknown": "未知",
         "location_zone": "地点",
         "location_zone_description": "车辆当前所处的地理围栏区域名称（在“安全地点”中配置），若不在任何区域内则为“none”。当车辆进入或离开区域时触发。可在“驻车哨兵”页面地图上添加定义地理围栏（半径最小支持 15 米）。",
         "emergency_alarm": "紧急报警",
@@ -1357,14 +1366,5 @@
             "sentry_unknown": "未知原因",
             "btn_walk": "步行导航找车"
         }
-    },
-    "bt_rssi": "蓝牙信号强度 (RSSI)",
-    "bt_rssi_description": "已连接蓝牙设备的实时信号强度（-127 至 20 dBm）。整车上电与下电状态均可持续采集，可用于数值阈值条件、循环判断及 ${signal:btRssi} 变量。",
-    "bt_rssi_unit": "dBm",
-    "bt_proximity": "蓝牙靠近区域",
-    "bt_proximity_description": "基于多样本防抖与滞回过滤的蓝牙距离区域状态（靠近 / 过渡 / 远离 / 未知）。整车上电时同样可用，适合直接触发靠近或离车自动化。",
-    "bt_proximity_near": "靠近",
-    "bt_proximity_transition": "过渡中",
-    "bt_proximity_away": "远离",
-    "bt_proximity_unknown": "未知"
+    }
 }

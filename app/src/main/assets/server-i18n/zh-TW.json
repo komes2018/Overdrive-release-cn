@@ -858,6 +858,15 @@
         "bt_state_description": "主機是否連接了 Bluetooth 裝置（手機）。",
         "bt_device_name": "藍牙裝置名稱",
         "bt_device_name_description": "已連線藍牙裝置的名稱。未連線任何裝置時為空。",
+        "bt_rssi": "藍牙訊號強度 (RSSI)",
+        "bt_rssi_description": "已連線藍牙裝置的即時訊號強度（-127 至 20 dBm）。車輛上電與下電狀態皆可採集，可用於門檻條件及 ${signal:btRssi} 變數。",
+        "bt_rssi_unit": "dBm",
+        "bt_proximity": "藍牙靠近區域",
+        "bt_proximity_description": "經多樣本防抖與遲滯過濾的藍牙距離區域狀態（靠近 / 過渡 / 遠離 / 未知）。車輛上電時亦可觸發。",
+        "bt_proximity_near": "靠近",
+        "bt_proximity_transition": "過渡中",
+        "bt_proximity_away": "遠離",
+        "bt_proximity_unknown": "未知",
         "location_zone": "位置",
         "location_zone_description": "車輛目前所在位置區域的名稱（於 Safe Locations 設定），若在所有區域之外則為「none」。當車輛進入或離開區域時觸發。請在 Surveillance 頁面定義區域 — 於地圖選取，半徑最小可達 15m。",
         "emergency_alarm": "緊急警報",
@@ -1123,14 +1132,5 @@
         "bar": "bar",
         "kpa": "kPa",
         "psi": "PSI"
-    },
-    "bt_rssi": "藍牙訊號強度 (RSSI)",
-    "bt_rssi_description": "已連線藍牙裝置的即時訊號強度（-127 至 20 dBm）。車輛上電與下電狀態皆可採集，可用於門檻條件及 ${signal:btRssi} 變數。",
-    "bt_rssi_unit": "dBm",
-    "bt_proximity": "藍牙靠近區域",
-    "bt_proximity_description": "經多樣本防抖與遲滯過濾的藍牙距離區域狀態（靠近 / 過渡 / 遠離 / 未知）。車輛上電時亦可觸發。",
-    "bt_proximity_near": "靠近",
-    "bt_proximity_transition": "過渡中",
-    "bt_proximity_away": "遠離",
-    "bt_proximity_unknown": "未知"
+    }
 }
