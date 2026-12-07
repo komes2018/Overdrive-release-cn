@@ -5138,7 +5138,6 @@ public class GpuSurveillancePipeline {
         // WebSocket has zero buffering delay vs HTTP Chunked (64KB+ buffer)
         logger.info("Starting WebSocket stream server...");
         wsStreamServer = new com.overdrive.app.streaming.WebSocketStreamServer();
-        final HardwareEventRecorderGpu encoderLocal = streamEncoder;
         wsStreamServer.setKeyframeRequestHook(encoderLocal::requestSyncFrameRateLimited);
 
         // Gate PASS 1B on live client presence: with no viewer on either the
