@@ -27,11 +27,22 @@ public class TelemetrySample {
      *  than WGS84-ellipsoidal. The two differ by the local geoid undulation
      *  (tens of metres); a mid-trip source flip must reset elevation deltas. */
     public final boolean altitudeIsMsl;
+    /** The battery SoC (%) the car reported at this tick; NaN = not recorded (older files, or no
+     *  reading). The trip timeline plots it, so a PHEV holding charge in HEV mode shows a flat line. */
+    public final double socPercent;
 
     public TelemetrySample(long timestampMs, int speedKmh, int accelPedalPercent,
                            int brakePedalPercent, boolean brakePedalPressed,
                            int gearMode, double lat, double lon, double altitude,
                            double verticalAccuracyM, boolean altitudeIsMsl) {
+        this(timestampMs, speedKmh, accelPedalPercent, brakePedalPercent, brakePedalPressed,
+                gearMode, lat, lon, altitude, verticalAccuracyM, altitudeIsMsl, Double.NaN);
+    }
+
+    public TelemetrySample(long timestampMs, int speedKmh, int accelPedalPercent,
+                           int brakePedalPercent, boolean brakePedalPressed,
+                           int gearMode, double lat, double lon, double altitude,
+                           double verticalAccuracyM, boolean altitudeIsMsl, double socPercent) {
         this.timestampMs = timestampMs;
         this.speedKmh = speedKmh;
         this.accelPedalPercent = accelPedalPercent;
@@ -43,6 +54,12 @@ public class TelemetrySample {
         this.altitude = altitude;
         this.verticalAccuracyM = verticalAccuracyM;
         this.altitudeIsMsl = altitudeIsMsl;
+        this.socPercent = isRecordedSoc(socPercent) ? socPercent : Double.NaN;
+    }
+
+    /** A SoC the trip pages treat as a reading: 0 is "no reading", as it is for a trip's start/end SoC. */
+    public static boolean isRecordedSoc(double socPercent) {
+        return Double.isFinite(socPercent) && socPercent > 0 && socPercent <= 100;
     }
 
     /**
@@ -58,8 +75,8 @@ public class TelemetrySample {
 
     /**
      * Serialize to JSON with compact keys for storage.
-     * Keys: t, s, a, b, bp, g, la, lo, al, va, am
-     * "va"/"am" are written only when informative (va > 0 / am == true) to keep
+     * Keys: t, s, a, b, bp, g, la, lo, al, va, am, so
+     * "va"/"am"/"so" are written only when informative (va > 0 / am == true / so a recorded SoC) to keep
      * the common-case line size unchanged; fromJson() defaults cover absence.
      */
     public JSONObject toJson() {
@@ -78,6 +95,7 @@ public class TelemetrySample {
                 json.put("va", verticalAccuracyM);
             }
             if (altitudeIsMsl) json.put("am", true);
+            if (isRecordedSoc(socPercent)) json.put("so", Math.round(socPercent * 100.0) / 100.0);
         } catch (Exception e) {
             // JSONObject.put only throws on null key, which won't happen here
         }
@@ -99,7 +117,8 @@ public class TelemetrySample {
                 json.optDouble("lo", 0.0),
                 json.optDouble("al", 0.0),
                 json.optDouble("va", 0.0),
-                json.optBoolean("am", false)
+                json.optBoolean("am", false),
+                json.optDouble("so", Double.NaN)
         );
     }
 }

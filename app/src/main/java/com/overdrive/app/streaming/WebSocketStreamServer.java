@@ -2,6 +2,7 @@ package com.overdrive.app.streaming;
 
 import org.java_websocket.server.WebSocketServer;
 import org.java_websocket.WebSocket;
+import org.java_websocket.WebSocketImpl;
 import org.java_websocket.handshake.ClientHandshake;
 
 import java.net.InetSocketAddress;
@@ -9,6 +10,9 @@ import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.Timer;
 import java.util.TimerTask;
 
@@ -37,6 +41,21 @@ public class WebSocketStreamServer extends WebSocketServer
     public byte[] getCachedSpsPps() { return cachedSpsPps; }
     
     private final Set<WebSocket> clients = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    // Share one daemon scheduler instead of creating a Timer thread for every
+    // early keyframe request. Retries are coalesced per connected client below.
+    private static final ScheduledExecutorService KEYFRAME_RETRY_EXECUTOR =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread thread = new Thread(r, "WS-KeyframeRetry");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private final Set<WebSocket> pendingKeyframeRetries =
+            Collections.newSetFromMap(new ConcurrentHashMap<>());
+    // Serialize application-level sends (drainer, onOpen, keyframe retry).
+    // The library's socket writer remains independent.
+    private final Object directSendLock = new Object();
+    private final Set<WebSocket> waitingForIdr =
+            Collections.newSetFromMap(new ConcurrentHashMap<>());
     private Timer idleTimer;
     private volatile long lastClientDisconnectElapsedMs = 0;
     private volatile boolean idleShutdownTriggered = false;
@@ -125,10 +144,12 @@ public class WebSocketStreamServer extends WebSocketServer
             idleShutdownTriggered = false;
         }
         logger.info("WS Client connected: " + conn.getRemoteSocketAddress() + " (total: " + clients.size() + ")");
-        if (cachedSpsPps != null) {
+        byte[] headers = cachedSpsPps;
+        if (headers != null) {
             try {
-                conn.send(cachedSpsPps);
-                logger.info("Sent cached SPS/PPS (" + cachedSpsPps.length + " bytes)");
+                if (sendBounded(conn, ByteBuffer.wrap(headers), false)) {
+                    logger.info("Sent cached SPS/PPS (" + headers.length + " bytes)");
+                }
             } catch (Exception e) {
                 logger.error("Failed to send SPS/PPS", e);
             }
@@ -138,6 +159,8 @@ public class WebSocketStreamServer extends WebSocketServer
     @Override
     public void onClose(WebSocket conn, int code, String reason, boolean remote) {
         clients.remove(conn);
+        pendingKeyframeRetries.remove(conn);
+        waitingForIdr.remove(conn);
         logger.info("WS Client disconnected (remaining: " + clients.size() + ")");
         if (clients.isEmpty() && !shutdownRequested) {
             lastClientDisconnectElapsedMs =
@@ -147,81 +170,63 @@ public class WebSocketStreamServer extends WebSocketServer
     }
 
     /** Optional hook to ask the owning encoder for a fresh IDR when a client
-     *  requests a keyframe. Set by the pipeline to encoder::requestSyncFrame. */
-    private Runnable keyframeRequestHook;
+     *  requests a keyframe. Set by the pipeline to the rate-limited stream encoder request. */
+    private volatile Runnable keyframeRequestHook;
     public void setKeyframeRequestHook(Runnable hook) { this.keyframeRequestHook = hook; }
 
     @Override
     public void onMessage(WebSocket conn, String message) {
-        if (shutdownRequested) return;
+        if (shutdownRequested || !clients.contains(conn) || !conn.isOpen()) return;
         if ("keyframe".equals(message)) {
-            // A live-view stream client (port 8887, fed by streamEncoder) requests a
-            // clean decode restart — typically because its decoder just (re)gained a
-            // Surface AFTER the connection's one-shot onOpen SPS/PPS replay was already
-            // sent and dropped (decoder had no Surface yet). (The blind-spot lane no
-            // longer flows through any WS server — it is the native SurfaceControl
-            // path — so a "keyframe" request here only ever comes from the live-view
-            // client; the prior "blind-spot overlay" attribution is obsolete.)
-            // Without re-delivering
-            // the parameter sets the decoder can never configure (maybeConfigure
-            // blocks on pps==null) and shows permanent black. So: (1) re-send the
-            // cached SPS/PPS to THIS client, and (2) ask the encoder for a fresh
-            // IDR so the next frame is independently decodable.
+            if (waitingForIdr.contains(conn)) {
+                // Ask for an IDR without replaying config or opening the recovery gate.
+                requestKeyframeIfConnected(conn);
+                return;
+            }
             logger.info("Client requested keyframe — re-sending SPS/PPS + sync frame");
             byte[] sps = cachedSpsPps;
             if (sps != null && sps.length > 0) {
-                try { conn.send(sps); } catch (Exception e) {
+                try {
+                    if (!sendBounded(conn, ByteBuffer.wrap(sps), false)) {
+                        // The replay itself may have crossed the admission limit.
+                        requestKeyframeIfConnected(conn);
+                        return;
+                    }
+                } catch (Exception e) {
                     logger.warn("keyframe: SPS/PPS resend failed: " + e.getMessage());
                 }
             } else {
-                // FIX KF-RESYNC-002: cachedSpsPps is still null because the owning
-                // encoder hasn't published its format yet. The drainer only calls
-                // onSpsPps() when it dequeues INFO_OUTPUT_FORMAT_CHANGED (the encoder's
-                // first coded output) — until then there are NO parameter sets to send.
-                // This races a fresh stream start: a client connects fast and its
-                // onOpen fires "keyframe" within milliseconds, often BEFORE the just-
-                // started streamEncoder dequeues its first frame. Silently dropping the
-                // re-send here is the connect-then-black screen — the per-client re-deliver
-                // promised by this handler never happens, and once streamHeadersSent
-                // flips true the drainer won't re-emit on its own either, so a client
-                // that asked too early gets nothing and maybeConfigure() blocks on
-                // pps==null. Defer one short retry: by the time it fires the encoder
-                // has almost always published format, and we re-send to THIS client
-                // transparently. This adds NO teardown path and is bounded — it only
-                // touches a single deferred send per keyframe request (the requestSync
-                // hook below still fires immediately to bias the next frame to an IDR),
-                // so keep-warm intent is untouched. Use a one-shot daemon Timer so we
-                // never block the WS reader thread; conn.isOpen() guards a client that
-                // disconnected during the deferral window.
                 final WebSocket deferredConn = conn;
-                Timer t = new Timer("WS-KeyframeRetry", true);
-                t.schedule(new TimerTask() {
-                    @Override
-                    public void run() {
-                        if (shutdownRequested) return;
-                        byte[] late = cachedSpsPps;
-                        if (late != null && late.length > 0 && deferredConn.isOpen()) {
-                            try { deferredConn.send(late); } catch (Exception e) {
-                                logger.warn("keyframe: deferred SPS/PPS resend failed: " + e.getMessage());
+                // Repeated requests from one client share a single pending retry.
+                if (pendingKeyframeRetries.add(deferredConn)) {
+                    KEYFRAME_RETRY_EXECUTOR.schedule(() -> {
+                        try {
+                            if (shutdownRequested) return;
+                            byte[] late = cachedSpsPps;
+                            if (late != null && late.length > 0 && deferredConn.isOpen()) {
+                                try { sendBounded(deferredConn, ByteBuffer.wrap(late), false); } catch (Exception e) {
+                                    logger.warn("keyframe: deferred SPS/PPS resend failed: " + e.getMessage());
+                                }
+                            } else if (late == null) {
+                                // The drainer's format callback remains the fallback broadcast.
+                                logger.warn("keyframe: encoder format still unpublished after deferral — relying on drainer onSpsPps broadcast");
                             }
-                        } else if (late == null) {
-                            // Encoder STILL hasn't published format after the deferral —
-                            // log so a wedged-encoder lane is visible (W-level: app-side
-                            // logcat only surfaces W/E). The onOpen one-shot already ran,
-                            // and the drainer's first INFO_OUTPUT_FORMAT_CHANGED will
-                            // sendToAll() this client anyway, so this is the diagnostic,
-                            // not a second retry loop (which would risk an unbounded
-                            // timer storm against a genuinely dead encoder).
-                            logger.warn("keyframe: encoder format still unpublished after deferral — relying on drainer onSpsPps broadcast");
+                        } finally {
+                            pendingKeyframeRetries.remove(deferredConn);
                         }
-                    }
-                }, KEYFRAME_RESEND_DEFER_MS);
-            }
-            Runnable hook = keyframeRequestHook;
-            if (hook != null) {
-                try { hook.run(); } catch (Throwable t) {
-                    logger.warn("keyframe: sync-frame hook failed: " + t.getMessage());
+                    }, KEYFRAME_RESEND_DEFER_MS, TimeUnit.MILLISECONDS);
                 }
+            }
+            requestKeyframeIfConnected(conn);
+        }
+    }
+
+    private void requestKeyframeIfConnected(WebSocket conn) {
+        if (shutdownRequested || !clients.contains(conn) || !conn.isOpen()) return;
+        Runnable hook = keyframeRequestHook;
+        if (hook != null) {
+            try { hook.run(); } catch (Throwable t) {
+                logger.warn("keyframe: sync-frame hook failed: " + t.getMessage());
             }
         }
     }
@@ -233,6 +238,8 @@ public class WebSocketStreamServer extends WebSocketServer
     public void onError(WebSocket conn, Exception ex) {
         if (conn != null) {
             clients.remove(conn);
+            pendingKeyframeRetries.remove(conn);
+            waitingForIdr.remove(conn);
             logger.error("WS Error: " + ex.getMessage());
             if (clients.isEmpty() && !shutdownRequested) {
                 lastClientDisconnectElapsedMs =
@@ -404,7 +411,8 @@ public class WebSocketStreamServer extends WebSocketServer
         }
 
         // Send to all clients (they copy internally)
-        sendToAll(buf, frameSize);
+        boolean isKey = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
+        sendToAll(buf, frameSize, isKey);
         
         frameCount++;
         long now = System.currentTimeMillis();
@@ -415,10 +423,10 @@ public class WebSocketStreamServer extends WebSocketServer
     }
 
     private void sendToAll(byte[] data) {
-        sendToAll(data, data.length);
+        sendToAll(data, data.length, false);
     }
     
-    private void sendToAll(byte[] data, int length) {
+    private void sendToAll(byte[] data, int length, boolean isKey) {
         // Single ByteBuffer.wrap reused across clients. java-WebSocket reads
         // via position()/remaining() and copies internally before queueing,
         // so resetting position before each conn.send is safe and gets us
@@ -429,12 +437,62 @@ public class WebSocketStreamServer extends WebSocketServer
             try {
                 if (conn.isOpen()) {
                     wrapped.position(0);
-                    conn.send(wrapped);
+                    sendBounded(conn, wrapped, isKey);
+                } else {
+                    clients.remove(conn);
+                    waitingForIdr.remove(conn);
                 }
-                else clients.remove(conn);
             } catch (Exception e) {
                 clients.remove(conn);
+                waitingForIdr.remove(conn);
             }
+        }
+    }
+
+    /**
+     * A congested viewer drains its already queued packets, then resumes on
+     * the next fitting keyframe. Never enqueue dependent frames across a gap.
+     * All application sends, including the two recovery messages, share the
+     * same lock; never clear the library queue or interrupt its socket writer.
+     */
+    private boolean sendBounded(WebSocket conn, ByteBuffer payload, boolean isKey) {
+        synchronized (directSendLock) {
+            if (shutdownRequested || !clients.contains(conn) || !conn.isOpen()) return false;
+            if (conn instanceof WebSocketImpl) {
+                WebSocketImpl socket = (WebSocketImpl) conn;
+                boolean waiting = waitingForIdr.contains(conn);
+                byte[] headers = waiting && isKey ? cachedSpsPps : null;
+                DirectStreamBacklogPolicy.Decision decision = DirectStreamBacklogPolicy.decide(
+                        socket.outQueue, payload.remaining(), isKey,
+                        headers == null ? 0 : headers.length, waiting);
+                if (decision == DirectStreamBacklogPolicy.Decision.WAIT_FOR_IDR) {
+                    if (waitingForIdr.add(conn)) {
+                        // Close/error/shutdown callbacks may race admission.
+                        if (shutdownRequested || !clients.contains(conn) || !conn.isOpen()) {
+                            waitingForIdr.remove(conn);
+                        } else {
+                            logger.warn("WS: legacy viewer waiting for IDR: "
+                                    + conn.getRemoteSocketAddress() + " (queued="
+                                    + socket.outQueue.size() + ")");
+                        }
+                    }
+                    return false;
+                }
+                if (decision == DirectStreamBacklogPolicy.Decision.RESUME) {
+                    // Both messages were checked together. Clear the gate only
+                    // after both sends succeed; no other application send can
+                    // interleave. Control frames may still be queued by the library.
+                    conn.send(ByteBuffer.wrap(headers));
+                    conn.send(payload);
+                    waitingForIdr.remove(conn);
+                    logger.warn("WS: legacy viewer resumed at IDR: "
+                            + conn.getRemoteSocketAddress() + " (queued="
+                            + socket.outQueue.size() + ")");
+                    return true;
+                }
+            }
+            conn.send(payload);
+            return true;
         }
     }
 
@@ -453,6 +511,8 @@ public class WebSocketStreamServer extends WebSocketServer
                 try { conn.close(); } catch (Exception ignored) {}
             }
             clients.clear();
+            pendingKeyframeRetries.clear();
+            waitingForIdr.clear();
             cachedSpsPps = null;
             reusableFrameBuffer = null;
             frameCount = 0;

@@ -78,8 +78,8 @@ public class ParkedBluetoothSafeZoneContractTest {
         assertTrue(html.contains("id=\"raRestrictUnlockSafeZones\""));
         assertTrue(html.contains("id=\"raParkedBluetoothSafeZones\""));
         assertTrue(html.contains("id=\"raRestrictLockSafeZones\""));
-        assertTrue(html.contains("remote-access.js?v=15"));
-        assertFalse(html.contains("remote-access.js?v=14"));
+        assertTrue(html.contains("remote-access.js?v=16"));
+        assertFalse(html.contains("remote-access.js?v=15"));
 
         String js = read(SCRIPT);
         assertTrue(js.contains("parkedBluetooth.departureOnly === true"));

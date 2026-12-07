@@ -80,6 +80,21 @@ public class HardwareEventRecorderGpu {
          * @param info Buffer info (size, offset, timestamp, flags)
          */
         void onH264Packet(ByteBuffer h264Data, MediaCodec.BufferInfo info);
+
+        /**
+         * Called once when this encoder is being retired and the callback is
+         * about to be cleared ({@link #clearStreamCallback()}): a quality
+         * change restarting the stream encoder, an idle shutdown or a
+         * pipeline stop. No further {@link #onH264Packet} calls follow from
+         * this encoder. A live viewer should re-attach to the replacement
+         * encoder (which sends fresh SPS/PPS) rather than wait for its idle
+         * timeout.
+         *
+         * <p>Invoked under the encoder's callback lock from the thread that
+         * disables streaming: implementations MUST NOT block (hand off to the
+         * viewer's own thread, e.g. by offering a sentinel into its queue).
+         */
+        default void onStreamRetired() {}
     }
 
     /** Resolves replay storage only after the encoded range is strongly pinned. */
@@ -1390,6 +1405,9 @@ public class HardwareEventRecorderGpu {
     private final Object streamCallbackLock = new Object();
     private final CopyOnWriteArraySet<StreamCallback> streamCallbacks =
         new CopyOnWriteArraySet<>();
+    // Coalesces viewer-driven forced IDRs (see requestSyncFrameRateLimited).
+    // Per encoder instance: a restarted stream encoder starts a fresh window.
+    private final SyncFrameRateLimiter viewerSyncFrameLimiter = new SyncFrameRateLimiter();
     
     // Recording state
     // volatile: read by isRecording() from RecordingModeManager,
@@ -3013,12 +3031,21 @@ public class HardwareEventRecorderGpu {
     
     /**
      * Removes the streaming callback.
+     *
+     * <p>Every registered sink is told it is being retired
+     * ({@link StreamCallback#onStreamRetired()}) BEFORE the set is cleared,
+     * so a /ws viewer can re-attach to the replacement encoder instead of
+     * freezing until its 60 s idle exit. The notice runs under
+     * {@code streamCallbackLock} on the disabling thread; sinks must not
+     * block in it.
      */
     public void clearStreamCallback() {
+        int retired;
         synchronized (streamCallbackLock) {
+            retired = StreamCallbackRetirement.notifyRetired(streamCallbacks);
             streamCallbacks.clear();
         }
-        logger.info("Stream callback cleared");
+        logger.info("Stream callback cleared (" + retired + " sink(s) notified of retirement)");
     }
     
     /**
@@ -4412,6 +4439,21 @@ public class HardwareEventRecorderGpu {
                 logger.error( "Failed to request sync frame", e);
             }
         }
+    }
+
+    /**
+     * Viewer-driven forced IDR, rate-limited to at most one per
+     * {@link SyncFrameRateLimiter#MIN_INTERVAL_MS} on this encoder.
+     *
+     * @return true if the request reached the encoder; false if coalesced
+     */
+    public boolean requestSyncFrameRateLimited() {
+        if (!viewerSyncFrameLimiter.tryAcquire()) {
+            logger.debug("Sync frame request coalesced (one already forced <1s ago)");
+            return false;
+        }
+        requestSyncFrame();
+        return true;
     }
     
     /**

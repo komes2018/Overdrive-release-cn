@@ -24,7 +24,7 @@ var RemoteAccess = (function () {
         'raDwellSeconds', 'raCooldownSeconds', 'raNearWindowSeconds', 'raNearDwellSeconds', 'raLearningMode',
         'raUnlockOnArrival', 'raLockOnDeparture', 'raKeepBluetoothOn',
         'raNotifyPush', 'raNotifyTelegram', 'raAdvancedMode', 'raUnlockTrigger', 'raKeyFobEnabled', 'raKeyFobLockEnabled',
-        'raRestrictLockSafeZones', 'raRestrictUnlockSafeZones', 'raParkedBluetoothSafeZones'
+        'raRestrictLockSafeZones', 'raRestrictUnlockSafeZones', 'raParkedBluetoothSafeZones', 'raParkedPhoneAudioOff'
     ];
 
     function el(id) { return document.getElementById(id); }
@@ -139,6 +139,7 @@ var RemoteAccess = (function () {
         el('raRestrictLockSafeZones').checked = config.restrictLockToOutsideSafeZones === true;
         el('raRestrictUnlockSafeZones').checked = config.restrictUnlockToOutsideSafeZones === true;
         el('raParkedBluetoothSafeZones').checked = config.parkedBluetoothSafeZoneEnabled === true;
+        el('raParkedPhoneAudioOff').checked = config.parkedPhoneAudioOff === true;
         state.safeZoneIds = Array.isArray(config.proximitySafeZoneIds) ? config.proximitySafeZoneIds.slice(0, 10) : [];
         el('raNotifyPush').checked = !!config.notifyPush;
         el('raNotifyTelegram').checked = !!config.notifyTelegram;
@@ -500,6 +501,7 @@ var RemoteAccess = (function () {
             restrictLockToOutsideSafeZones: el('raRestrictLockSafeZones').checked,
             restrictUnlockToOutsideSafeZones: el('raRestrictUnlockSafeZones').checked,
             parkedBluetoothSafeZoneEnabled: el('raParkedBluetoothSafeZones').checked,
+            parkedPhoneAudioOff: el('raParkedPhoneAudioOff').checked,
             proximitySafeZoneIds: state.safeZoneIds.slice()
         };
         config.notifyPush = el('raNotifyPush').checked;
@@ -578,6 +580,7 @@ var RemoteAccess = (function () {
         el('raRestrictUnlockSafeZones').disabled = !state.ready || state.saving ||
             !el('raUnlockOnArrival').checked && !el('raRestrictUnlockSafeZones').checked;
         el('raParkedBluetoothSafeZones').disabled = !state.ready || state.saving;
+        el('raParkedPhoneAudioOff').disabled = !state.ready || state.saving;
         text('raKeyFobLockDetail', !supports('keyFob') || !supports('keyFobLock') ?
             tr('keyfob_lock_unsupported', '当前车型不支持钥匙远离落锁检测。可关闭已保存的规则。') :
             !fobDraft ? tr('keyfob_lock_requires_detection', '请先在上方启用“车钥匙靠近感知”以使用离车落锁功能。且必须同时开启“离车自动落锁”。') :
@@ -1424,6 +1427,7 @@ var RemoteAccess = (function () {
             changes.restrictLockToOutsideSafeZones = pending.restrictLockToOutsideSafeZones;
             changes.restrictUnlockToOutsideSafeZones = pending.restrictUnlockToOutsideSafeZones;
             changes.parkedBluetoothSafeZoneEnabled = pending.parkedBluetoothSafeZoneEnabled;
+            changes.parkedPhoneAudioOff = pending.parkedPhoneAudioOff;
             changes.proximitySafeZoneIds = pending.proximitySafeZoneIds;
             changes.phones = pending.phones;
             changes.nearThreshold = pending.nearThreshold; changes.awayThreshold = pending.awayThreshold;

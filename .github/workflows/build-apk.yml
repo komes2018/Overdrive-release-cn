@@ -117,7 +117,21 @@ jobs:
           --tests "com.overdrive.app.trips.TelemetrySampleGpsFixTest"
           --tests "com.overdrive.app.trips.TelemetrySampleOptionalMeasurementsTest"
           --tests "com.overdrive.app.trips.TripGpsPipelineContractTest"
+          --tests "com.overdrive.app.trips.GzipJsonLinesTest"
+          --tests "com.overdrive.app.trips.TelemetrySampleSocTest"
+          --tests "com.overdrive.app.monitor.CpuFrequencySamplerTest"
+          --tests "com.overdrive.app.ui.VehicleControlAssetTest"
           --tests "com.overdrive.app.ui.WebSettingsToggleReliabilityContractTest"
+          --tests "com.overdrive.app.server.StreamFrameDropPolicyTest"
+          --tests "com.overdrive.app.server.HttpServerStreamSenderContractTest"
+          --tests "com.overdrive.app.streaming.DirectStreamBacklogPolicyTest"
+          --tests "com.overdrive.app.surveillance.SyncFrameRateLimiterTest"
+          --tests "com.overdrive.app.camera.SotaPlayerRecoveryAssetTest"
+          --tests "com.overdrive.app.camera.LiveViewConnectionStateAssetTest"
+          --tests "com.overdrive.app.remoteaccess.ParkedPhoneAudioGuardTest"
+          --tests "com.overdrive.app.remoteaccess.ParkedPhoneAudioPolicyTest"
+          --tests "com.overdrive.app.remoteaccess.ParkedPhoneAudioSettingsTest"
+          --tests "com.overdrive.app.byd.AcVentControlTest"
           --tests "com.overdrive.app.util.DidLogRedactionContractTest"
           --stacktrace --no-daemon
 
@@ -159,26 +173,20 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.publish_release == 'true') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         with:
           tag_name: "${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}-cn-sec', env.APP_VERSION) }}"
-          name: "OverDrive v${{ env.APP_VERSION }} - 修复右舵主驾门锁映射与首页门锁状态截断、ROI 防区 360 实时抓拍兜底"
+          name: "OverDrive v${{ env.APP_VERSION }} - DiLink 3 性能优化、实时图传防卡顿与重连自愈、驻车蓝牙音频隔离及车控细节增强"
           body: |
-            ## OverDrive v${{ env.APP_VERSION }} 定制版（右舵门锁与首页展示 · ROI 360 实时抓拍 · CI 流程解耦）
+            ## OverDrive v${{ env.APP_VERSION }} 定制版（DiLink 3 性能优化 · 图传抗卡顿 · 驻车音频防打扰 · 车控与行程增强）
 
-            ### 🩹 1. 本次重点更新（v${{ env.APP_VERSION }}）
-            - **右舵（RHD）主驾门锁映射与云端旧值覆盖修复**：`VehicleControlApiHandler` 按当前左右舵设置动态选择主驾门锁槽位（左舵 `lf` / 右舵 `rf`），并在写入实时 OTA 主驾状态时清理旧的云端对照槽位残留，同时在 `mergeDriverDoorLock` 正确派生整车总锁态，避免左舵/右舵混显示或图钉定位偏反；
-            - **首页「门锁状态」文案防截断**：放宽 Web 仪表盘 `#dashLock` 与速览栏 `#glLockText` 的单行省略限制（允许自然折行且小屏调优字号），完整展示“主驾车门已解锁 / 已锁止”等关键字；
-            - **移动检测防区（ROI）360 实时抓拍兜底**：`SurveillanceApiHandler` 支持 `?live=1` 与 `DaemonParkingEnvironment.sliceForQuadrant` 实时截取 360 象限画面（哨兵未开启但视频管线运行时直接抓取，冷启动可复用 30 秒只读预览租约返回 `503` 预热提示），防区页（`surveillance.html` / `roi-schedule.js?v=5`）新增「实时抓拍」按钮与中英繁多语言词条；
-            - **CI 单元测试与发包流程优化**：拆分独立 ROI 契约测试 `RoiSnapshotFallbackContractTest`，并将日常 `push main` 构建检查与 `Publish to GitHub Release`（仅 `workflow_dispatch` 勾选或 `v*-cn-sec` 标签）解耦。
+            ### 🚀 1. 本次重点更新（v${{ env.APP_VERSION }}）
+            - **DiLink 3 / 低算力车机性能优化**：`PerformanceMonitor` 改用 `CpuFrequencySampler` 跨集群采样并加强采样世代隔离与 `/proc/meminfo` 空缺防护；`YoloDetector` 复用 FP32 `FloatBuffer` 并校验 RGB888 边界；C++ 移动侦测与跟踪流水线消除冗余栈拷贝，新增局部光流 SAD 追踪；`FisheyeDewarp` 与 `LauncherApiHandler` / `TripApiHandler` 降低高频分配；`TelemetryStore` 通过 `GzipJsonLines` 流式 8 KiB 有界解压读取行程日志；`HttpRequestHead` 复用行缓冲；`events.js` 切换列表时中止过期缩略图请求并回收 Blob URL；`vehicle-control.js` 车机端降低空转帧率、0.75x 渲染缓冲并释放 GL/Draco 资源；
+            - **实时图传抗卡顿与断流自愈**：`/ws` 推流升级 `StreamFrameDropPolicy`（按 IDR 关键帧边界丢弃积压 GOP、支持编码器重启同 socket 无缝重挂、隧道连接缩小内核与写入缓冲并启用频率受限 IDR 请求）；端口 `8887` 升级 `DirectStreamBacklogPolicy`（超限等待下一个完整 IDR 后携带 SPS/PPS 恢复，共用关键帧重试调度器）；`SotaPlayer` 与 Broadway 解码链路实现 Zero-Copy NAL 视图、解码错误重建、卡顿看门狗与 `Transferable` / 解码帧缓冲池复用；
+            - **驻车手机音频隔离（实验性选项）**：靠近感知（Proximity）页与服务新增「驻车时保持通话与音乐留在手机端」，熄火驻车保持蓝牙低功耗感应连接的同时自动拒接 HFP 通话音频并断开 A2DP 媒体音频，车辆通电或进程启动/停止时自动恢复，并展示明确提示说明；
+            - **功能细节增强与繁简本地化**：首页仪表盘车辆俯视图补充四轮实时胎温显示（保留门锁防截断布局）；新增 DiLink 3 清零后里程（Trip B）与前排电动出风口模式/方向控制（`AcVentControl`）；胎压限值设置支持按所选单位（kPa / PSI / bar）直接输入保存；行程时间轴改为绘制真实逐秒 SoC 电量曲线（缺省最多保持 2 分钟）；全量补齐 `zh-CN` / `zh-TW` 本地化词条。
 
-            ### 📦 2. 近期核心更新继承（v49.9.47 ~ v49.9.48）
-            - **手机仪表盘与里程显示修复**：修复窄屏右溢出，过滤 `1,048,575`（`0xFFFFF`）无效 EV/HEV 里程拆分；修复 ROI 全 0 开启死锁、快照代际竞争与繁简错译，告警缩略图改为长边 `640` 等比高清输出（v49.9.48）；
-            - **LiteRT 1.4.2 降载 & H2 断电防损**：行车或 `NONE` 空闲按需卸载 YOLO 与预录缓冲，`VehicleSignalHub` 复用 DiLink 3/4 信号，全量 8 个 H2 数据库启用 `FILE_LOCK=FS` + 提交点保护（v49.9.47）。
+            ### 📦 2. 近期安全加固与核心修复继承（v49.9.49 定制基线）
+            - **网络、鉴权与存储安全**：收紧 JWT Token、`HttpRequestHead` 报文头校验与 `X-Forwarded-For` 解析；全量加固 `Runtime.exec` / 参数注入与存储目录越权；同步补齐近端 P0 稳定性修复并保留中国大陆版企业微信机器人推送、`od.cpp` 与 `QnxMessageBus`、右舵主驾门锁映射与首页防截断、ROI 防区 360 实时抓拍兜底等专属特性。
 
-            ### 🔧 3. 历史功能继承（v49.9.43 ~ v49.9.46）
-            - **兼容 DiLink 3/4 老车机 WebView & BYD 云默认中国大陆（CN）**（v49.9.46）；
-            - **消除左侧导航栏空白间隙**（v49.9.45）；
-            - **自动化蓝牙 RSSI / 靠近区域 & 靠近感知解闭锁修复**（v49.9.43 ~ v49.9.44）。
-
-            ### 🔒 4. 签名与升级说明
+            ### 🔒 3. 签名与升级说明
             - 沿用独立车机永久密钥签名（SHA-256 指纹锁死校验），支持应用内检查更新直接覆盖，或通过两步法 `adb push` + `pm install -r` 无损升级。
           files: release-assets/*.apk
         env:

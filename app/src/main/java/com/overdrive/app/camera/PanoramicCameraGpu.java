@@ -6620,7 +6620,7 @@ public class PanoramicCameraGpu {
                     // IDR so the resumed stream is immediately decodable rather than
                     // waiting for the next natural keyframe interval.
                     if (!streamWasActive) {
-                        localStreamEncoder.requestSyncFrame();
+                        localStreamEncoder.requestSyncFrameRateLimited();
                         streamStrideCounter = 0;  // resume on a drawn frame
                     }
                     streamWasActive = true;

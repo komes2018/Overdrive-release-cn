@@ -332,11 +332,6 @@
         }
         /* Live PSI echo under each axle label, so a user thinking in PSI can
            sanity-check a kPa entry without leaving the page. */
-        .notif-row-conv {
-            font-size: 11px; color: var(--text-muted);
-            margin-top: 3px;
-            font-family: 'JetBrains Mono', monospace;
-        }
         .notif-card-actions {
             display: flex; justify-content: flex-end; gap: 10px;
             align-items: center; flex-wrap: wrap;
@@ -844,17 +839,18 @@
                         <h2 id="tyreLimitsHeading" data-i18n="notif.tyre_limits">轮胎压力限制</h2>
                         <p class="notif-section-sub" data-i18n="notif.tyre_limits_sub">设置前后轴的标准胎压范围。低于下限或高于上限将触发胎压预警；低于严重阈值将触发亏气报警。用于推送、Telegram 报警以及车辆控制界面的四轮状态色标。默认值为原厂标准胎压，若更换非标轮胎请据实调整。</p>
                         <div class="notif-card" id="tyreLimitsCard">
-                            <!-- Display-unit picker. Presentation only: the
-                                 limit inputs below stay kPa (the canonical,
-                                 compared unit) — this drives how readings are
-                                 shown in Vehicle Control, the dashboard glance,
-                                 the conversion echoes here, and notification
-                                 text. Saves immediately on tap (no Save press
-                                 needed), same as the min-severity segments. -->
+                            <!-- Display-unit picker. Presentation only: limits
+                                 are stored and compared in kPa (the canonical
+                                 unit), but the inputs below are shown and typed
+                                 in this unit and converted on Save. It also drives
+                                 how readings are shown in Vehicle Control, the
+                                 dashboard glance and notification text. Saves
+                                 immediately on tap (no Save press needed), same
+                                 as the min-severity segments. -->
                             <div class="notif-row">
                                 <div class="notif-row-text">
                                     <div class="notif-row-label" data-i18n="notif.tyre_unit">胎压显示单位</div>
-                                    <div class="notif-row-note" data-i18n="notif.tyre_unit_note">仪表盘和预警通知中胎压的呈现单位。下方限额均以 kPa 为基准。</div>
+                                    <div class="notif-row-note" data-i18n="notif.tyre_unit_limits_note">用于仪表盘、预警通知及下方限值中胎压的显示单位。</div>
                                 </div>
                                 <div class="notif-seg notif-seg-compact" id="tyreUnitSeg" role="radiogroup" aria-label="胎压显示单位">
                                     <button type="button" class="notif-seg-btn" data-unit="kpa" role="radio" aria-checked="false">kPa</button>
@@ -866,42 +862,39 @@
                                 <div class="notif-row-text">
                                     <div class="notif-row-label" data-i18n="notif.tyre_front">前轴</div>
                                     <div class="notif-row-note" data-i18n="notif.tyre_axle_note">正常范围——最小值和最大值。</div>
-                                    <div class="notif-row-conv" id="tyreFrontConv">&nbsp;</div>
                                 </div>
                                 <div class="notif-range">
-                                    <input class="notif-num" id="tyreFrontLow" type="number" inputmode="numeric"
-                                           min="80" max="600" step="1" aria-label="前轴最低胎压 (kPa)">
+                                    <input class="notif-num" id="tyreFrontLow" type="number" inputmode="decimal"
+                                           min="80" max="600" step="1" aria-label="前轴最低胎压" data-i18n-attr="aria-label:notif.tyre_front_low_limit_aria">
                                     <span class="notif-range-sep">–</span>
-                                    <input class="notif-num" id="tyreFrontHigh" type="number" inputmode="numeric"
-                                           min="80" max="600" step="1" aria-label="前轴最高胎压 (kPa)">
-                                    <span class="notif-num-unit">kPa</span>
+                                    <input class="notif-num" id="tyreFrontHigh" type="number" inputmode="decimal"
+                                           min="80" max="600" step="1" aria-label="前轴最高胎压" data-i18n-attr="aria-label:notif.tyre_front_high_limit_aria">
+                                    <span class="notif-num-unit tyre-limit-unit">kPa</span>
                                 </div>
                             </div>
                             <div class="notif-row">
                                 <div class="notif-row-text">
                                     <div class="notif-row-label" data-i18n="notif.tyre_rear">后轴</div>
                                     <div class="notif-row-note" data-i18n="notif.tyre_axle_note">正常范围——最小值和最大值。</div>
-                                    <div class="notif-row-conv" id="tyreRearConv">&nbsp;</div>
                                 </div>
                                 <div class="notif-range">
-                                    <input class="notif-num" id="tyreRearLow" type="number" inputmode="numeric"
-                                           min="80" max="600" step="1" aria-label="后轴最低胎压 (kPa)">
+                                    <input class="notif-num" id="tyreRearLow" type="number" inputmode="decimal"
+                                           min="80" max="600" step="1" aria-label="后轴最低胎压" data-i18n-attr="aria-label:notif.tyre_rear_low_limit_aria">
                                     <span class="notif-range-sep">–</span>
-                                    <input class="notif-num" id="tyreRearHigh" type="number" inputmode="numeric"
-                                           min="80" max="600" step="1" aria-label="后轴最高胎压 (kPa)">
-                                    <span class="notif-num-unit">kPa</span>
+                                    <input class="notif-num" id="tyreRearHigh" type="number" inputmode="decimal"
+                                           min="80" max="600" step="1" aria-label="后轴最高胎压" data-i18n-attr="aria-label:notif.tyre_rear_high_limit_aria">
+                                    <span class="notif-num-unit tyre-limit-unit">kPa</span>
                                 </div>
                             </div>
                             <div class="notif-row">
                                 <div class="notif-row-text">
                                     <div class="notif-row-label" data-i18n="notif.tyre_critical">严重（亏气）</div>
                                     <div class="notif-row-note" data-i18n="notif.tyre_critical_note">达到或低于该值时，提醒将升级为严重级别。此规则适用于全部四个轮胎，且该值不得高于任一车轴的最小值。</div>
-                                    <div class="notif-row-conv" id="tyreCriticalConv">&nbsp;</div>
                                 </div>
                                 <div class="notif-range">
-                                    <input class="notif-num" id="tyreCriticalLow" type="number" inputmode="numeric"
-                                           min="80" max="600" step="1" aria-label="极低严重胎压阈值 (kPa)">
-                                    <span class="notif-num-unit">kPa</span>
+                                    <input class="notif-num" id="tyreCriticalLow" type="number" inputmode="decimal"
+                                           min="80" max="600" step="1" aria-label="严重过低胎压" data-i18n-attr="aria-label:notif.tyre_critical_low_limit_aria">
+                                    <span class="notif-num-unit tyre-limit-unit">kPa</span>
                                 </div>
                             </div>
                             <div class="notif-card-actions">
@@ -1899,39 +1892,56 @@
             var displayUnit = (window.BYD && BYD.units && BYD.units.pressureMode)
                 ? BYD.units.pressureMode : 'psi';
 
-            // Format a kPa value in the conversion-echo unit. The echo's job
-            // is a cross-check against the kPa inputs, so when the display
-            // unit IS kPa it echoes PSI (the historical behaviour) rather
-            // than repeating the same number.
-            function echoUnit() { return displayUnit === 'kpa' ? 'psi' : displayUnit; }
-            function conv(kPa) {
-                if (echoUnit() === 'bar') return (kPa / 100).toFixed(2);
-                return (kPa * 0.1450377).toFixed(1);
+            // Five kPa integers (per-axle min/max + a shared critical floor) over
+            // /api/tyres/limits. The inputs are shown and typed in the display unit
+            // and converted to whole kPa on read; kPa stays the only unit on the wire.
+            // Explicit Save rather than save-on-change: these are four
+            // interdependent numbers, and persisting a half-typed value
+            // would briefly arm a nonsense threshold on the notification path.
+            // The server clamps and enforces the invariants too — this module
+            // validates locally only to give immediate feedback.
+            var KPA_TO_PSI = 0.1450377;
+            function unitLabel(unit) {
+                return unit === 'kpa' ? 'kPa' : (unit === 'bar' ? 'bar' : 'PSI');
             }
-            function convLabel() { return echoUnit() === 'bar' ? 'bar' : 'PSI'; }
+            function fmt(kPa, unit) {
+                if (unit === 'kpa') return String(Math.round(kPa));
+                if (unit === 'bar') return (kPa / 100).toFixed(2);
+                return (kPa * KPA_TO_PSI).toFixed(1);
+            }
+            function parseKpa(raw, unit) {
+                raw = (raw || '').trim();
+                if (unit === 'kpa') return /^-?\d+$/.test(raw) ? parseInt(raw, 10) : null;
+                if (!/^-?\d+(?:[.,]\d+)?$/.test(raw)) return null;
+                var n = parseFloat(raw.replace(',', '.'));
+                return Math.round(unit === 'bar' ? n * 100 : n / KPA_TO_PSI);
+            }
+            function inputStep(unit) {
+                return unit === 'kpa' ? '1' : (unit === 'bar' ? '0.01' : '0.1');
+            }
 
+            // Input attributes and unit labels for the current display unit.
+            function paintInputUnit() {
+                var lo = fmt(MIN, displayUnit), hi = fmt(MAX, displayUnit);
+                for (var key in FIELDS) {
+                    if (!FIELDS.hasOwnProperty(key)) continue;
+                    var el = $(FIELDS[key]);
+                    if (!el) continue;
+                    el.setAttribute('step', inputStep(displayUnit));
+                    el.setAttribute('min', lo);
+                    el.setAttribute('max', hi);
+                }
+                var labels = document.querySelectorAll('#tyreLimitsCard .tyre-limit-unit');
+                for (var i = 0; i < labels.length; i++) labels[i].textContent = unitLabel(displayUnit);
+            }
+
+            // vals are kPa; null entries (blank or half-typed) leave the field as it is.
             function paint(vals) {
                 for (var key in FIELDS) {
                     if (!FIELDS.hasOwnProperty(key)) continue;
                     var el = $(FIELDS[key]);
-                    if (el && typeof vals[key] === 'number') el.value = vals[key];
+                    if (el && typeof vals[key] === 'number') el.value = fmt(vals[key], displayUnit);
                 }
-                paintConversions();
-            }
-
-            // Echo the entered kPa in the display unit so a user working
-            // from a PSI/bar placard can verify the numbers without
-            // converting by hand. Reads the live inputs (not the saved
-            // state) so it tracks typing.
-            function paintConversions() {
-                var v = readInputs();
-                var f = $('tyreFrontConv'), r = $('tyreRearConv'), c = $('tyreCriticalConv');
-                if (f) f.textContent = (v.frontLow !== null && v.frontHigh !== null)
-                    ? conv(v.frontLow) + ' – ' + conv(v.frontHigh) + ' ' + convLabel() : ' ';
-                if (r) r.textContent = (v.rearLow !== null && v.rearHigh !== null)
-                    ? conv(v.rearLow) + ' – ' + conv(v.rearHigh) + ' ' + convLabel() : ' ';
-                if (c) c.textContent = (v.criticalLow !== null)
-                    ? conv(v.criticalLow) + ' ' + convLabel() : ' ';
             }
 
             function paintUnitSeg() {
@@ -1946,10 +1956,14 @@
 
             function applyUnit(unit, persist) {
                 var previous = displayUnit;
+                // Read the inputs in the unit they were typed in, then repaint
+                // them in the new one (blank or half-typed fields are kept).
+                var current = readInputs();
                 displayUnit = unit;
                 if (window.BYD && BYD.units) BYD.units.pressureMode = unit;
                 paintUnitSeg();
-                paintConversions();
+                paintInputUnit();
+                paint(current);
                 if (!persist) return;
                 // Revert the optimistic repaint if the POST fails — otherwise
                 // this page renders a unit the server never accepted and the
@@ -1977,16 +1991,14 @@
                 }).catch(revert);
             }
 
-            // null for a blank / non-integer field so validate() can tell
-            // "empty" from a real 0.
+            // Whole kPa per field, converted from the display unit; null for a
+            // blank / malformed field so validate() can tell "empty" from a real 0.
             function readInputs() {
                 var out = {};
                 for (var key in FIELDS) {
                     if (!FIELDS.hasOwnProperty(key)) continue;
                     var el = $(FIELDS[key]);
-                    var raw = el ? el.value.trim() : '';
-                    var n = /^-?\d+$/.test(raw) ? parseInt(raw, 10) : NaN;
-                    out[key] = isNaN(n) ? null : n;
+                    out[key] = parseKpa(el ? el.value : '', displayUnit);
                 }
                 return out;
             }
@@ -2010,9 +2022,10 @@
                         // retuning MIN/MAX can't leave every locale quoting stale
                         // numbers (the server's equivalent message is already
                         // placeholder-driven).
-                        err = tr('notif.tyre_err_range',
-                                 'Enter a whole number between {min} and {max} kPa.',
-                                 { min: MIN, max: MAX });
+                        err = tr('notif.tyre_err_range_unit',
+                                 'Enter a value between {min} and {max} {unit}.',
+                                 { min: fmt(MIN, displayUnit), max: fmt(MAX, displayUnit),
+                                   unit: unitLabel(displayUnit) });
                     }
                 }
                 if (err) return err;
@@ -2161,7 +2174,6 @@
                     if (!FIELDS.hasOwnProperty(key)) continue;
                     var el = $(FIELDS[key]);
                     if (!el) continue;
-                    el.addEventListener('input', paintConversions);
                     el.addEventListener('input', reflectValidity);
                 }
                 // Unit segments: delegated click, tap = apply + persist.
@@ -2176,6 +2188,7 @@
                     });
                 }
                 paintUnitSeg();
+                paintInputUnit();
             });
 
             return { load: load, save: save, reset: reset };

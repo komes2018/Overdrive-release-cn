@@ -732,7 +732,8 @@ public class HttpServer {
                             client,
                             websocketKey,
                             "broadway".equalsIgnoreCase(
-                                    GenAiApiHandler.queryParam(path, "decoder")));
+                                    GenAiApiHandler.queryParam(path, "decoder")),
+                            hasTunnelHeaders);
                 }
                 return;
             }
@@ -2266,7 +2267,8 @@ public class HttpServer {
      * Handles WebSocket upgrade on /ws path for single-port streaming.
      */
     private void handleWebSocketUpgrade(
-            Socket client, String websocketKey, boolean broadwayDecoder) {
+            Socket client, String websocketKey, boolean broadwayDecoder,
+            boolean tunnelRelayed) {
         try {
             CameraDaemon.log("WebSocket upgrade requested");
             
@@ -2280,8 +2282,9 @@ public class HttpServer {
             out.write(response.getBytes());
             out.flush();
             
-            CameraDaemon.log("WebSocket handshake complete");
-            streamH264ToWebSocket(client, broadwayDecoder);
+            CameraDaemon.log("WebSocket handshake complete"
+                    + (tunnelRelayed ? " (tunnel-relayed viewer)" : ""));
+            streamH264ToWebSocket(client, broadwayDecoder, tunnelRelayed);
             
         } catch (Exception e) {
             CameraDaemon.log("WebSocket upgrade error: " + e.getMessage());
@@ -2305,22 +2308,34 @@ public class HttpServer {
      * 3. Send cached SPS/PPS immediately so the decoder can initialize
      * 4. Wait for the IDR to arrive before sending P-frames
      *
-     * This gives instant stream start with no encoder restart, no frame corruption,
-     * and no broken pipe from the client timing out during restart.
+     * Congestion: frames go through {@link StreamFrameDropPolicy}, which never
+     * drops an IDR on its own and, once the viewer falls behind, discards
+     * whole GOPs until the next keyframe instead of leaving reference-broken
+     * P-frames in the stream. Encoder restarts (quality change from another
+     * viewer) are survived on the same socket: the retiring encoder posts a
+     * sentinel through {@code StreamCallback.onStreamRetired()} and the loop
+     * re-attaches to the replacement encoder (see {@link #reattachAfterRetire}).
      */
-    private void streamH264ToWebSocket(Socket client, boolean broadwayDecoder) {
+    private void streamH264ToWebSocket(Socket client, boolean broadwayDecoder,
+                                       boolean tunnelRelayed) {
         CameraDaemon.log("Starting H.264 WebSocket stream");
         final long cameraStartEpoch = CameraDaemon.captureCameraStartEpoch();
         
-        final BlockingQueue<byte[]> frameQueue = new ArrayBlockingQueue<>(60);
+        final StreamFrameDropPolicy frameQueue = new StreamFrameDropPolicy();
         final boolean[] running = {true};
         
         try {
             client.setSoTimeout(0);
             client.setTcpNoDelay(true);
-            client.setSendBufferSize(256 * 1024);
+            // Tunnel-relayed viewers get smaller buffers: bytes parked in the
+            // kernel send buffer and the BufferedOutputStream are invisible to
+            // the drop policy (it only sees the queue), so a large local
+            // backlog turns into extra end-to-end latency the policy cannot
+            // trim. The loopback agent (cloudflared/zrok/tailscaled) buffers
+            // beyond this anyway. LAN/in-car sockets keep the original sizes.
+            client.setSendBufferSize(tunnelRelayed ? 64 * 1024 : 256 * 1024);
             final OutputStream out = new java.io.BufferedOutputStream(
-                client.getOutputStream(), 128 * 1024);
+                client.getOutputStream(), tunnelRelayed ? 32 * 1024 : 128 * 1024);
             
             com.overdrive.app.surveillance.GpuSurveillancePipeline pipeline = CameraDaemon.getGpuPipeline();
             if (pipeline == null) {
@@ -2472,6 +2487,10 @@ public class HttpServer {
                 new java.util.concurrent.atomic.AtomicBoolean(false);
             final java.util.concurrent.atomic.AtomicBoolean gotKeyframe =
                 new java.util.concurrent.atomic.AtomicBoolean(false);
+            // The encoder this viewer is attached to; replaced on re-attach.
+            // Read from the drain thread when a skip wants a sync frame.
+            final java.util.concurrent.atomic.AtomicReference<HardwareEventRecorderGpu>
+                attachedEncoder = new java.util.concurrent.atomic.AtomicReference<>();
             HardwareEventRecorderGpu.StreamCallback callback = new HardwareEventRecorderGpu.StreamCallback() {
                 @Override
                 public void onSpsPps(ByteBuffer sps, ByteBuffer pps) {
@@ -2480,7 +2499,9 @@ public class HttpServer {
                     byte[] combined = new byte[spsSize + ppsSize];
                     sps.get(combined, 0, spsSize);
                     pps.get(combined, spsSize, ppsSize);
-                    frameQueue.offer(combined);
+                    // Never lost: if the queue is full right now the policy
+                    // re-sends it before the IDR that resumes delivery.
+                    frameQueue.offerConfig(combined);
                     gotKeyframe.set(false);
                     headersReceived.set(true);
                     CameraDaemon.log("WS: Queued SPS/PPS (" + combined.length + " bytes)");
@@ -2488,23 +2509,36 @@ public class HttpServer {
                 
                 @Override
                 public void onH264Packet(ByteBuffer data, android.media.MediaCodec.BufferInfo info) {
+                    boolean isKeyframe = (info.flags & android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
                     // Do not open the packet gate on SPS/PPS alone. A
                     // late-joining client must receive headers followed by a
                     // real IDR; otherwise the first P-frame references a
                     // picture it never decoded.
                     if (!headersReceived.get() || !gotKeyframe.get()) {
-                        boolean isKeyframe = (info.flags & android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
                         if (!headersReceived.get() || !isKeyframe) return;
                         gotKeyframe.set(true);
                     }
                     
-                    if (frameQueue.remainingCapacity() > 0) {
-                        byte[] frame = new byte[info.size];
-                        data.position(info.offset);
-                        data.get(frame);
-                        frameQueue.offer(frame);
+                    // Runs on the encoder drain thread: everything here is
+                    // non-blocking. Admission precedes the copy, and the queue
+                    // owns the pooled payload until the sender finishes.
+                    if (!frameQueue.offerVideo(data, info.offset, info.size, isKeyframe, info.presentationTimeUs)
+                            && frameQueue.consumeSyncFrameRequest()) {
+                        // Entered skip: ask for an IDR so the gap ends at the
+                        // next possible frame rather than the next natural GOP.
+                        // Rate-limited per encoder — other congested viewers
+                        // asking at the same time share one keyframe.
+                        HardwareEventRecorderGpu enc = attachedEncoder.get();
+                        if (enc != null) enc.requestSyncFrameRateLimited();
                     }
-                    // If queue is full, drop frame (congestion control)
+                }
+
+                @Override
+                public void onStreamRetired() {
+                    // Called under the encoder's callback lock by the thread
+                    // disabling streaming: only hand the notice to our own
+                    // send loop, which does the (slow) re-attach.
+                    frameQueue.offerRetired();
                 }
             };
 
@@ -2517,35 +2551,62 @@ public class HttpServer {
                 return;
             }
             HardwareEventRecorderGpu encoder = subscription.getEncoder();
-            encoder.requestSyncFrame();
-            CameraDaemon.log("WS: Stream callback registered; IDR keyframe requested");
+            attachedEncoder.set(encoder);
+            boolean idrRequested = encoder.requestSyncFrameRateLimited();
+            CameraDaemon.log("WS: Stream callback registered; IDR keyframe "
+                    + (idrRequested ? "requested" : "coalesced with one already forced"));
             
             long lastFrameTime = System.currentTimeMillis();
             int frameCount = 0;
             
             try {
                 while (running[0] && !client.isClosed()) {
-                    byte[] frame = frameQueue.poll(5, TimeUnit.SECONDS);
+                    StreamFrameDropPolicy.Frame queued = frameQueue.poll(5, TimeUnit.SECONDS);
                     
-                    if (frame != null) {
+                    if (queued != null && queued.isRetired()) {
+                        CameraDaemon.log("WS: Stream encoder retired — re-attaching on the same socket");
+                        com.overdrive.app.surveillance.GpuSurveillancePipeline
+                                .ExternalStreamClientSubscription next =
+                            reattachAfterRetire(pipeline, callback, headersReceived, gotKeyframe,
+                                    frameQueue, attachedEncoder);
+                        if (next == null) {
+                            CameraDaemon.log("WS: No stream encoder came back within "
+                                    + REATTACH_TIMEOUT_MS + "ms — closing (1012) so the client reconnects");
+                            sendWebSocketClose(out, 1012, "Stream restarting");
+                            break;
+                        }
+                        subscription = next;
+                        lastFrameTime = System.currentTimeMillis();
+                        CameraDaemon.log("WS: Re-attached to the new stream encoder");
+                        continue;
+                    }
+                    
+                    if (queued != null) {
+                        byte[] frame = queued.bytes;
                         try {
                             // Log first few frames for debugging
                             if (frameCount < 5) {
-                                CameraDaemon.log("WS: Frame " + frameCount + " size=" + frame.length + " bytes");
+                                CameraDaemon.log("WS: Frame " + frameCount + " size=" + queued.length + " bytes");
                             }
-                            sendWebSocketBinaryFrame(out, frame);
+                            sendWebSocketBinaryFrame(out, frame, queued.length);
                             lastFrameTime = System.currentTimeMillis();
                             frameCount++;
                             
                             if (frameCount % 300 == 0) {
                                 CameraDaemon.log("WS: Sent " + frameCount + " frames");
                             }
+                            // Congestion counters, rate-limited (first skip
+                            // immediately, then at most every 10 s).
+                            String dropSummary = frameQueue.drainSummary();
+                            if (dropSummary != null) CameraDaemon.log(dropSummary);
                         } catch (java.net.SocketException e) {
                             CameraDaemon.log("WS: Client disconnected (" + e.getMessage() + ")");
                             break;
                         } catch (java.io.IOException e) {
                             CameraDaemon.log("WS: Write error (" + e.getMessage() + ")");
                             break;
+                        } finally {
+                            frameQueue.release(queued);
                         }
                     } else {
                         // No frame for 5 seconds — send ping to keep alive
@@ -2575,6 +2636,43 @@ public class HttpServer {
         }
     }
 
+    /** Poll interval while waiting for the replacement stream encoder. */
+    static final long REATTACH_RETRY_MS = 250L;
+    /** Give-up horizon for re-attach on the same socket before 1012 close. */
+    static final long REATTACH_TIMEOUT_MS = 3_000L;
+
+    /**
+     * After the attached encoder was retired, bind the same callback to its
+     * replacement. Retries every {@link #REATTACH_RETRY_MS} for up to
+     * {@link #REATTACH_TIMEOUT_MS}.
+     */
+    private static com.overdrive.app.surveillance.GpuSurveillancePipeline.ExternalStreamClientSubscription
+            reattachAfterRetire(
+                    com.overdrive.app.surveillance.GpuSurveillancePipeline pipeline,
+                    HardwareEventRecorderGpu.StreamCallback callback,
+                    java.util.concurrent.atomic.AtomicBoolean headersReceived,
+                    java.util.concurrent.atomic.AtomicBoolean gotKeyframe,
+                    StreamFrameDropPolicy frameQueue,
+                    java.util.concurrent.atomic.AtomicReference<HardwareEventRecorderGpu> attachedEncoder)
+            throws InterruptedException {
+        attachedEncoder.set(null);   // the retired encoder must not get IDR requests
+        headersReceived.set(false);
+        gotKeyframe.set(false);
+        frameQueue.resetForReattach();
+        final long deadlineNs = System.nanoTime() + REATTACH_TIMEOUT_MS * 1_000_000L;
+        while (true) {
+            com.overdrive.app.surveillance.GpuSurveillancePipeline.ExternalStreamClientSubscription next =
+                pipeline.registerExternalStreamClient(callback);
+            if (next != null) {
+                attachedEncoder.set(next.getEncoder());
+                next.getEncoder().requestSyncFrameRateLimited();
+                return next;
+            }
+            if (System.nanoTime() - deadlineNs >= 0) return null;
+            Thread.sleep(REATTACH_RETRY_MS);
+        }
+    }
+
     /**
      * SOTA: Send binary data as WebSocket frame(s) with fragmentation for large frames.
      * Frames larger than MAX_WS_FRAME_SIZE are split into continuation frames
@@ -2582,17 +2680,17 @@ public class HttpServer {
      */
     private static final int MAX_WS_FRAME_SIZE = 32768;  // 32KB per WebSocket frame
     
-    private void sendWebSocketBinaryFrame(OutputStream out, byte[] data) throws Exception {
-        if (data.length <= MAX_WS_FRAME_SIZE) {
+    private void sendWebSocketBinaryFrame(OutputStream out, byte[] data, int length) throws Exception {
+        if (length <= MAX_WS_FRAME_SIZE) {
             // Small frame — send as single message
-            sendWebSocketRawFrame(out, data, 0, data.length, 0x82, true);
+            sendWebSocketRawFrame(out, data, 0, length, 0x82, true);
         } else {
             // Large frame — fragment into continuation frames
             int offset = 0;
             boolean first = true;
-            while (offset < data.length) {
-                int chunkSize = Math.min(MAX_WS_FRAME_SIZE, data.length - offset);
-                boolean last = (offset + chunkSize >= data.length);
+            while (offset < length) {
+                int chunkSize = Math.min(MAX_WS_FRAME_SIZE, length - offset);
+                boolean last = (offset + chunkSize >= length);
                 int opcode = first ? 0x02 : 0x00;  // binary for first, continuation for rest
                 sendWebSocketRawFrame(out, data, offset, chunkSize, opcode, last);
                 offset += chunkSize;

@@ -419,7 +419,14 @@
         "drive_save_failed": "無法儲存車輛配置",
         "drive_saved": "已儲存車輛配置",
         "drive_load_failed": "無法載入車輛配置",
-        "tab_log": "紀錄"
+        "tab_log": "紀錄",
+        "tyre_err_range_unit": "請輸入介於 {min} 到 {max} {unit} 之間的數值。",
+        "tyre_unit_limits_note": "用於儀表板、預警通知與下方限值中胎壓的顯示單位。",
+        "tyre_front_low_limit_aria": "前軸最低胎壓",
+        "tyre_front_high_limit_aria": "前軸最高胎壓",
+        "tyre_rear_low_limit_aria": "後軸最低胎壓",
+        "tyre_rear_high_limit_aria": "後軸最高胎壓",
+        "tyre_critical_low_limit_aria": "嚴重過低胎壓"
     },
     "trip": {
         "tab_trips": "行程",
@@ -3112,6 +3119,9 @@
         "safe_zones_outside_detail": "受限動作目前可依訊號規則執行，仍會校驗全部安全條件。",
         "safe_zones_unknown_suffix": "已暫停，直到最新準確定位確認車輛位於安全區域外。",
         "safe_zones_missing_detail": "原選擇已保留，但對應安全地點已不存在。移除失效地點或重新新增前將保持暫停。",
-        "safe_zones_choose_required": "開啟安全區域限制前，請至少選擇一個安全地點。"
+        "safe_zones_choose_required": "開啟安全區域限制前，請至少選擇一個安全地點。",
+        "parked_phone_audio_off": "停車時保持通話與音樂留在手機端",
+        "parked_phone_audio_off_desc": "實驗性功能。車輛熄火停車時，用於近場感應的藍牙連線會拒接通話音訊並中斷媒體音訊，讓來電與音樂留在手機端播放。車輛通電後兩者皆會自動恢復。部分手機仍可能在車內響鈴。",
+        "parked_bluetooth_audio_warning": "開啟後，停車期間藍牙通話與媒體可能保持連線，無線手機互聯也可能維持運作。手機近場感應需要保持即時藍牙連線，音訊與互聯功能不會單獨暫停。"
     }
 }
