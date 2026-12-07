@@ -19,8 +19,7 @@ public class RemoteDevViewAssetTest {
         String html = read("src/main/assets/web/local/remote-dev-view.html");
 
         assertFalse(html.contains("id=\"confirmStart\""));
-        assertTrue(html.contains("Controls the real Overdrive app"));
-        assertTrue(html.contains("Use only while parked"));
+        assertTrue(html.contains("data-i18n=\"remote_dev.live_session_hint\""));
         assertTrue(html.contains("id=\"startButton\" class=\"dev-button primary\""));
         assertFalse(html.contains("id=\"startButton\" class=\"dev-button primary\" disabled"));
         assertFalse(html.contains("warning-card"));
@@ -35,7 +34,7 @@ public class RemoteDevViewAssetTest {
 
         int auth = html.indexOf("../shared/auth.js");
         int core = html.indexOf("../shared/core.js?v=20");
-        int view = html.indexOf("../shared/remote-dev-view.js?v=10");
+        int view = html.indexOf("../shared/remote-dev-view.js?v=11");
         assertTrue(auth >= 0);
         assertTrue(core > auth);
         assertTrue(view > core);
@@ -60,7 +59,7 @@ public class RemoteDevViewAssetTest {
         assertTrue(script.contains("maxWidth: 960, quality: 55"));
         assertTrue(script.contains("Waiting for a stable app frame"));
         assertTrue(script.contains(": 100"));
-        assertTrue(html.contains("remote-dev-view.js?v=10"));
+        assertTrue(html.contains("remote-dev-view.js?v=11"));
     }
 
     @Test
@@ -123,7 +122,7 @@ public class RemoteDevViewAssetTest {
         assertTrue(main.contains("if (remoteDevSession) return"));
         assertTrue(script.contains("frameContext.clearRect"));
         assertTrue(script.contains("data.pixelCopyResult === 'LOCKED'"));
-        assertTrue(script.contains("clearFrame('Return to this tab"));
+        assertTrue(script.contains("clearFrame(t('remote_dev.resume_tab', 'Return to this tab"));
     }
 
     @Test

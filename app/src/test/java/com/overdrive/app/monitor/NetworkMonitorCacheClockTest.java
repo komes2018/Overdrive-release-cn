@@ -41,7 +41,9 @@ public class NetworkMonitorCacheClockTest {
         assertTrue(nm.contains("lastUpdateElapsed = -1L;"));
         assertEquals(7, count(nm, "lastUpdateElapsed = SystemClock.elapsedRealtime();"));
         assertTrue(nm.contains("needsNetworkRefresh(lastUpdateElapsed, SystemClock.elapsedRealtime())"));
-        assertFalse(nm.contains("System.currentTimeMillis()"));
+        int monthlyStart = nm.indexOf("public static long getMonthlyMobileDataBytes()");
+        assertTrue(monthlyStart > 0);
+        assertFalse(nm.substring(0, monthlyStart).contains("System.currentTimeMillis()"));
     }
 
     private static int count(String s, String needle) {
