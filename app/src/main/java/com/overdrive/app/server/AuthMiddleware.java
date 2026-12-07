@@ -247,35 +247,6 @@ public class AuthMiddleware {
             jwt == null || jwt.isEmpty() ? "No session token" : "Invalid session token");
     }
 
-    private static boolean isLocalBrowserOrigin(String origin, int localPort) {
-        // Native clients and direct navigation do not supply Origin. Preserve the
-        // existing fallback for them; an explicitly empty/opaque Origin is different.
-        if (origin == null) return true;
-        if (origin.trim().isEmpty() || localPort < 1 || localPort > 65535) return false;
-        try {
-            java.net.URI source = new java.net.URI(origin.trim());
-            if (!"http".equalsIgnoreCase(source.getScheme())
-                    || source.getUserInfo() != null || source.getQuery() != null
-                    || source.getFragment() != null
-                    || (source.getPath() != null && !source.getPath().isEmpty()
-                        && !"/".equals(source.getPath()))) {
-                return false;
-            }
-            String host = source.getHost();
-            boolean loopbackHost = "127.0.0.1".equals(host)
-                    || "localhost".equalsIgnoreCase(host)
-                    || "[::1]".equals(host) || "::1".equals(host)
-                    || "[0:0:0:0:0:0:0:1]".equals(host)
-                    || "0:0:0:0:0:0:0:1".equals(host);
-            int port = source.getPort() < 0 ? 80 : source.getPort();
-            // Host / forwarded headers are client-controlled and cannot grant
-            // fallback authority. Compare with the actual accepted socket instead.
-            return loopbackHost && port == localPort;
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
     private static String jwtFromHeaders(String cookieHeader, String authHeader) {
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             return authHeader.substring(7);
