@@ -713,6 +713,38 @@ public class TripDatabase {
         return trips;
     }
 
+    private static final String COLUMNS_WITHOUT_MOMENTS =
+            "* EXCEPT (micro_moments_json), CAST(NULL AS VARCHAR) AS micro_moments_json";
+
+    /**
+     * {@link #getTrips(int, int, int)} with micro_moments_json read as NULL. Selecting the
+     * CLOB makes H2 copy it into a temporary LOB, a store write on every read.
+     */
+    public synchronized List<TripRecord> getTripsWithoutMoments(int days, int limit, int offset) {
+        List<TripRecord> trips = new ArrayList<>();
+        if (!ensureConnection()) return trips;
+        if (offset < 0) offset = 0;
+
+        long cutoff = System.currentTimeMillis() - ((long) days * 86400000L);
+        String sql = "SELECT " + COLUMNS_WITHOUT_MOMENTS + " FROM trips WHERE start_time >= ? AND end_time > 0 " +
+                "ORDER BY start_time DESC LIMIT ? OFFSET ?";
+
+        try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
+            pstmt.setLong(1, cutoff);
+            pstmt.setInt(2, limit);
+            pstmt.setInt(3, offset);
+            try (ResultSet rs = pstmt.executeQuery()) {
+                while (rs.next()) {
+                    trips.add(readTripFromResultSet(rs));
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Failed to get trips", e);
+            reconnect();
+        }
+        return trips;
+    }
+
     /**
      * List trips whose start_time falls within an explicit [fromMs, toMs]
      * window (both epoch ms, inclusive), newest first. Backs the custom
