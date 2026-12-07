@@ -108,7 +108,7 @@ public final class BluetoothStateMonitor {
     // at most one small loopback GET per TTL, not one per tick.
     private static final long REASSERT_GATE_TTL_MS = 5L * 60_000L;
     private static final long REASSERT_GATE_IDLE_TTL_MS = 30L * 60_000L;
-    private static final long RSSI_POLL_MS = 2_000L;
+    private static final long RSSI_POLL_MS = 1_000L;
     private static final long RSSI_REFRESH_MS = 8_000L;
     private static final long PROBE_ACTIVE_TTL_MS = 10_000L;
     private static final long SETTINGS_REFRESH_MS = 10_000L;

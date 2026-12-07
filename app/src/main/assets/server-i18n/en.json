@@ -1090,6 +1090,15 @@
         "bt_state_description": "Whether the head unit has a Bluetooth device (phone) connected.",
         "bt_device_name": "Bluetooth Device Name",
         "bt_device_name_description": "The name of the connected Bluetooth device. Empty when nothing is connected.",
+        "bt_rssi": "Bluetooth Signal Strength (RSSI)",
+        "bt_rssi_description": "Live Bluetooth signal strength (RSSI) of the connected device in dBm (-127 to 20). Works whether the vehicle is powered on or off; pairs well with hysteresis rules or ${signal:btRssi}.",
+        "bt_rssi_unit": "dBm",
+        "bt_proximity": "Bluetooth Proximity Zone",
+        "bt_proximity_description": "Stabilized proximity zone (Near / Transition / Away / Unknown) of the connected Bluetooth device using multi-sample filtering. Works even when vehicle power is ON.",
+        "bt_proximity_near": "Near",
+        "bt_proximity_transition": "Transition",
+        "bt_proximity_away": "Away",
+        "bt_proximity_unknown": "Unknown",
         "location_zone": "Location",
         "location_zone_description": "The name of the location zone the car is currently in (as set up in Safe Locations), or \"none\" when outside every zone. Fires when the car enters or leaves a zone. Define zones — map-picked, radius down to 15m — on the Surveillance page.",
         "emergency_alarm": "Emergency Alarm",
@@ -1357,14 +1366,5 @@
         "bar": "bar",
         "kpa": "kPa",
         "psi": "PSI"
-    },
-    "bt_rssi": "Bluetooth Signal Strength (RSSI)",
-    "bt_rssi_description": "Live Bluetooth signal strength (RSSI) of the connected device in dBm (-127 to 20). Works whether the vehicle is powered on or off; pairs well with hysteresis rules or ${signal:btRssi}.",
-    "bt_rssi_unit": "dBm",
-    "bt_proximity": "Bluetooth Proximity Zone",
-    "bt_proximity_description": "Stabilized proximity zone (Near / Transition / Away / Unknown) of the connected Bluetooth device using multi-sample filtering. Works even when vehicle power is ON.",
-    "bt_proximity_near": "Near",
-    "bt_proximity_transition": "Transition",
-    "bt_proximity_away": "Away",
-    "bt_proximity_unknown": "Unknown"
+    }
 }

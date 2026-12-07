@@ -638,6 +638,8 @@ object UnifiedConfigManager {
         if (!wecom.has("charging")) wecom.put("charging", true)
         if (!wecom.has("tyre")) wecom.put("tyre", true)
         if (!wecom.has("sendStartPing")) wecom.put("sendStartPing", false)
+        if (!wecom.has("sentryMinSeverity")) wecom.put("sentryMinSeverity", "NOTICE")
+        if (!wecom.has("sentryCooldownSec")) wecom.put("sentryCooldownSec", 0)
 
         // Surveillance defaults
         if (!surveillance.has("minObjectSize")) surveillance.put("minObjectSize", 0.08)
