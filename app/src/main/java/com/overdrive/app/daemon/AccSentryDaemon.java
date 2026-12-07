@@ -1621,6 +1621,7 @@ public class AccSentryDaemon {
                 // Registration can enter a vendor Binder call that never returns.
                 // Keep startup moving while a bounded supervisor retries it.
                 startBodyworkListenerRegistrationSupervisor(context);
+                registerIgnitionBroadcastReceiver(context);
 
                 // Oem-parity: ALSO register BYDAutoPowerDevice
                 // onPowerCtlStatusChanged listener for event id 0x99000037
@@ -2156,6 +2157,41 @@ public class AccSentryDaemon {
             return true;
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+    /**
+     * #1831: BYD's own ignition broadcasts, as a check on a power level stuck on OFF. ACC_ON/IGN_ON
+     * admits ACC ON at once, and until ACC_OFF (or the power level reads ON again, or the listener
+     * delivers a change) a stuck OFF reads as ON; see IgnitionBroadcastOverride. ACC_OFF only asks
+     * the power level again; it never forces OFF on its own.
+     */
+    private static void registerIgnitionBroadcastReceiver(Context context) {
+        android.content.BroadcastReceiver receiver =
+                com.overdrive.app.power.IgnitionBroadcastOverride.register(
+                        context, statusHandler, (action, on) -> {
+                            Thread worker = new Thread(
+                                    () -> onIgnitionBroadcast(action, on),
+                                    "IgnitionBroadcast");
+                            worker.setDaemon(true);
+                            worker.start();
+                        });
+        log(receiver != null ? "BYD ignition broadcast receiver registered"
+                : "BYD ignition broadcast receiver could not be registered");
+    }
+
+    private static void onIgnitionBroadcast(String action, boolean on) {
+        String name = action.substring(action.lastIndexOf('.') + 1);
+        log("BYD ignition broadcast " + name + " (sentry=" + latestSentryTransition.sentryMode
+                + ", last power level=" + powerLevelToString(lastPowerLevel) + ")");
+        if (!running) return;
+        if (on) {
+            synchronized (accObservationLock) {
+                long sequence = accCallbackSequence.incrementAndGet();
+                applyObservedPowerLevelLocked(POWER_LEVEL_ON, name + " broadcast", sequence);
+            }
+        } else {
+            applyValidatedPowerEvent(POWER_LEVEL_OFF, name + " broadcast");
         }
     }
 
@@ -3040,6 +3076,8 @@ public class AccSentryDaemon {
                     lifecycleGeneration, attemptGeneration)) {
                 return;
             }
+            // The listener is live, so the power level is too (#1831).
+            com.overdrive.app.power.IgnitionBroadcastOverride.onListenerPowerEvent();
             applyValidatedPowerEvent(level, "bodywork listener");
         }
 
@@ -5164,6 +5202,56 @@ public class AccSentryDaemon {
         }
     }
 
+    private static final String DRIVER_BRIGHTNESS_FILE = "overdrive_driver_brightness";
+
+    /** Saves the slider once before the panel is darkened; a saved level is never replaced by 0. */
+    private static void saveDriverBrightness(ShellOwnership ownership) {
+        java.io.File file = new java.io.File(PATH_DATA_LOCAL_TMP(), DRIVER_BRIGHTNESS_FILE);
+        if (file.exists()) return;
+        ShellResult current = execShellResult("settings get system screen_brightness",
+                DEFAULT_SHELL_TIMEOUT_MS, ownership);
+        int value = parseBrightness(current.success ? current.output : null);
+        if (value <= 0) return;
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
+            out.write(String.valueOf(value).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            log("Could not save driver brightness: " + e.getMessage());
+        }
+    }
+
+    /** The saved slider level, 128 only if the panel was left at 0, else no write. */
+    private static Integer brightnessForWake(ShellOwnership ownership) {
+        java.io.File file = new java.io.File(PATH_DATA_LOCAL_TMP(), DRIVER_BRIGHTNESS_FILE);
+        if (file.exists()) {
+            int saved = -1;
+            try {
+                saved = parseBrightness(new String(java.nio.file.Files.readAllBytes(file.toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8));
+            } catch (Exception ignored) { }
+            // Kept until written back, so a failed restore can retry on the next wake.
+            if (saved > 0) return saved;
+            clearSavedDriverBrightness();
+        }
+        ShellResult current = execShellResult("settings get system screen_brightness",
+                DEFAULT_SHELL_TIMEOUT_MS, ownership);
+        return current.success && parseBrightness(current.output) == 0 ? 128 : null;
+    }
+
+    private static void clearSavedDriverBrightness() {
+        java.io.File file = new java.io.File(PATH_DATA_LOCAL_TMP(), DRIVER_BRIGHTNESS_FILE);
+        if (file.exists() && !file.delete()) log("Could not clear saved driver brightness");
+    }
+
+    static int parseBrightness(String text) {
+        if (text == null) return -1;
+        try {
+            int value = Integer.parseInt(text.trim());
+            return value >= 0 && value <= 255 ? value : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
     private static boolean setBacklightState(boolean on) {
         return setBacklightState(on, null, false);
     }
@@ -5309,12 +5397,18 @@ public class AccSentryDaemon {
         }
 
         // Legacy fallback: Settings brightness
-        int brightness = on ? 128 : 0;
-        ShellResult brightnessResult = execShellResult(
-                "settings put system screen_brightness " + brightness,
-                DEFAULT_SHELL_TIMEOUT_MS, ownership);
-        if (!brightnessResult.success) {
-            return false;
+        // The value is the driver's slider: save it before the first 0 and put that back on
+        // wake instead of a fixed level (BYD100F applies the stored value when the panel wakes).
+        Integer brightness = on ? brightnessForWake(ownership) : 0;
+        if (!on) saveDriverBrightness(ownership);
+        if (brightness != null) {
+            ShellResult brightnessResult = execShellResult(
+                    "settings put system screen_brightness " + brightness,
+                    DEFAULT_SHELL_TIMEOUT_MS, ownership);
+            if (!brightnessResult.success) {
+                return false;
+            }
+            if (on) clearSavedDriverBrightness();
         }
         if (on) {
             ShellResult keyResult = execShellResult(
@@ -5530,6 +5624,11 @@ public class AccSentryDaemon {
                     : cellularKeepAliveArmed
                     ? "armed (mobile data was ON at sentry entry)"
                     : "not armed (mobile data OFF/unknown at sentry entry)"));
+            int wifiAtStart = readKeepAliveWifiState();
+            keepAliveWifiOffLogged = !WifiKeepAliveGate.isOnOrEnabling(wifiAtStart);
+            log("Wi-Fi keep-alive gate: state " + WifiKeepAliveGate.stateName(wifiAtStart)
+                    + (wifiAtStart == WifiKeepAliveGate.STATE_UNREADABLE
+                    ? ", fail-open" : ", blind every 30 ticks"));
             long tick = 0;
             lastMobileDataAssertElapsedMs = 0L;
 
@@ -5563,7 +5662,7 @@ public class AccSentryDaemon {
                     di5QnxNetworkTick(transitionGeneration);
                     // 1. Maintain Network Interface Stability
                     if (!isKeepAliveCommitCurrent(transitionGeneration)) break;
-                    ensureWifiEnabled(transitionGeneration);
+                    ensureWifiEnabled(transitionGeneration, tick);
                     if (cellularKeepAliveArmed) {
                         if (!isKeepAliveCommitCurrent(transitionGeneration)) break;
                         ensureMobileDataEnabled(transitionGeneration);
@@ -6904,11 +7003,27 @@ public class AccSentryDaemon {
         return !target.isAlive();
     }
 
+    // One "not on" log line, re-armed only when Wi-Fi reads enabled on a blind tick.
+    private static boolean keepAliveWifiOffLogged;
+
+    /** One in-process binder read (ContextImpl caches the manager); UNREADABLE on any doubt. */
+    private static int readKeepAliveWifiState() {
+        try {
+            Context context = appContext;
+            android.net.wifi.WifiManager wm = context == null ? null
+                    : (android.net.wifi.WifiManager) context.getSystemService(Context.WIFI_SERVICE);
+            return wm != null ? wm.getWifiState() : WifiKeepAliveGate.STATE_UNREADABLE;
+        } catch (Throwable t) {
+            // e.g. a dead system_server binder: stays fail-open until the daemon restarts.
+            return WifiKeepAliveGate.STATE_UNREADABLE;
+        }
+    }
+
     /**
      * Checks if Wi-Fi is enabled and forces it ON if not.
      * Equivalent to: Runtime.getRuntime().exec("svc wifi enable");
      */
-    private static void ensureWifiEnabled(long transitionGeneration) {
+    private static void ensureWifiEnabled(long transitionGeneration, long tick) {
         // Respect a user's explicit "WiFi off" automation / key-mapping: when the radio
         // action set the suppression flag, the keep-alive stands down so the deliberate
         // off state isn't clobbered every 10s tick. With no such rule the flag is false
@@ -6926,14 +7041,25 @@ public class AccSentryDaemon {
         if (!isKeepAliveCommitCurrent(transitionGeneration)) {
             return;
         }
-        // We use a lightweight check to avoid spamming the shell log
-        // running it blindly is safer for persistence.
-        ShellResult result = execShellResult(
-                CMD_WIFI_ENABLE(),
-                DEFAULT_SHELL_TIMEOUT_MS,
-                () -> isKeepAliveCommitCurrent(transitionGeneration));
-        if (!result.success && !result.canceled) {
-            log("Wi-Fi keepalive command failed: " + result.describeFailure());
+        // svc forks a shell (on Android 10 also a fresh ART VM): run it when Wi-Fi is not
+        // on or unreadable, plus blindly on the first tick and every 30 ticks.
+        int wifiState = readKeepAliveWifiState();
+        if (!WifiKeepAliveGate.isOnOrEnabling(wifiState) && !keepAliveWifiOffLogged) {
+            keepAliveWifiOffLogged = true;
+            log("Wi-Fi keep-alive: state " + WifiKeepAliveGate.stateName(wifiState)
+                    + ", re-enabling");
+        } else if (wifiState == android.net.wifi.WifiManager.WIFI_STATE_ENABLED
+                && tick % WifiKeepAliveGate.BLIND_EVERY_TICKS == 0) {
+            keepAliveWifiOffLogged = false;
+        }
+        if (WifiKeepAliveGate.shouldRunEnable(wifiState, tick)) {
+            ShellResult result = execShellResult(
+                    CMD_WIFI_ENABLE(),
+                    DEFAULT_SHELL_TIMEOUT_MS,
+                    () -> isKeepAliveCommitCurrent(transitionGeneration));
+            if (!result.success && !result.canceled) {
+                log("Wi-Fi keepalive command failed: " + result.describeFailure());
+            }
         }
     }
 
@@ -8101,7 +8227,9 @@ public class AccSentryDaemon {
             Object device = getInstance.invoke(null, appContext);
             if (device == null) return -1;
             Method getPowerLevel = deviceClass.getMethod("getPowerLevel");
-            return (Integer) getPowerLevel.invoke(device);
+            // #1831: a stuck OFF reads as ON after BYD's ignition broadcast.
+            return com.overdrive.app.power.IgnitionBroadcastOverride.correct(
+                    (Integer) getPowerLevel.invoke(device));
         } catch (Throwable t) {
             return -1;
         }

@@ -69,12 +69,29 @@ public final class RadioControl {
                 // Continue: even if the flag write failed, honour the immediate toggle.
                 // Worst case the keep-alive re-enables later — never worse than today.
             }
+        } else if (radio == Radio.BLUETOOTH) {
+            try {
+                if (!UnifiedConfigManager.setBluetoothKeepAliveEnabled(enable)) {
+                    logger.warn("RadioControl: could not save shared Bluetooth intent");
+                    return false;
+                }
+                if (enable) {
+                    // A deliberate ON from Automations or Key Mapping wins over a stale
+                    // parked safe-zone lock confirmation in this daemon process.
+                    com.overdrive.app.server.RemoteAccessApiHandler.noteBluetoothExplicitlyEnabled();
+                }
+            } catch (Throwable t) {
+                logger.warn("RadioControl: could not save shared Bluetooth intent: "
+                        + t.getMessage());
+                return false;
+            }
         }
         String svc = svcName(radio);
         String cmd = radio == Radio.BLUETOOTH
                 ? "am start-foreground-service -n "
                     + "com.overdrive.app/.services.VehicleActuatorService"
                     + " --es action bluetooth --ez enabled " + enable
+                    + " --ez bluetooth_intent_persisted true"
                 : "svc " + svc + " " + (enable ? "enable" : "disable");
         boolean ok = runShell(cmd);
         logger.info("RadioControl " + svc + " " + (enable ? "enable" : "disable")

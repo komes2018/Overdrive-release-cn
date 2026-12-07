@@ -1689,6 +1689,8 @@ public class StatusOverlayService extends Service {
         try {
             conn = com.overdrive.app.util.DaemonHttpClient.open(
                 "/status", "GET", 2000, 2000);
+            // Older daemons ignore the header and still return the full status schema.
+            conn.setRequestProperty("X-OD-Status-View", "overlay");
             if (conn.getResponseCode() == 200) {
                 BufferedReader reader = new BufferedReader(
                         new InputStreamReader(conn.getInputStream()));
@@ -2422,7 +2424,8 @@ public class StatusOverlayService extends Service {
      * 
      * Rules (from RecordingModeManager):
      * - CONTINUOUS: should record whenever ACC is ON
-     * - DRIVE_MODE: should record in driving gears (D, R, S, M) when ACC is ON
+     * - DRIVE_MODE: should record in D, S, M or N when ACC is ON. R never starts it (#1802); a
+     *   recording already running continues through R and shows as recording.
      * - PROXIMITY_GUARD: should be active in all gears except P when ACC is ON
      */
     private boolean shouldRecordingBeActive() {
@@ -2432,7 +2435,7 @@ public class StatusOverlayService extends Service {
             case "CONTINUOUS":
                 return true;
             case "DRIVE_MODE":
-                return isDrivingGear(currentGear);
+                return isDrivingGear(currentGear) && !"R".equals(currentGear);
             case "PROXIMITY_GUARD":
                 return !"P".equals(currentGear);
             default:

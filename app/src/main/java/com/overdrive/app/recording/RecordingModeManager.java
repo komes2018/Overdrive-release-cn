@@ -283,10 +283,12 @@ public class RecordingModeManager {
             if (targetMode == Mode.CONTINUOUS) {
                 logger.info("Boot auto-activate: CONTINUOUS (signalled=" + signalled + ")");
                 activateModeWithWarmup(targetMode, "boot-auto-activate");
-            } else if (targetMode == Mode.DRIVE_MODE && isDrivingGear(gearNow)) {
+            } else if (targetMode == Mode.DRIVE_MODE && startsDriveRecording(gearNow)) {
                 logger.info("Boot auto-activate: DRIVE_MODE (gear=" + gearToString(gearNow)
                     + ", signalled=" + signalled + ")");
                 activateModeWithWarmup(targetMode, "boot-auto-activate");
+            } else if (targetMode == Mode.DRIVE_MODE && gearNow == GEAR_R) {
+                logger.info("Boot auto-activate: DRIVE_MODE waits until the gear leaves R");
             } else if (targetMode == Mode.PROXIMITY_GUARD) {
                 // PROXIMITY_GUARD is ACC-gated in ALL gears (incl P) — the
                 // low-power ring stays warm parked so the first event has
@@ -773,7 +775,7 @@ public class RecordingModeManager {
                     && !diLink5CaptureSuppressed
                     && (!modeActive || (wedgeDetected && wedgeRetryAllowed))
                     && (currentMode == Mode.CONTINUOUS
-                        || (currentMode == Mode.DRIVE_MODE && isDrivingGear(currentGear))
+                        || (currentMode == Mode.DRIVE_MODE && startsDriveRecording(currentGear))
                         // PROXIMITY_GUARD is ACC-gated in ALL gears (incl P) — retry
                         // whenever ACC is on and it's not active, regardless of gear.
                         || currentMode == Mode.PROXIMITY_GUARD);
@@ -1421,7 +1423,7 @@ public class RecordingModeManager {
                         || !accIsOn
                         || currentMode != mode
                         || (mode == Mode.DRIVE_MODE
-                                && !isDrivingGear(currentGear))) {
+                                && !startsDriveRecording(currentGear))) {
                     logger.info("Skipping stale camera warmup (" + reason
                             + ") before AVC launch");
                     return;
@@ -1435,7 +1437,7 @@ public class RecordingModeManager {
                                 && accIsOn
                                 && currentMode == mode
                                 && (mode != Mode.DRIVE_MODE
-                                    || isDrivingGear(currentGear)))) {
+                                    || startsDriveRecording(currentGear)))) {
                         logger.warn("AVC warmup interrupted (" + reason + ") — skipping mode activation");
                         return;
                     }
@@ -1458,8 +1460,8 @@ public class RecordingModeManager {
                     return false;
                 }
                 int gearNow = currentGear;
-                if (mode == Mode.DRIVE_MODE && !isDrivingGear(gearNow)) {
-                    logger.info("DRIVE_MODE waiting for driving gear (current="
+                if (mode == Mode.DRIVE_MODE && !startsDriveRecording(gearNow)) {
+                    logger.info("DRIVE_MODE waiting for a driving gear other than R (current="
                         + gearToString(gearNow) + ") — " + reason);
                     return false;
                 }
@@ -1665,7 +1667,7 @@ public class RecordingModeManager {
                     } catch (Exception ignored) {}
                     // Re-evaluate against fresh gear under the monitor.
                     if (mode == Mode.DRIVE_MODE) {
-                        shouldActivateReselect = isDrivingGear(currentGear);
+                        shouldActivateReselect = startsDriveRecording(currentGear);
                     } else if (mode == Mode.PROXIMITY_GUARD) {
                         // ACC-gated in ALL gears (incl P) — no gear condition.
                         shouldActivateReselect = true;
@@ -1727,9 +1729,10 @@ public class RecordingModeManager {
 
                 // Decide whether the new mode should activate now (mode/gear/ACC gates).
                 if (mode == Mode.DRIVE_MODE) {
-                    shouldActivate = isDrivingGear(currentGear);
+                    shouldActivate = startsDriveRecording(currentGear);
                     if (!shouldActivate) {
-                        logger.info("Gear is " + gearToString(currentGear) + " - DRIVE_MODE will activate when in D/R/S/M");
+                        logger.info("Gear is " + gearToString(currentGear)
+                            + " - DRIVE_MODE will activate in D/S/M/N (not in P or R)");
                     }
                 } else if (mode == Mode.PROXIMITY_GUARD) {
                     // PROXIMITY_GUARD is ACC-gated in ALL gears (incl. P). The
@@ -2117,7 +2120,7 @@ public class RecordingModeManager {
             // currentGear default GEAR_P — also activates DRIVE_MODE on the
             // first delivered driving gear, even though the "edge" condition
             // (wasDriving=false → nowDriving=true) only fires once.
-            if (nowDriving && accIsOn && !modeActive) {
+            if (startsDriveRecording(gear) && accIsOn && !modeActive) {
                 logger.info("Driving gear with mode not yet active - activating DRIVE_MODE recording");
                 // Route through warmup. If the user shifts D within the 4s
                 // AVC warmup window after ACC ON, calling activateMode()
@@ -2131,6 +2134,8 @@ public class RecordingModeManager {
                 toDeactivate = Mode.DRIVE_MODE;
             } else if (nowDriving && !accIsOn) {
                 logger.info("Driving gear but ACC OFF - DRIVE_MODE will activate when ACC turns ON");
+            } else if (gear == GEAR_R && !modeActive) {
+                logger.info("In R - DRIVE_MODE starts once the gear leaves R");
             }
         }
 
@@ -2204,6 +2209,16 @@ public class RecordingModeManager {
     public static boolean isDrivingGear(int gear) {
         return gear == GEAR_D || gear == GEAR_R || gear == GEAR_N || gear == GEAR_S || gear == GEAR_M;
     }
+
+    /**
+     * Gears that may START drive recording: every driving gear except R. A start in R opens the
+     * cameras while the car's own reverse view is coming up and needs them (#1802). A recording
+     * that is already running keeps going through R ({@link #isDrivingGear}); otherwise the first
+     * driving gear after R starts it.
+     */
+    public static boolean startsDriveRecording(int gear) {
+        return isDrivingGear(gear) && gear != GEAR_R;
+    }
     
     /**
      * Check if gear is a parked gear (P only).
@@ -2241,6 +2256,46 @@ public class RecordingModeManager {
             activateModeBody(mode, cameraStartEpoch);
         } finally {
             if (ownerActivation) activatingCameraOwner = false;
+        }
+    }
+
+    /**
+     * True while a start of {@code mode} is still wanted. A mode change, ACC off, a newer camera
+     * start or (for drive recording) the gear going into R must stop a start at its next step, not
+     * after it has opened every camera (#1802). The I/O runs under activationLock, so a
+     * setMode(NONE) waiting for that lock has already updated currentMode.
+     */
+    private boolean activationStillWanted(Mode mode, long cameraStartEpoch) {
+        synchronized (this) {
+            return !shuttingDown
+                && CameraDaemon.isCameraStartEpochCurrent(cameraStartEpoch)
+                && accIsOn
+                && currentMode == mode
+                && (mode != Mode.DRIVE_MODE || startsDriveRecording(currentGear));
+        }
+    }
+
+    /**
+     * Stop a start that is no longer wanted before recording, the dashcam follow-up and the AVC
+     * keep-alive. A pipeline this start opened goes back through deactivateMode, which releases it
+     * unless another consumer (blind-spot, a next mode, ACC off) still needs the camera.
+     */
+    private void abandonActivation(Mode mode, boolean startedPipeline) {
+        String snapshot;
+        synchronized (this) {
+            snapshot = "mode=" + currentMode + " accIsOn=" + accIsOn
+                + " gear=" + gearToString(currentGear);
+        }
+        logger.info("Activation of " + mode + " stopped mid-start — no longer wanted ("
+            + snapshot + ")");
+        modeActive = false;
+        // The start is over: release the in-flight claim first so the reconcile below (and the
+        // pipeline's idle keep-alive check) see no owner instead of a recording being set up.
+        activatingCameraOwner = false;
+        if (startedPipeline) {
+            deactivateMode(mode);
+        } else {
+            reconcileCameraProfile();
         }
     }
 
@@ -2328,9 +2383,15 @@ public class RecordingModeManager {
             case CONTINUOUS:
                 // Start pipeline and recording
                 try {
+                    boolean startedPipeline = false;
                     if (!pipeline.isRunning()) {
+                        if (!activationStillWanted(mode, cameraStartEpoch)) {
+                            abandonActivation(mode, false);
+                            break;
+                        }
                         logger.info("Starting pipeline for CONTINUOUS mode");
                         pipeline.start(false, cameraStartEpoch);
+                        startedPipeline = true;
                     }
                     // Re-check isRunning AFTER start(): pipeline.start() can
                     // silently return without starting if it observes stopping=true
@@ -2340,6 +2401,10 @@ public class RecordingModeManager {
                         logger.warn("CONTINUOUS: pipeline.start() returned but pipeline isn't running"
                             + " — likely mid-teardown; will retry on next mode trigger");
                         modeActive = false;
+                        break;
+                    }
+                    if (!activationStillWanted(mode, cameraStartEpoch)) {
+                        abandonActivation(mode, startedPipeline);
                         break;
                     }
                     // Pipeline.start() blocks ~2s for GL init. Recorder should be ready.
@@ -2398,14 +2463,24 @@ public class RecordingModeManager {
             case DRIVE_MODE:
                 // Start recording when driving (gear is D/R/S/M)
                 try {
+                    boolean startedPipeline = false;
                     if (!pipeline.isRunning()) {
+                        if (!activationStillWanted(mode, cameraStartEpoch)) {
+                            abandonActivation(mode, false);
+                            break;
+                        }
                         logger.info("Starting pipeline for DRIVE_MODE");
                         pipeline.start(false, cameraStartEpoch);
+                        startedPipeline = true;
                     }
                     if (!pipeline.isRunning()) {
                         logger.warn("DRIVE_MODE: pipeline.start() returned but pipeline isn't running"
                             + " — likely mid-teardown; will retry on next gear change");
                         modeActive = false;
+                        break;
+                    }
+                    if (!activationStillWanted(mode, cameraStartEpoch)) {
+                        abandonActivation(mode, startedPipeline);
                         break;
                     }
                     // Pipeline.start() blocks ~2s for GL init. Recorder should be ready.
@@ -2453,9 +2528,15 @@ public class RecordingModeManager {
             case PROXIMITY_GUARD:
                 // Start pipeline (without recording) and proximity controller
                 try {
+                    boolean startedPipeline = false;
                     if (!pipeline.isRunning()) {
+                        if (!activationStillWanted(mode, cameraStartEpoch)) {
+                            abandonActivation(mode, false);
+                            break;
+                        }
                         logger.info("Starting pipeline for PROXIMITY_GUARD mode");
                         pipeline.start(false, cameraStartEpoch);  // Don't auto-start recording
+                        startedPipeline = true;
                     }
                     if (!pipeline.isRunning()) {
                         // Don't start the proximity controller against a
@@ -2466,6 +2547,10 @@ public class RecordingModeManager {
                         logger.warn("PROXIMITY_GUARD: pipeline.start() returned but pipeline isn't running"
                             + " — refusing to start proximity controller; will retry on next gear change");
                         modeActive = false;
+                        break;
+                    }
+                    if (!activationStillWanted(mode, cameraStartEpoch)) {
+                        abandonActivation(mode, startedPipeline);
                         break;
                     }
                     // Restore the FULL recording baseline (lane ON + stride 1 +
@@ -2548,12 +2633,17 @@ public class RecordingModeManager {
                 // Stop recording but keep pipeline if ACC is OFF (surveillance
                 // running), dilink4 (oem-parity), blind-spot keep-warm, or a
                 // switch to another camera-owning mode (no cold-restart churn).
-                pipeline.stopRecording();
-                OemDashcamMirror.onPanoRecordingStopped();
-                if (pipeline.isRunning() && !keepPipelineRunning && !bsKeepWarmActive()
-                        && !nextModeWillOwnCamera) {
-                    pipeline.stop();
-                    CameraDaemon.stopAvcKeepAlive();
+                {
+                    boolean releasesCameras = pipeline.isRunning() && !keepPipelineRunning
+                            && !bsKeepWarmActive() && !nextModeWillOwnCamera;
+                    pipeline.stopRecording();
+                    if (releasesCameras) {
+                        // See DRIVE_MODE below: pipeline.stop() tears the dashcam down itself.
+                        pipeline.stop();
+                        CameraDaemon.stopAvcKeepAlive();
+                    } else {
+                        OemDashcamMirror.onPanoRecordingStopped();
+                    }
                 }
                 break;
 
@@ -2567,12 +2657,20 @@ public class RecordingModeManager {
                 // parity), or blind-spot is keeping the rails warm. When BS keeps
                 // it warm, throttle the recorder lane to the BS profile so it
                 // isn't running at full recording quality (applyRecorderProfileForState).
-                pipeline.stopRecording();
-                OemDashcamMirror.onPanoRecordingStopped();
-                if (pipeline.isRunning() && !keepPipelineRunning && !bsKeepWarmActive()
-                        && !nextModeWillOwnCamera) {
-                    pipeline.stop();
-                    CameraDaemon.stopAvcKeepAlive();
+                {
+                    boolean releasesCameras = pipeline.isRunning() && !keepPipelineRunning
+                            && !bsKeepWarmActive() && !nextModeWillOwnCamera;
+                    pipeline.stopRecording();
+                    if (releasesCameras) {
+                        // pipeline.stop() tears the dashcam down itself before the pano. A mirror
+                        // recalc queued here would only finalize the dvr clip under the dashcam
+                        // lifecycle lock and then be cancelled by that teardown, holding the
+                        // camera release ~1.4 s while the car's reverse view comes up (#1802).
+                        pipeline.stop();
+                        CameraDaemon.stopAvcKeepAlive();
+                    } else {
+                        OemDashcamMirror.onPanoRecordingStopped();
+                    }
                 }
                 break;
 
@@ -2705,7 +2803,7 @@ public class RecordingModeManager {
         if (!accIsOn) return false;
         switch (m) {
             case CONTINUOUS:      return true;
-            case DRIVE_MODE:      return isDrivingGear(currentGear);
+            case DRIVE_MODE:      return startsDriveRecording(currentGear);
             case PROXIMITY_GUARD: return true;
             default:              return false;
         }
@@ -3491,7 +3589,9 @@ public class RecordingModeManager {
     private int readPowerLevelOnce() throws Exception {
         Object device = bodyworkGetInstanceMethod.invoke(null, context);
         if (device == null) return -1;
-        return (Integer) bodyworkGetPowerLevelMethod.invoke(device);
+        // #1831: a stuck OFF reads as ON after BYD's ignition broadcast.
+        return com.overdrive.app.power.IgnitionBroadcastOverride.correct(
+                (Integer) bodyworkGetPowerLevelMethod.invoke(device));
     }
 
     /** Re-read the HAL power level a few times to confirm a genuine ACC-OFF that

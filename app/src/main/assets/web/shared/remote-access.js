@@ -16,13 +16,15 @@ var RemoteAccess = (function () {
         cachePreviewTried: false, serverSessionId: null, retiredSessions: [],
         savedConfig: null, advancedDraft: null, artRequest: null, artUrl: null, artGeneration: 0,
         modelPosterValid: false, offRenderTried: false, modelTimer: null,
-        bluetoothSaving: false, bluetooth: null, bluetoothReceivedAt: 0, bluetoothTransportStale: false
+        bluetoothSaving: false, bluetooth: null, bluetoothReceivedAt: 0, bluetoothTransportStale: false,
+        safeZoneIds: [], safeLocations: [], safeLocationsError: false
     };
     var fields = [
         'raDeviceSelect', 'raNearThreshold', 'raAwayThreshold', 'raMedianSeconds',
         'raDwellSeconds', 'raCooldownSeconds', 'raNearWindowSeconds', 'raNearDwellSeconds', 'raLearningMode',
         'raUnlockOnArrival', 'raLockOnDeparture', 'raKeepBluetoothOn',
-        'raNotifyPush', 'raNotifyTelegram', 'raAdvancedMode', 'raUnlockTrigger', 'raKeyFobEnabled', 'raKeyFobLockEnabled'
+        'raNotifyPush', 'raNotifyTelegram', 'raAdvancedMode', 'raUnlockTrigger', 'raKeyFobEnabled', 'raKeyFobLockEnabled',
+        'raRestrictLockSafeZones', 'raRestrictUnlockSafeZones', 'raParkedBluetoothSafeZones'
     ];
 
     function el(id) { return document.getElementById(id); }
@@ -134,6 +136,10 @@ var RemoteAccess = (function () {
         el('raKeyFobEnabled').checked = config.keyFobEnabled === true;
         el('raKeyFobLockEnabled').checked = config.keyFobEnabled === true && config.keyFobLockEnabled === true;
         el('raLockOnDeparture').checked = !!config.lockEnabled;
+        el('raRestrictLockSafeZones').checked = config.restrictLockToOutsideSafeZones === true;
+        el('raRestrictUnlockSafeZones').checked = config.restrictUnlockToOutsideSafeZones === true;
+        el('raParkedBluetoothSafeZones').checked = config.parkedBluetoothSafeZoneEnabled === true;
+        state.safeZoneIds = Array.isArray(config.proximitySafeZoneIds) ? config.proximitySafeZoneIds.slice(0, 10) : [];
         el('raNotifyPush').checked = !!config.notifyPush;
         el('raNotifyTelegram').checked = !!config.notifyTelegram;
         el('raAdvancedMode').checked = !!config.advancedMode;
@@ -328,6 +334,150 @@ var RemoteAccess = (function () {
             row.appendChild(name); row.appendChild(toggle); row.appendChild(remove); roster.appendChild(row);
         });
     }
+    function safeZoneRestrictionsDraft() {
+        return el('raRestrictLockSafeZones').checked || el('raRestrictUnlockSafeZones').checked || el('raParkedBluetoothSafeZones').checked;
+    }
+    function loadSafeLocations() {
+        return fetch('/api/surveillance/safe-locations', { cache: 'no-store', credentials: 'same-origin' })
+            .then(function (response) {
+                if (response.status === 401) { redirectAuth(); throw new Error('Session expired'); }
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                return response.json();
+            })
+            .then(function (data) {
+                state.safeLocationsError = false;
+                state.safeLocations = data && Array.isArray(data.zones) ? data.zones : [];
+                renderSafeZoneChoices();
+                renderSafeZoneStatus();
+            })
+            .catch(function () {
+                state.safeLocationsError = true;
+                renderSafeZoneChoices();
+            });
+    }
+    function renderSafeZoneChoices() {
+        var picker = el('raSafeZonePicker');
+        var choices = el('raSafeZoneChoices');
+        if (!picker || !choices) return;
+        picker.hidden = !safeZoneRestrictionsDraft() && !state.safeZoneIds.length;
+        while (choices.firstChild) choices.removeChild(choices.firstChild);
+        if (state.safeLocationsError) {
+            var errSpan = document.createElement('span'); errSpan.className = 'ra-zone-empty';
+            errSpan.textContent = tr('safe_zones_load_failed', '无法加载安全地点列表。');
+            choices.appendChild(errSpan);
+            return;
+        }
+        var knownIds = {};
+        var items = [];
+        state.safeLocations.forEach(function (zone) {
+            if (!zone || !zone.id) return;
+            knownIds[zone.id] = true;
+            items.push({ id: zone.id, name: zone.name || zone.id, missing: false });
+        });
+        state.safeZoneIds.forEach(function (id) {
+            if (id && !knownIds[id]) items.push({ id: id, name: id, missing: true });
+        });
+        if (!items.length) {
+            var emptySpan = document.createElement('span'); emptySpan.className = 'ra-zone-empty';
+            emptySpan.textContent = tr('safe_zones_none', '暂未创建安全地点。');
+            choices.appendChild(emptySpan);
+            return;
+        }
+        items.forEach(function (item) {
+            var label = document.createElement('label'); label.className = 'ra-zone-chip';
+            var input = document.createElement('input'); input.type = 'checkbox';
+            input.checked = state.safeZoneIds.indexOf(item.id) !== -1;
+            input.disabled = !state.ready || state.saving;
+            input.addEventListener('change', function () {
+                var idx = state.safeZoneIds.indexOf(item.id);
+                if (input.checked && idx === -1) {
+                    if (state.safeZoneIds.length >= 10) { input.checked = false; return; }
+                    state.safeZoneIds.push(item.id);
+                } else if (!input.checked && idx !== -1) {
+                    state.safeZoneIds.splice(idx, 1);
+                }
+                markDirty();
+            });
+            var span = document.createElement('span');
+            span.textContent = item.missing ? item.name + ' (已移除)' : item.name;
+            label.appendChild(input); label.appendChild(span);
+            choices.appendChild(label);
+        });
+    }
+    function renderSafeZoneStatus() {
+        var box = el('raSafeZoneStatus');
+        if (!box || !state.config) return;
+        var config = state.config;
+        var lockConfigured = config.lockEnabled === true ||
+            config.keyFobEnabled === true && config.keyFobLockEnabled === true;
+        var restrictLock = config.restrictLockToOutsideSafeZones === true && lockConfigured;
+        var restrictUnlock = config.restrictUnlockToOutsideSafeZones === true && config.unlockEnabled === true;
+        var restrictBluetooth = config.lockEnabled === true &&
+            config.parkedBluetoothSafeZoneEnabled === true && config.keepBluetoothOn === true;
+        var active = restrictLock || restrictUnlock || restrictBluetooth;
+        var geofence = state.status && state.status.safeZones || {};
+        var parkedBluetooth = state.status && state.status.parkedBluetooth || {};
+        var bluetoothRuntime = state.status && state.status.runtime && state.status.runtime.bluetoothRuntime || {};
+        var title, detail, kind = 'disabled';
+        var labels = [];
+        if (restrictLock) labels.push(tr('safe_zones_action_lock', '自动落锁'));
+        if (restrictUnlock) labels.push(tr('safe_zones_action_unlock', '自动解锁'));
+        if (restrictBluetooth) labels.push(tr('safe_zones_action_bluetooth', '确认落锁后关闭驻车蓝牙'));
+        var actions = labels.join(' · ');
+        if (!active) {
+            title = tr('safe_zones_off', '未开启安全区域限制');
+            detail = tr('safe_zones_off_detail', '请在上方启用限制选项并至少选择一个安全地点。');
+        } else if (!state.enabled) {
+            title = tr('safe_zones_master_off', '靠近感知已关闭');
+            detail = tr('safe_zones_master_off_detail', '已保存的区域限制将在开启靠近感知后生效。');
+        } else {
+            var fresh = geofence.enabled === true;
+            var outsideAllowed = (!restrictLock || geofence.lock && geofence.lock.restricted === true && geofence.lock.allowed === true) &&
+                (!restrictUnlock || geofence.unlock && geofence.unlock.restricted === true && geofence.unlock.allowed === true);
+            if (fresh && geofence.state === 'INSIDE') {
+                kind = 'inside'; title = tr('safe_zones_inside', '当前位于选定安全区域内');
+                if (restrictBluetooth) {
+                    if (parkedBluetooth.safeZoneDisableRequested === true &&
+                            bluetoothRuntime.safeZoneDisabled === true && bluetoothRuntime.state === 10 &&
+                            parkedBluetooth.departureOnly === true) {
+                        detail = tr('safe_zones_bluetooth_disabled_walk_away_detail', '已确认人员离车，由 OverDrive 保持的驻车蓝牙现已关闭。若打开车门、启动车辆或不再确认位于该安全区域，蓝牙将自动恢复。');
+                    } else if (parkedBluetooth.safeZoneDisableRequested === true &&
+                            bluetoothRuntime.safeZoneDisabled === true && bluetoothRuntime.state === 10) {
+                        detail = tr('safe_zones_bluetooth_disabled_detail', '离车落锁已确认，由 OverDrive 保持的驻车蓝牙现已关闭。若车辆解锁、打开车门、启动车辆或不再确认位于该安全区域，蓝牙将自动恢复。');
+                    } else if (parkedBluetooth.safeZoneDisableRequested === true &&
+                            bluetoothRuntime.bluetoothEnabled === true && bluetoothRuntime.radioOwned !== true) {
+                        detail = tr('safe_zones_bluetooth_owner_detail', '已确认离车，但当前蓝牙并非由 OverDrive 托管开启，因此将继续保持开启状态。');
+                    } else if (parkedBluetooth.safeZoneDisableRequested !== true &&
+                            bluetoothRuntime.safeZoneDisabled === true) {
+                        detail = tr('safe_zones_bluetooth_restore_detail', '安全区域限制已解除，正在恢复驻车蓝牙。');
+                    } else if (parkedBluetooth.walkAwayLockConfirmed !== true) {
+                        detail = tr('safe_zones_bluetooth_waiting_lock_detail', '在 OverDrive 确认手机离车前，驻车蓝牙将继续保持可用。');
+                    } else {
+                        detail = tr('safe_zones_bluetooth_waiting_detail', '已确认离车，OverDrive 正在等待确认当前车辆与蓝牙状态后执行安全区域关闭策略。');
+                    }
+                    if (restrictLock || restrictUnlock) detail = actions + '. ' + detail;
+                } else {
+                    detail = actions + ' ' + tr('safe_zones_paused_suffix', '已按安全区域限制暂停。');
+                }
+            } else if (fresh && geofence.state === 'OUTSIDE' && outsideAllowed) {
+                kind = 'outside'; title = tr('safe_zones_outside', '当前位于选定安全区域外');
+                detail = restrictBluetooth
+                    ? actions + '. ' + tr('safe_zones_bluetooth_outside_detail', '在选定安全区域外，驻车蓝牙保活仍保持可用。')
+                    : tr('safe_zones_outside_detail', '受限动作当前可按信号规则执行，仍会校验全部安全条件。');
+            } else {
+                kind = 'unknown'; title = tr('safe_zones_unknown', '当前位置未确认');
+                detail = restrictBluetooth
+                    ? actions + '. ' + tr('safe_zones_bluetooth_unknown_detail', '当前位置不确定，因此 OverDrive 保持驻车蓝牙可用。')
+                    : actions + ' ' + tr('safe_zones_unknown_suffix', '已暂停，直到最新准确定位确认车辆位于安全区域外。');
+                if (Array.isArray(geofence.selectedZones) && geofence.selectedZones.some(function (zone) { return zone.missing; }))
+                    detail = tr('safe_zones_missing_detail', '原选择已保留，但对应安全地点已不存在。移除失效地点或重新添加前将保持暂停。');
+            }
+        }
+        box.setAttribute('data-state', kind);
+        text('raSafeZoneStatusTitle', title);
+        text('raSafeZoneStatusDetail', detail);
+    }
+
     function draft() {
         storeProfileThresholds();
         var device = selectedDevice();
@@ -346,7 +496,11 @@ var RemoteAccess = (function () {
             unlockTrigger: el('raUnlockTrigger').value === 'near' ? 'near' : 'away_to_near',
             keyFobEnabled: el('raKeyFobEnabled').checked,
             keyFobLockEnabled: el('raKeyFobEnabled').checked && el('raKeyFobLockEnabled').checked,
-            lockEnabled: el('raLockOnDeparture').checked
+            lockEnabled: el('raLockOnDeparture').checked,
+            restrictLockToOutsideSafeZones: el('raRestrictLockSafeZones').checked,
+            restrictUnlockToOutsideSafeZones: el('raRestrictUnlockSafeZones').checked,
+            parkedBluetoothSafeZoneEnabled: el('raParkedBluetoothSafeZones').checked,
+            proximitySafeZoneIds: state.safeZoneIds.slice()
         };
         config.notifyPush = el('raNotifyPush').checked;
         config.notifyTelegram = el('raNotifyTelegram').checked;
@@ -374,6 +528,11 @@ var RemoteAccess = (function () {
             if (el(id).value.trim() === '') throw new Error(tr('err_enter_all_values', '请填写所有信号与时间门限参数。'));
         });
         if (config.enabled && !config.keyFobEnabled && !config.phones.some(function (profile) { return profile.enabled; })) throw new Error(tr('err_enable_source_first', '在开启靠近感知前，请至少启用车钥匙感应或添加并启用一部授权手机。'));
+        if ((config.restrictLockToOutsideSafeZones || config.restrictUnlockToOutsideSafeZones || config.parkedBluetoothSafeZoneEnabled) && !config.proximitySafeZoneIds.length) {
+            var selectionError = new Error(tr('safe_zones_choose_required', '开启安全区域限制前，请至少选择一个安全地点。'));
+            selectionError.field = 'safe_zones';
+            throw selectionError;
+        }
         config.phones.forEach(function (profile) {
             if (!finite(profile.nearThreshold) || !finite(profile.awayThreshold) ||
                 Math.floor(profile.nearThreshold) !== profile.nearThreshold || Math.floor(profile.awayThreshold) !== profile.awayThreshold ||
@@ -414,6 +573,11 @@ var RemoteAccess = (function () {
         el('raKeyFobEnabled').disabled = !state.ready || state.saving || !supports('keyFob') && !fobDraft;
         el('raKeyFobLockEnabled').disabled = !state.ready || state.saving || !fobDraft ||
             (!supports('keyFob') || !supports('keyFobLock')) && !el('raKeyFobLockEnabled').checked;
+        el('raRestrictLockSafeZones').disabled = !state.ready || state.saving ||
+            !el('raLockOnDeparture').checked && !fobLock && !el('raRestrictLockSafeZones').checked;
+        el('raRestrictUnlockSafeZones').disabled = !state.ready || state.saving ||
+            !el('raUnlockOnArrival').checked && !el('raRestrictUnlockSafeZones').checked;
+        el('raParkedBluetoothSafeZones').disabled = !state.ready || state.saving;
         text('raKeyFobLockDetail', !supports('keyFob') || !supports('keyFobLock') ?
             tr('keyfob_lock_unsupported', '当前车型不支持钥匙远离落锁检测。可关闭已保存的规则。') :
             !fobDraft ? tr('keyfob_lock_requires_detection', '请先在上方启用“车钥匙靠近感知”以使用离车落锁功能。且必须同时开启“离车自动落锁”。') :
@@ -471,6 +635,8 @@ var RemoteAccess = (function () {
                 fobEnabled && supports('keyFobLock') && el('raKeyFobLockEnabled').checked);
         }
         text('raRuleStatus', label);
+        renderSafeZoneChoices();
+        renderSafeZoneStatus();
     }
 
     function reasonText(reason) {
@@ -984,6 +1150,7 @@ var RemoteAccess = (function () {
         el('raMasterBadge').className = 'ra-badge' + (state.enabled ? ' is-on' : '');
         appendSample(currentSignal());
         renderSignal(); drawChart(); renderEvents(data.events); renderLock(data.lastAction);
+        renderSafeZoneChoices(); renderSafeZoneStatus();
         if (!state.enabled) stopLive();
         else if (visible()) startLive();
         syncVehiclePreview();
@@ -1196,7 +1363,7 @@ var RemoteAccess = (function () {
     }
     function refreshAll() {
         el('raRefreshBtn').disabled = true;
-        return Promise.all([refresh(), refreshDevices().catch(function (err) { error(err.message); })])
+        return Promise.all([refresh(), refreshDevices().catch(function (err) { error(err.message); }), loadSafeLocations()])
             .then(function () { el('raRefreshBtn').disabled = state.saving; });
     }
     function save() {
@@ -1254,6 +1421,10 @@ var RemoteAccess = (function () {
             changes.deviceAddress = device.address; changes.deviceName = device.name || '';
             changes.keyFobEnabled = pending.keyFobEnabled;
             changes.keyFobLockEnabled = pending.keyFobLockEnabled;
+            changes.restrictLockToOutsideSafeZones = pending.restrictLockToOutsideSafeZones;
+            changes.restrictUnlockToOutsideSafeZones = pending.restrictUnlockToOutsideSafeZones;
+            changes.parkedBluetoothSafeZoneEnabled = pending.parkedBluetoothSafeZoneEnabled;
+            changes.proximitySafeZoneIds = pending.proximitySafeZoneIds;
             changes.phones = pending.phones;
             changes.nearThreshold = pending.nearThreshold; changes.awayThreshold = pending.awayThreshold;
         }

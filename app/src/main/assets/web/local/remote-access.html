@@ -220,6 +220,34 @@
                             <span class="ra-rule-copy"><strong data-i18n="remote_access.bluetooth_shared">驻车时保持蓝牙开启</strong><span data-i18n="remote_access.bluetooth_shared_desc">与哨兵模式、自动化场景及按键映射共享。即便关闭靠近感知，该设置也会立即生效。关闭此项将在车辆熄火断电时关闭蓝牙芯片。</span></span>
                             <span class="ra-switch"><input type="checkbox" id="raKeepBluetoothOn"><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
                         </label>
+                        <div class="ra-safe-zones" aria-labelledby="raSafeZoneTitle">
+                            <div class="ra-safe-zone-heading">
+                                <div><strong id="raSafeZoneTitle" data-i18n="remote_access.safe_zones_title">安全区域限制</strong><p data-i18n="remote_access.safe_zones_copy">在选定的安全地点内暂停所选自动控制动作。位置不确定时将暂停受限动作，并保持驻车蓝牙可用。</p></div>
+                                <a href="surveillance.html" data-i18n="remote_access.safe_zones_manage">管理安全地点 ↗</a>
+                            </div>
+                            <div class="ra-actions-grid ra-safe-zone-actions">
+                                <label class="ra-rule">
+                                    <span class="ra-rule-copy"><strong data-i18n="remote_access.safe_zones_unlock">仅在安全区域外自动解锁</strong><span data-i18n="remote_access.safe_zones_unlock_desc">适用于所有已启用的手机与车钥匙靠近解锁规则。</span></span>
+                                    <span class="ra-switch"><input type="checkbox" id="raRestrictUnlockSafeZones" aria-label="仅在选定安全区域外允许自动解锁" data-i18n-attr="aria-label:remote_access.safe_zones_unlock_aria" disabled><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                                </label>
+                                <label class="ra-rule">
+                                    <span class="ra-rule-copy"><strong data-i18n="remote_access.safe_zones_bluetooth">在安全区域内关闭驻车蓝牙</strong><span data-i18n="remote_access.safe_zones_bluetooth_desc">默认关闭。在确认离车落锁后，或在“仅安全区外自动落锁”启用且确认离车后，若车辆仍停放在选定安全区域内，将仅关闭由 OverDrive 开启的驻车蓝牙。</span></span>
+                                    <span class="ra-switch"><input type="checkbox" id="raParkedBluetoothSafeZones" aria-label="在选定安全区域内关闭驻车蓝牙" data-i18n-attr="aria-label:remote_access.safe_zones_bluetooth_aria" disabled><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                                </label>
+                                <label class="ra-rule">
+                                    <span class="ra-rule-copy"><strong data-i18n="remote_access.safe_zones_lock">仅在安全区域外自动落锁</strong><span data-i18n="remote_access.safe_zones_lock_desc">适用于所有已启用的手机与车钥匙离车落锁规则。</span></span>
+                                    <span class="ra-switch"><input type="checkbox" id="raRestrictLockSafeZones" aria-label="仅在选定安全区域外允许自动落锁" data-i18n-attr="aria-label:remote_access.safe_zones_lock_aria" disabled><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                                </label>
+                            </div>
+                            <div class="ra-safe-zone-picker" id="raSafeZonePicker" hidden>
+                                <span class="ra-safe-zone-label" data-i18n="remote_access.safe_zones_selected">已选安全地点</span>
+                                <div class="ra-safe-zone-choices" id="raSafeZoneChoices"></div>
+                            </div>
+                            <div class="ra-rule-status ra-safe-zone-status" id="raSafeZoneStatus" data-state="disabled">
+                                <strong id="raSafeZoneStatusTitle" data-i18n="remote_access.safe_zones_off">未开启安全区域限制</strong>
+                                <span id="raSafeZoneStatusDetail" data-i18n="remote_access.safe_zones_off_detail">请在上方启用限制选项并至少选择一个安全地点。</span>
+                            </div>
+                        </div>
                         <div class="ra-notification-heading"><strong data-i18n="remote_access.priority_alerts_title">动作优先通知</strong><span data-i18n="remote_access.priority_alerts_desc">靠近解锁或离车落锁指令执行完毕后发送通知。校准预览观察不会发送通知。</span></div>
                         <div class="ra-actions-grid ra-notification-grid">
                             <label class="ra-rule">
@@ -251,7 +279,7 @@
     <div id="toastContainer" class="toast-container"></div>
     <script src="../shared/auth.js"></script>
     <script src="../shared/core.js?v=23"></script>
-    <script src="../shared/remote-access.js?v=14"></script>
+    <script src="../shared/remote-access.js?v=15"></script>
     <script>
         function toggleSidebar() {
             var sidebar = document.getElementById('sidebar');

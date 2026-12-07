@@ -218,6 +218,21 @@ final class RecordingsIndexSchema {
                 + " ON recordings(parking_session_id)");
     }
 
+    /** Every index {@link #createIndexes} creates. PK and UNIQUE constraint indexes are not here. */
+    private static final String[] SECONDARY_INDEXES = {
+        "idx_rec_available_ts", "idx_rec_filename_rank", "idx_rec_root_id", "idx_rec_type_ts",
+        "idx_rec_ymd", "idx_rec_place", "idx_rec_country", "idx_rec_severity", "idx_rec_storage",
+        "idx_rec_parking",
+    };
+
+    /** Rebuilds the secondary indexes of recordings from its rows (an index that lost a row's entry). */
+    static void rebuildSecondaryIndexes(Connection connection) throws Exception {
+        try (Statement statement = connection.createStatement()) {
+            for (String index : SECONDARY_INDEXES) statement.execute("DROP INDEX IF EXISTS " + index);
+            createIndexes(statement);
+        }
+    }
+
     private static void createMetaTable(Statement statement) throws Exception {
         statement.execute("CREATE TABLE IF NOT EXISTS recordings_meta ("
                 + "meta_key VARCHAR(64) PRIMARY KEY, meta_value VARCHAR(256))");

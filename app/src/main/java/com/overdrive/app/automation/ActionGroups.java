@@ -280,19 +280,9 @@ public final class ActionGroups {
         synchronized (SAVE_LOCK) {
             if (!HOME.exists()) HOME.mkdirs();
             byte[] bytes = toJson().toString().getBytes(StandardCharsets.UTF_8);
-            try (FileOutputStream fos = new FileOutputStream(TMP)) {
-                fos.write(bytes);
-                fos.getFD().sync();
-            } catch (IOException e) {
-                logger.error("Failed to write action-groups scratch file");
-                return false;
-            }
-            if (CONFIG.exists()) copyFile(CONFIG, BACKUP);
-            if (!TMP.renameTo(CONFIG)) {
-                logger.error("Failed to promote action-groups scratch file");
-                return false;
-            }
-            return true;
+            return AutomationStoreFiles.save(TMP, CONFIG, BACKUP, bytes,
+                    file -> AutomationStoreFiles.isParseable(file, "action-group", logger::warn),
+                    "action-groups", logger::error);
         }
     }
 
@@ -328,18 +318,6 @@ public final class ActionGroups {
         } catch (Exception e) {
             logger.error("Failed to load action groups from " + file.getName());
             return false;
-        }
-    }
-
-    private static void copyFile(File from, File to) {
-        try (FileInputStream in = new FileInputStream(from);
-             FileOutputStream out = new FileOutputStream(to)) {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            out.getFD().sync();
-        } catch (IOException e) {
-            logger.error("Failed to back up action groups");
         }
     }
 }

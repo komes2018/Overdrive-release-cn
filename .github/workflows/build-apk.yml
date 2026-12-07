@@ -69,7 +69,57 @@ jobs:
           ./gradlew assembleDebug -PoverdriveVersionName="$VERSION" -PoverdriveVersionCode="$VERSION_CODE" -PoverdriveUpdateChannel=alpha --stacktrace --no-daemon
 
       - name: Run Targeted Unit Tests
-        run: ./gradlew testDebugUnitTest --tests "com.overdrive.app.byd.StatisticManagerMileageTest" --tests "com.overdrive.app.byd.BydDataCollectorDiLink5TelemetryTest" --tests "com.overdrive.app.surveillance.ThumbnailFinalizationPolicyTest" --tests "com.overdrive.app.server.VehicleControlApiHandlerContractTest" --tests "com.overdrive.app.camera.LiveViewOrphanCleanupContractTest.diagnosticsPreviewColdStartHasAnIdleLeaseAndOwnerSafeStop" --tests "com.overdrive.app.surveillance.RoiSnapshotFallbackContractTest" --tests "com.overdrive.app.server.UpdatePreviewI18nContractTest" --stacktrace --no-daemon
+        run: >-
+          ./gradlew testDebugUnitTest
+          --tests "com.overdrive.app.byd.StatisticManagerMileageTest"
+          --tests "com.overdrive.app.byd.BydDataCollectorDiLink5TelemetryTest"
+          --tests "com.overdrive.app.surveillance.ThumbnailFinalizationPolicyTest"
+          --tests "com.overdrive.app.server.VehicleControlApiHandlerContractTest"
+          --tests "com.overdrive.app.camera.LiveViewOrphanCleanupContractTest.diagnosticsPreviewColdStartHasAnIdleLeaseAndOwnerSafeStop"
+          --tests "com.overdrive.app.surveillance.RoiSnapshotFallbackContractTest"
+          --tests "com.overdrive.app.server.UpdatePreviewI18nContractTest"
+          --tests "com.overdrive.app.audio.AppAudioAsyncEncoderContractTest"
+          --tests "com.overdrive.app.auth.AuthManagerJwtTypTest"
+          --tests "com.overdrive.app.automation.AutomationExecutionHistoryTest"
+          --tests "com.overdrive.app.automation.AutomationStoreFilesTest"
+          --tests "com.overdrive.app.automation.condition.ConditionalPollerTest"
+          --tests "com.overdrive.app.battery.ChargingSessionQualityTest"
+          --tests "com.overdrive.app.daemon.WifiKeepAliveGateTest"
+          --tests "com.overdrive.app.logging.LogFloodGateTest"
+          --tests "com.overdrive.app.logging.LogLineSizeTest"
+          --tests "com.overdrive.app.monitor.NetworkMonitorCacheClockTest"
+          --tests "com.overdrive.app.monitor.NetworkRefreshGateTest"
+          --tests "com.overdrive.app.monitor.PerformanceHeartbeatClockContractTest"
+          --tests "com.overdrive.app.monitor.PerformanceMonitorThermalDiscoveryTest"
+          --tests "com.overdrive.app.monitor.SocHistoryDatabaseResetTest"
+          --tests "com.overdrive.app.monitor.TopSnapshotCollectorTest"
+          --tests "com.overdrive.app.network.CellularRelayHardeningTest"
+          --tests "com.overdrive.app.network.CellularRelaySecurityTest"
+          --tests "com.overdrive.app.power.IgnitionBroadcastOverrideTest"
+          --tests "com.overdrive.app.recording.ReverseGearRecordingStartTest"
+          --tests "com.overdrive.app.remoteaccess.BluetoothPhoneReconnectControllerTest"
+          --tests "com.overdrive.app.remoteaccess.ParkedBluetoothKeepAlivePolicyTest"
+          --tests "com.overdrive.app.remoteaccess.ProximityCollectorKeepAlivePolicyTest"
+          --tests "com.overdrive.app.remoteaccess.ProximitySafeZonePolicyTest"
+          --tests "com.overdrive.app.remoteaccess.RemoteAccessSettingsSnappyTimingTest"
+          --tests "com.overdrive.app.server.CabinAudioAssetContractTest"
+          --tests "com.overdrive.app.server.HttpRequestHeadTest"
+          --tests "com.overdrive.app.server.KeymapWatchdogRestartTest"
+          --tests "com.overdrive.app.server.OverlayStatusViewContractTest"
+          --tests "com.overdrive.app.server.ParkedBluetoothSafeZoneContractTest"
+          --tests "com.overdrive.app.server.RecordingIdApiContractTest"
+          --tests "com.overdrive.app.server.RecordingsIndexNameContractTest"
+          --tests "com.overdrive.app.server.RecordingsIndexVolumeMutationTest"
+          --tests "com.overdrive.app.server.RemoteDevViewAssetTest"
+          --tests "com.overdrive.app.services.ProximityCollectorServiceContractTest"
+          --tests "com.overdrive.app.storage.SdRemountBackoffTest"
+          --tests "com.overdrive.app.surveillance.AacCircularBufferTest"
+          --tests "com.overdrive.app.trips.TelemetrySampleGpsFixTest"
+          --tests "com.overdrive.app.trips.TelemetrySampleOptionalMeasurementsTest"
+          --tests "com.overdrive.app.trips.TripGpsPipelineContractTest"
+          --tests "com.overdrive.app.ui.WebSettingsToggleReliabilityContractTest"
+          --tests "com.overdrive.app.util.DidLogRedactionContractTest"
+          --stacktrace --no-daemon
 
       - name: Verify APK signature fingerprint
         run: |

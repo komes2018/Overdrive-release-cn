@@ -712,7 +712,12 @@ public class PerformanceApiHandler {
             return true;
         } catch (Exception e) {
             logger.error("Failed to reset SOH", e);
-            HttpResponse.sendJson(out, "{\"success\":false,\"error\":\"" + e.getMessage() + "\"}");
+            // Built with JSONObject: the message can carry quotes, and a hand-joined body the
+            // app cannot parse would hide the reason behind a bare HTTP status.
+            JSONObject failure = new JSONObject();
+            failure.put("success", false);
+            failure.put("error", failureText(e));
+            HttpResponse.sendJson(out, failure.toString());
             return true;
         }
     }
@@ -775,9 +780,15 @@ public class PerformanceApiHandler {
                             break;
                         }
                         case "socHistory": {
-                            long n = SocHistoryDatabase.getInstance().resetAll();
-                            r.put("success", n >= 0);
-                            r.put("rowsDeleted", n);
+                            SocHistoryDatabase.ResetOutcome outcome =
+                                SocHistoryDatabase.getInstance().resetAllWithReason();
+                            r.put("success", outcome.rowsDeleted >= 0);
+                            r.put("rowsDeleted", outcome.rowsDeleted);
+                            if (outcome.errorKey != null) {
+                                r.put("error", outcome.errorDetail != null
+                                    ? Messages.get(outcome.errorKey, outcome.errorDetail)
+                                    : Messages.get(outcome.errorKey));
+                            }
                             break;
                         }
                         case "soh": {
@@ -872,8 +883,8 @@ public class PerformanceApiHandler {
                     }
                 } catch (Exception inner) {
                     r.put("success", false);
-                    r.put("error", inner.getMessage());
-                    logger.warn("Reset category " + cat + " failed: " + inner.getMessage());
+                    r.put("error", failureText(inner));
+                    logger.warn("Reset category " + cat + " failed: " + failureText(inner));
                 }
                 results.put(cat, r);
             }
@@ -884,10 +895,16 @@ public class PerformanceApiHandler {
         } catch (Exception e) {
             logger.error("Reset request failed", e);
             response.put("success", false);
-            response.put("error", e.getMessage());
+            response.put("error", failureText(e));
             HttpResponse.sendJson(out, response.toString());
         }
         return true;
+    }
+
+    /** A null message would drop "error" from the reply and leave the user a bare "failed". */
+    private static String failureText(Exception e) {
+        String message = e.getMessage();
+        return message != null && !message.trim().isEmpty() ? message : e.getClass().getSimpleName();
     }
 
     /**

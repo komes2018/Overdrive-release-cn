@@ -13,6 +13,7 @@ import com.overdrive.app.surveillance.HardwareEventRecorderGpu;
 
 import org.json.JSONObject;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -27,10 +28,14 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.security.MessageDigest;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -51,11 +56,29 @@ public class HttpServer {
 
     private static final String WEB_ROOT = "/data/local/tmp/web";
     private final int port;
-    private ServerSocket serverSocket;
+    // stop() runs on a different thread from start()/accept(); volatile is
+    // required so it always closes the currently published listener socket.
+    private volatile ServerSocket serverSocket;
     private volatile boolean running = true;
 
-    // Thread Pool to prevent server clogging (max 32 concurrent connections)
-    private final ExecutorService threadPool = Executors.newFixedThreadPool(32);
+    // Bound both active handlers and accepted-but-not-yet-serviced sockets.
+    // Executors.newFixedThreadPool(32) limits workers but uses an unbounded
+    // LinkedBlockingQueue, allowing slow clients to accumulate sockets/Fds.
+    private static final int HTTP_WORKER_THREADS = 32;
+    private static final int HTTP_PENDING_CONNECTIONS = 64;
+    static final int LISTEN_BACKLOG = 128;
+    private final ExecutorService threadPool = new ThreadPoolExecutor(
+            HTTP_WORKER_THREADS,
+            HTTP_WORKER_THREADS,
+            0L,
+            TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(HTTP_PENDING_CONNECTIONS),
+            Executors.defaultThreadFactory(),
+            new ThreadPoolExecutor.AbortPolicy());
+    // Track queued as well as running sockets so stop() can close every accepted
+    // connection, including tasks removed from the executor queue by shutdownNow.
+    private final Object clientLock = new Object();
+    private final Set<Socket> clientSockets = new HashSet<>();
 
     public HttpServer(int port) {
         this.port = port;
@@ -256,19 +279,59 @@ public class HttpServer {
                     try { serverSocket.close(); } catch (Exception e) {}
                 }
                 
-                serverSocket = new ServerSocket(port, 10, InetAddress.getByName("0.0.0.0"));
-                serverSocket.setReuseAddress(true);
+                ServerSocket boundSocket = new ServerSocket();
+                // SO_REUSEADDR must be configured before bind(); setting it on
+                // an already-bound ServerSocket does not affect this listener.
+                boundSocket.setReuseAddress(true);
+                boundSocket.bind(new java.net.InetSocketAddress(
+                        InetAddress.getByName("0.0.0.0"), port), LISTEN_BACKLOG);
+                // Publish the newly-bound listener under the same lock used by
+                // stop(). If shutdown won while bind() was in progress, close
+                // this local socket instead of publishing it after stop() has
+                // already checked the field.
+                synchronized (clientLock) {
+                    if (!running) {
+                        try { boundSocket.close(); } catch (Exception ignored) {}
+                        break;
+                    }
+                    serverSocket = boundSocket;
+                }
                 CameraDaemon.log("HTTP server listening on 0.0.0.0:" + port);
 
-                while (running && CameraDaemon.isRunning() && !serverSocket.isClosed()) {
+                while (running && CameraDaemon.isRunning() && !boundSocket.isClosed()) {
                     try {
-                        Socket client = serverSocket.accept();
+                        Socket client = boundSocket.accept();
                         // (Removed per-accept "HTTP client:" log — it fired for
                         // EVERY request including the blind-spot overlay's 250ms
                         // /api/stream/turn poll, flooding the daemon log. The
                         // per-request line below already records real requests and
                         // now skips the high-frequency polling endpoints.)
-                        threadPool.execute(() -> handleClient(client));
+                        boolean accepted = false;
+                        synchronized (clientLock) {
+                            if (running) {
+                                clientSockets.add(client);
+                                try {
+                                    threadPool.execute(() -> {
+                                        try {
+                                            handleClient(client);
+                                        } finally {
+                                            synchronized (clientLock) {
+                                                clientSockets.remove(client);
+                                            }
+                                        }
+                                    });
+                                    accepted = true;
+                                } catch (RejectedExecutionException rejected) {
+                                    clientSockets.remove(client);
+                                }
+                            }
+                        }
+                        if (!accepted) {
+                            try { client.close(); } catch (Exception ignored) {}
+                            if (running) {
+                                CameraDaemon.log("WARN: HTTP client capacity reached; rejected connection");
+                            }
+                        }
                     } catch (java.net.SocketException e) {
                         if (running) {
                             CameraDaemon.log("WARN: HTTP socket error: " + e.getMessage());
@@ -297,13 +360,28 @@ public class HttpServer {
     }
 
     public void stop() {
-        running = false;
+        // Serialize the stop transition with accept-and-submit. Once running is
+        // false no newly accepted socket can escape the cleanup snapshot below.
+        synchronized (clientLock) {
+            running = false;
+            // Close the listener as part of the stop transition so accept()
+            // wakes immediately. The bind/publish path uses this same lock.
+            try {
+                ServerSocket listener = serverSocket;
+                if (listener != null) listener.close();
+            } catch (Exception ignored) {}
+        }
+        // Give upgraded WebSocket handlers their existing close path before
+        // force-closing the remaining HTTP sockets.
         RemoteCommunicationWebSocket.stopActive("Communication server stopped");
         CabinAudioWebSocket.stopActive("Communication server stopped");
         GenAiVoiceWebSocket.stopActive("GenAI server stopped");
-        try {
-            if (serverSocket != null) serverSocket.close();
-        } catch (Exception e) {}
+        synchronized (clientLock) {
+            for (Socket client : clientSockets) {
+                try { client.close(); } catch (Exception ignored) {}
+            }
+            clientSockets.clear();
+        }
         threadPool.shutdownNow();
     }
 
@@ -411,14 +489,15 @@ public class HttpServer {
         boolean routed = false;
         try {
             client.setSoTimeout(15000);
-            // Force UTF-8 so the body byte-count loop below is deterministic.
-            // The platform default on Android is UTF-8 anyway, but pinning it
-            // here removes the implicit dependency on the JVM property.
-            BufferedReader reader = new BufferedReader(new InputStreamReader(client.getInputStream(), "UTF-8"));
+            // Read network-controlled request lines/headers as bounded bytes,
+            // without letting BufferedReader.readLine() allocate indefinitely.
+            // Reuse this same stream for the body: no header-byte read-ahead is lost.
+            BufferedInputStream input = new BufferedInputStream(client.getInputStream(), 8192);
+            HttpRequestHead head = new HttpRequestHead(input);
             trackedOut = new ResponseTrackingOutputStream(new BufferedOutputStream(client.getOutputStream()));
             OutputStream out = trackedOut;
 
-            String requestLine = reader.readLine();
+            String requestLine = head.readRequestLine();
             if (requestLine == null) {
                 client.close();
                 return;
@@ -443,7 +522,7 @@ public class HttpServer {
                     return;
                 }
                 hasProxyProtocol = true;
-                requestLine = reader.readLine();
+                requestLine = head.readRequestLine();
                 if (requestLine == null) {
                     client.close();
                     return;
@@ -463,7 +542,7 @@ public class HttpServer {
 
             // Parse headers
             String line;
-            int contentLength = 0;
+            HttpRequestHead.Framing framing = new HttpRequestHead.Framing();
             String websocketKey = null;
             String upgradeHeader = null;
             String websocketProtocolHeader = null;
@@ -486,12 +565,12 @@ public class HttpServer {
             // before forwarding, and stashes the original public hostname in
             // X-Forwarded-Host. Captured here so isPwaOrigin can match it.
             String forwardedHostHeader = null;
+            String statusViewHeader = null;
 
-            while ((line = reader.readLine()) != null && !line.isEmpty()) {
-                String lower = line.toLowerCase();
-                if (lower.startsWith("content-length:")) {
-                    contentLength = Integer.parseInt(line.substring(15).trim());
-                } else if (lower.startsWith("sec-websocket-key:")) {
+            while (!(line = head.readHeaderLine()).isEmpty()) {
+                framing.accept(line);
+                String lower = line.toLowerCase(java.util.Locale.ROOT);
+                if (lower.startsWith("sec-websocket-key:")) {
                     websocketKey = line.substring(18).trim();
                 } else if (lower.startsWith("upgrade:")) {
                     upgradeHeader = line.substring(8).trim();
@@ -518,7 +597,9 @@ public class HttpServer {
                 } else if (lower.startsWith("host:")) {
                     hostHeader = line.substring(5).trim();
                 } else if (lower.startsWith("origin:")) {
-                    originHeader = line.substring(7).trim();
+                    // Multiple Origin fields are not a browser origin. Keep an
+                    // opaque value so neither auth fallback nor GenAI accepts it.
+                    originHeader = originHeader == null ? line.substring(7).trim() : "null";
                 } else if (lower.startsWith("x-forwarded-for:")) {
                     hasTunnelHeaders = true;
                     forwardedFor = forwardedForValue(
@@ -544,59 +625,22 @@ public class HttpServer {
                         || lower.startsWith("tailscale-user-profile-pic:")
                         || lower.startsWith("tailscale-headers-info:")) {
                     hasTunnelHeaders = true;
+                } else if (lower.startsWith("x-od-status-view:")) {
+                    statusViewHeader = line.substring("x-od-status-view:".length()).trim();
                 }
             }
             
-            // Read POST body if present
-            // SOTA: Loop read for large payloads (e.g., base64 image uploads)
-            // BufferedReader.read() may return fewer chars than requested in a single call
-            // Default hard cap 16 MB — the largest legitimate generic payload is a
-            // base64-encoded 8 MB asset (~10.7 MB). Above this we 413 instead of
-            // letting an attacker allocate arbitrary heap on the daemon process.
-            //
-            // EXCEPTIONS:
-            // - Backup imports allow 32 MB for trip-history bundles.
-            // - The audio-library upload accepts short video clips (48 MB max,
-            // see AudioApiHandler.MAX_AUDIO_BYTES) as a base64 JSON body (~64 MB) — raise
-            // the cap to 72 MB for JUST that one endpoint so a legitimate clip isn't
-            // pre-rejected here, while every other endpoint keeps the tight 16 MB cap.
-            // The body is still buffered then decoded (peak ~200 MB transient for a
-            // 48 MB clip), which is safe on this head unit; a materially larger limit
-            // would require a stream-to-disk upload rewrite rather than this bump.
+            int contentLength = framing.contentLength();
+            // Validate the requested allocation before consuming any body bytes.
+            // The decoder reads at most Content-Length raw bytes and handles
+            // multi-byte UTF-8 across chunk boundaries without re-encoding each
+            // character chunk to guess how many wire bytes were consumed.
             final int maxBodyBytes = maxBodyBytesForRequestLine(requestLine);
-            String body = null;
             if (contentLength > maxBodyBytes) {
                 HttpResponse.sendError(out, 413, "Payload too large");
-                client.close();
                 return;
             }
-            if (contentLength > 0) {
-                // Content-Length is in BYTES per RFC 7230. BufferedReader is a
-                // character stream — UTF-8 multi-byte chars (e.g. "₹" = U+20B9
-                // = 3 bytes but 1 char) decode 1:1 into Java chars, so reading
-                // `contentLength` chars on a body containing non-ASCII would
-                // block forever waiting for chars that will never come (the
-                // browser already sent the full byte count, but it represents
-                // fewer chars). Loop until the UTF-8 byte count of what we've
-                // accumulated equals the declared Content-Length.
-                //
-                // Headers are guaranteed ASCII (HTTP/1.1 spec) so the
-                // BufferedReader.readLine() loop above is unaffected.
-                int CHUNK = Math.min(contentLength, 4096);
-                char[] bodyChars = new char[CHUNK];
-                StringBuilder sb = new StringBuilder(contentLength);
-                int bytesAccumulated = 0;
-                while (bytesAccumulated < contentLength) {
-                    int read = reader.read(bodyChars, 0, CHUNK);
-                    if (read == -1) break;  // EOF
-                    sb.append(bodyChars, 0, read);
-                    // Encode just the chars read this iteration to count their
-                    // UTF-8 byte length. Cheaper than re-encoding the whole
-                    // accumulator each tick.
-                    bytesAccumulated += new String(bodyChars, 0, read).getBytes("UTF-8").length;
-                }
-                body = sb.toString();
-            }
+            String body = HttpRequestHead.readUtf8Body(input, contentLength);
             routed = true;
 
             String[] parts = requestLine.split(" ");
@@ -656,7 +700,8 @@ public class HttpServer {
                     ? AuthMiddleware.checkJwtOnly(
                         wsPathOnly, cookieHeader, wsAuthHeader, out)
                     : AuthMiddleware.checkAuth(wsPathOnly, cookieHeader, wsAuthHeader, out,
-                        client.getRemoteSocketAddress(), hasTunnelHeaders);
+                        client.getRemoteSocketAddress(), hasTunnelHeaders,
+                        originHeader, client.getLocalPort());
                 if (!wsAuthenticated) {
                     client.close();
                     return;
@@ -755,14 +800,22 @@ public class HttpServer {
             boolean authenticated = remoteDevRequest || genAiRequest || wireGuardRequest
                 ? AuthMiddleware.checkJwtOnly(path, cookieHeader, authHeader, out)
                 : AuthMiddleware.checkAuth(path, cookieHeader, authHeader, out,
-                    client.getRemoteSocketAddress(), hasTunnelHeaders);
+                    client.getRemoteSocketAddress(), hasTunnelHeaders,
+                    originHeader, client.getLocalPort());
             if (!authenticated) {
                 client.close();
                 return;
             }
 
+            boolean socketLoopback = !hasProxyProtocol
+                    && client.getInetAddress() != null
+                    && client.getInetAddress().isLoopbackAddress();
+            // Negotiate a smaller, uncached response only after normal /status authentication.
+            if (isOverlayStatusRequest(method, path, statusViewHeader, socketLoopback, hasTunnelHeaders)) {
+                sendOverlayStatus(out);
+            }
             // Route to modular handlers first
-            if (routeToHandlers(method, path, body, rangeHeader, ifNoneMatchHeader, out)) {
+            else if (routeToHandlers(method, path, body, rangeHeader, ifNoneMatchHeader, out)) {
                 // Handled by a modular handler
             }
             // Static pages
@@ -943,6 +996,13 @@ public class HttpServer {
                 HttpResponse.sendHtml(out, "<html><head><meta http-equiv='refresh' content='0;url=/'></head></html>");
             } else {
                 HttpResponse.sendError(out, 404, "Not Found");
+            }
+        } catch (HttpRequestHead.HeadException e) {
+            // Fail before authentication/routing: do not echo attacker-supplied
+            // header values or request targets in this response.
+            if (trackedOut != null && !trackedOut.hasWritten()) {
+                try { HttpResponse.sendError(trackedOut, e.status, e.getMessage()); }
+                catch (Exception ignored) { /* peer may have disconnected */ }
             }
         } catch (Exception e) {
             CameraDaemon.log("HTTP error: " + e.getMessage());
@@ -1523,6 +1583,22 @@ public class HttpServer {
         }
     }
 
+    static boolean isOverlayStatusRequest(String method, String path, String view,
+                                          boolean loopback, boolean tunnelRelayed) {
+        return loopback && !tunnelRelayed && "GET".equals(method)
+                && "/status".equals(path) && "overlay".equals(view);
+    }
+
+    private void sendOverlayStatus(OutputStream out) throws Exception {
+        JSONObject status = new JSONObject();
+        status.put("status", "ok");
+        // Preserve the client's legacy fallback if recordingStatus cannot be assembled.
+        status.put("recording", TcpCommandServer.getRecordingCameras());
+        status.put("acc", AccMonitor.isAccOn());
+        appendOverlayStatus(status);
+        HttpResponse.sendJson(out, status.toString());
+    }
+
     private void sendStatus(OutputStream out) throws Exception {
         JSONObject status = new JSONObject();
         status.put("status", "ok");
@@ -1680,12 +1756,80 @@ public class HttpServer {
         } catch (Exception e) {
             // SOH not available
         }
+
+        appendOverlayStatus(status);
+
+        // GPS location
+        com.overdrive.app.monitor.GpsMonitor gps = com.overdrive.app.monitor.GpsMonitor.getInstance();
+        status.put("gps", gps.getLocationJson());
         
+        // Network info (WiFi SSID + IP or Mobile Data)
+        status.put("network", com.overdrive.app.monitor.NetworkMonitor.getNetworkInfo());
+
+        // Pre-record buffer health — exposes byte-ring stats so the UI can
+        // detect a degraded session (post-OOM "no pre-record" mode, key
+        // drops under sustained pin-stall, etc.) and warn the user. Without
+        // this, all those degraded states are silent.
+        try {
+            com.overdrive.app.surveillance.GpuSurveillancePipeline preRecPipeline = CameraDaemon.getGpuPipeline();
+            if (preRecPipeline != null) {
+                com.overdrive.app.surveillance.HardwareEventRecorderGpu enc = preRecPipeline.getEncoder();
+                if (enc != null) {
+                    JSONObject preRec = new JSONObject();
+                    boolean preRecOn = enc.isPreRecordEnabled();
+                    preRec.put("preRecordEnabled", preRecOn);
+                    com.overdrive.app.surveillance.H264ByteRingBuffer ring = enc.getPreRecordBuffer();
+                    if (ring != null) {
+                        preRec.put("currentSeconds", Math.round(ring.getDurationSeconds() * 10) / 10.0);
+                        preRec.put("currentMB", Math.round(ring.storedBytes() / (1024.0 * 1024.0) * 10) / 10.0);
+                        preRec.put("maxSeconds", ring.getMaxDurationUs() / 1_000_000L);
+                        preRec.put("packetCount", ring.size());
+                        // Structured drop counters so the UI can warn on
+                        // sustained key drops without parsing the free-form
+                        // stats string. Negative-pressure indicators only —
+                        // healthy steady-state has all three at zero.
+                        preRec.put("totalAdds", ring.getTotalAdds());
+                        preRec.put("totalEvictions", ring.getTotalEvictions());
+                        preRec.put("totalKeyDrops", ring.getTotalKeyDrops());
+                        preRec.put("totalPDrops", ring.getTotalPDrops());
+                        preRec.put("stats", ring.getStats());
+                    } else {
+                        // Distinguish stream-only encoders (deliberately no
+                        // pre-record) from byte-ring allocation failures.
+                        boolean ooMd = enc.isPreRecordAllocFailed();
+                        preRec.put("degraded", ooMd);
+                        preRec.put("reason", ooMd
+                            ? "byte-ring allocation failed at boot — pre-record disabled this session"
+                            : "stream-only encoder (no pre-record by design)");
+                    }
+                    status.put("preRecord", preRec);
+                }
+            }
+        } catch (Exception e) {
+            // Pre-record stats are diagnostic; failure here mustn't block /status.
+        }
+
+        // Status assembly below the charging block can be substantial. Revalidate immediately before
+        // serialization so a stop or taper-close during that work cannot leak the earlier positive.
+        if (chargingPublication != null
+                && chargingPublication.hasPositivePresentation()
+                && !chargingPublication.isStillCurrent()) {
+            chargingPublication =
+                com.overdrive.app.charging.ChargingApiHandler
+                    .readLivePublication(
+                        com.overdrive.app.monitor.SocHistoryDatabase.getInstance());
+            status.put("charging", chargingPublication.toStatusJson());
+        }
+        HttpResponse.sendJson(out, status.toString());
+    }
+
+    /** Shared live recording, replay and trip state for both status views. */
+    private void appendOverlayStatus(JSONObject status) throws Exception {
         // GPU surveillance status — only true when actually in sentry/surveillance mode,
         // not when pipeline is running for normal recording (CONTINUOUS, PROXIMITY_GUARD)
         com.overdrive.app.surveillance.GpuSurveillancePipeline pipeline = CameraDaemon.getGpuPipeline();
         status.put("gpuSurveillance", pipeline != null && pipeline.isSurveillanceMode());
-        
+
         // Recording mode details (for status overlay)
         try {
             JSONObject recordingStatus = new JSONObject();
@@ -1811,69 +1955,6 @@ public class HttpServer {
         } catch (Exception e) {
             // Trip status not available
         }
-        
-        // GPS location
-        com.overdrive.app.monitor.GpsMonitor gps = com.overdrive.app.monitor.GpsMonitor.getInstance();
-        status.put("gps", gps.getLocationJson());
-        
-        // Network info (WiFi SSID + IP or Mobile Data)
-        status.put("network", com.overdrive.app.monitor.NetworkMonitor.getNetworkInfo());
-
-        // Pre-record buffer health — exposes byte-ring stats so the UI can
-        // detect a degraded session (post-OOM "no pre-record" mode, key
-        // drops under sustained pin-stall, etc.) and warn the user. Without
-        // this, all those degraded states are silent.
-        try {
-            com.overdrive.app.surveillance.GpuSurveillancePipeline preRecPipeline = CameraDaemon.getGpuPipeline();
-            if (preRecPipeline != null) {
-                com.overdrive.app.surveillance.HardwareEventRecorderGpu enc = preRecPipeline.getEncoder();
-                if (enc != null) {
-                    JSONObject preRec = new JSONObject();
-                    boolean preRecOn = enc.isPreRecordEnabled();
-                    preRec.put("preRecordEnabled", preRecOn);
-                    com.overdrive.app.surveillance.H264ByteRingBuffer ring = enc.getPreRecordBuffer();
-                    if (ring != null) {
-                        preRec.put("currentSeconds", Math.round(ring.getDurationSeconds() * 10) / 10.0);
-                        preRec.put("currentMB", Math.round(ring.storedBytes() / (1024.0 * 1024.0) * 10) / 10.0);
-                        preRec.put("maxSeconds", ring.getMaxDurationUs() / 1_000_000L);
-                        preRec.put("packetCount", ring.size());
-                        // Structured drop counters so the UI can warn on
-                        // sustained key drops without parsing the free-form
-                        // stats string. Negative-pressure indicators only —
-                        // healthy steady-state has all three at zero.
-                        preRec.put("totalAdds", ring.getTotalAdds());
-                        preRec.put("totalEvictions", ring.getTotalEvictions());
-                        preRec.put("totalKeyDrops", ring.getTotalKeyDrops());
-                        preRec.put("totalPDrops", ring.getTotalPDrops());
-                        preRec.put("stats", ring.getStats());
-                    } else {
-                        // Distinguish stream-only encoders (deliberately no
-                        // pre-record) from byte-ring allocation failures.
-                        boolean ooMd = enc.isPreRecordAllocFailed();
-                        preRec.put("degraded", ooMd);
-                        preRec.put("reason", ooMd
-                            ? "byte-ring allocation failed at boot — pre-record disabled this session"
-                            : "stream-only encoder (no pre-record by design)");
-                    }
-                    status.put("preRecord", preRec);
-                }
-            }
-        } catch (Exception e) {
-            // Pre-record stats are diagnostic; failure here mustn't block /status.
-        }
-
-        // Status assembly below the charging block can be substantial. Revalidate immediately before
-        // serialization so a stop or taper-close during that work cannot leak the earlier positive.
-        if (chargingPublication != null
-                && chargingPublication.hasPositivePresentation()
-                && !chargingPublication.isStillCurrent()) {
-            chargingPublication =
-                com.overdrive.app.charging.ChargingApiHandler
-                    .readLivePublication(
-                        com.overdrive.app.monitor.SocHistoryDatabase.getInstance());
-            status.put("charging", chargingPublication.toStatusJson());
-        }
-        HttpResponse.sendJson(out, status.toString());
     }
 
     static boolean resolveChargingPlugged(

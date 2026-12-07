@@ -1497,6 +1497,9 @@
     <string name="notif_channel_daemon_keepalive_desc">保持后台守护进程持续运行</string>
     <string name="notif_channel_overdrive_status">OverDrive 运行状态</string>
     <string name="notif_channel_overdrive_status_desc">OverDrive 后台服务聚合状态栏</string>
+    <string name="notif_channel_proximity_collector">靠近感知采集服务</string>
+    <string name="notif_proximity_collector_title">靠近感知运行中</string>
+    <string name="notif_proximity_collector_text">保持蓝牙信号监听以支持自动解锁与落锁</string>
     <string name="notif_channel_network_hotspot">网络与热点桥接</string>
     <string name="notif_channel_remote_voice">远程对讲与语音</string>
     <string name="notif_channel_roadsense_overlay">RoadSense 路况悬浮层</string>

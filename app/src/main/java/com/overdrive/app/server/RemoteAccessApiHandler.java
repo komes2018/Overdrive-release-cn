@@ -77,7 +77,25 @@ public final class RemoteAccessApiHandler {
     private static long nextCollectorDiagnosticAt;
     // Envelope time of the latest accepted phone observation and the vehicle power read with it.
     private static long lastObservationElapsed = -1;
-    private static int lastObservedPower = BydVehicleData.UNAVAILABLE;
+    // Receipt time of the latest authenticated phone observation, accepted or not. It proves only
+    // that the app-process collector is alive; ProximityCollectorWatchdog restarts it when silent.
+    private static volatile long lastObservationRelayElapsedMs = -1;
+    private static volatile int lastObservedPower = BydVehicleData.UNAVAILABLE;
+    // The camera daemon alone owns this latch: it is set only after a phone walk-away
+    // lock is confirmed and is cleared by power-on, a door edge, or a settings reset.
+    private static volatile boolean parkedBluetoothLockConfirmed;
+    private static volatile long parkedBluetoothLockConfirmedAtElapsedMs = -1;
+    // Settings and mode the walk-away lock was confirmed under; any change voids it as reset() did.
+    private static volatile String parkedBluetoothLockConfirmedScope;
+    // The latch came from a valid walk-away whose lock was blocked only by a lock-restricted
+    // safe zone: the car may be unlocked, so closures and door edges replace the lock check.
+    private static volatile boolean parkedBluetoothDepartureOnly;
+    // Phone episode that armed the departure-only latch; the same episode never re-arms it.
+    private static volatile String parkedBluetoothDepartureOnlyEpisode;
+    private static volatile boolean parkedBluetoothSafeZoneDisableDirective;
+    private static volatile long parkedBluetoothSafeZoneDirectiveAtElapsedMs = -1;
+    // Explicit Bluetooth-ON intent wins until the next genuine phone departure episode.
+    private static volatile boolean parkedBluetoothExplicitOnOverride;
     // B4: the last bodywork "open" edge seen by this daemon; releases the post-unlock relock grace early.
     private static volatile long lastDoorOpenedElapsed = -1;
     // Written under ACTION (the SDK dispatch) or by the confirm job (a cloud leg); the two never run
@@ -99,6 +117,22 @@ public final class RemoteAccessApiHandler {
     private static volatile boolean doorActivityObserverRegistered;
     private static final BydDataCollector.DoorStateListener DOOR_ACTIVITY_OBSERVER =
             (area, state) -> lastDoorActivityElapsed = SystemClock.elapsedRealtime();
+    // B5: door and lid edges (open or close) for the key search's entry hold, kept apart from the
+    // switch-off carry's quiet window so registering it early changes nothing there.
+    private static volatile long lastEntryDoorEdgeElapsed = -1;
+    private static volatile boolean entryDoorObserverRegistered;
+    // Last state per area (-1: none yet): a repeated report of the same state is not an edge.
+    private static final java.util.concurrent.atomic.AtomicIntegerArray ENTRY_DOOR_STATES = entryDoorStates();
+    private static final BydDataCollector.DoorStateListener ENTRY_DOOR_OBSERVER = (area, state) -> {
+        if (area < 0 || area >= ENTRY_DOOR_STATES.length() || ENTRY_DOOR_STATES.getAndSet(area, state) != state)
+            lastEntryDoorEdgeElapsed = SystemClock.elapsedRealtime();
+    };
+
+    private static java.util.concurrent.atomic.AtomicIntegerArray entryDoorStates() {
+        java.util.concurrent.atomic.AtomicIntegerArray states = new java.util.concurrent.atomic.AtomicIntegerArray(16);
+        for (int i = 0; i < states.length(); i++) states.set(i, -1);
+        return states;
+    }
     // ACTION serializes dispatches; the authenticated relay reads this without acquiring ACTION.
     private static volatile PendingActuation pendingActuation;
     private static final class PendingActuation {
@@ -388,6 +422,11 @@ public final class RemoteAccessApiHandler {
         }
     }
 
+    /** Elapsed time of the latest authenticated phone observation relay, or -1 when none. */
+    public static long lastObservationRelayElapsedMs() {
+        return lastObservationRelayElapsedMs;
+    }
+
     /** Called only after socket-level loopback AND JWT checks in HttpServer. */
     public static void relay(String body, OutputStream out) throws Exception {
         RemoteDevViewBridgeAuth.AuthenticatedRequest authenticated = RemoteDevViewBridgeAuth.verify(body);
@@ -407,6 +446,7 @@ public final class RemoteAccessApiHandler {
         }
         if (!"remoteAccessObservation".equals(sample.optString("command")))
             throw new SecurityException("Invalid signal envelope");
+        lastObservationRelayElapsedMs = SystemClock.elapsedRealtime();
         Integer observedPower = null;
         boolean nonceRemembered = false;
         boolean readSwitchOffClosures = !DiLink5Platform.isSelected()
@@ -436,6 +476,9 @@ public final class RemoteAccessApiHandler {
             if (readSwitchOffClosures && observedPower == 0)
                 switchOffDoorsClosed = readSwitchOffClosures(sample, closureStaleMs);
         }
+        // Read non-DiLink5 power outside STATE too. This scope is shared by the
+        // evaluator and the camera-daemon safe-zone decision returned below.
+        int power = observedPower == null ? readVehiclePowerNow() : observedPower;
         ProximityEvaluator.Snapshot evaluated;
         JSONObject settings;
         long actionObserved;
@@ -508,7 +551,6 @@ public final class RemoteAccessApiHandler {
                 if (Double.isFinite(value) && value == Math.rint(value) && value >= -127 && value <= 20) raw = (int) value;
             }
             // Only a fresh, confirmed OFF observation can arm either platform.
-            int power = observedPower == null ? readVehiclePowerNow() : observedPower;
             boolean eligible = power == 0
                     && !UnifiedConfigManager.isVehicleOnOnlyMode()
                     && UnifiedConfigManager.isBluetoothKeepAliveEnabled();
@@ -598,9 +640,20 @@ public final class RemoteAccessApiHandler {
             logPhoneDiagnostic(phone, sample, evaluated, eligible, power, now);
             changed();
         }
+        // The safe-zone decision is computed in this camera-daemon process, which
+        // owns the loaded geometry and the confirmed-lock latch. AccSentryDaemon's
+        // watchdog must never infer it from its own process-local static state.
+        boolean safeZoneBluetoothDisable = computeParkedBluetoothSafeZoneDisable(power);
+        long safeZoneBluetoothDirectiveAtElapsedMs = SystemClock.elapsedRealtime();
+        synchronized (STATE) {
+            parkedBluetoothSafeZoneDisableDirective = safeZoneBluetoothDisable;
+            parkedBluetoothSafeZoneDirectiveAtElapsedMs = safeZoneBluetoothDirectiveAtElapsedMs;
+        }
         // Release the collector before readback. Confirmation must not delay
         // sampling beyond its freshness window. Reuse this existing HTTP worker.
-        HttpResponse.sendJson(out, new JSONObject().put("success", true).toString());
+        HttpResponse.sendJson(out, new JSONObject().put("success", true)
+                .put("safeZoneBluetoothDisable", safeZoneBluetoothDisable)
+                .put("safeZoneBluetoothDirectiveAtElapsedMs", safeZoneBluetoothDirectiveAtElapsedMs).toString());
         if (!actionSatisfied && (evaluated.arrivalCandidate || evaluated.lockCandidate
                 || evaluated.event != ProximityEvaluator.Event.NONE)) {
             try {
@@ -715,6 +768,8 @@ public final class RemoteAccessApiHandler {
         KeyFobEventEvaluator.Snapshot evaluated;
         KeyFobPresenceEvaluator.Snapshot presence;
         JSONObject settings;
+        // B5: door and lid edges release the key search's entry hold after a parked unlock.
+        ensureEntryDoorObserver();
         synchronized (STATE) {
             rememberNonce(authenticated.nonce, authenticated.timestampMs);
             refreshSettings();
@@ -728,8 +783,10 @@ public final class RemoteAccessApiHandler {
             try {
                 evaluated = keyFob.observe(observation, SystemClock.elapsedRealtime(),
                         !UnifiedConfigManager.isVehicleOnOnlyMode());
+                // Without edge observation no door counts as used: only the hold's time limit ends it.
                 presence = keyFobPresence.observe(presenceObservation, SystemClock.elapsedRealtime(),
-                        settings.optBoolean("keyFobLockEnabled") && !UnifiedConfigManager.isVehicleOnOnlyMode());
+                        settings.optBoolean("keyFobLockEnabled") && !UnifiedConfigManager.isVehicleOnOnlyMode(),
+                        entryDoorObserverRegistered ? lastEntryDoorEdgeElapsed : -1L);
                 if (settings.optBoolean("keyFobLockEnabled")
                         && hasFreshKeyFobApproach(SystemClock.elapsedRealtime())) {
                     keyFobPresence.vetoFreshApproach();
@@ -844,7 +901,7 @@ public final class RemoteAccessApiHandler {
         final String action, source, deviceName, eventMessage;
         final long observed, freshnessMs;
         final boolean requiresBluetooth;
-        private boolean safeZonesBound, safeZoneRestricted;
+        private boolean safeZonesBound, safeZoneRestricted, safeZoneLockBlockedInside;
         private ProximitySafeZonePolicy.Lease safeZoneLease;
         private String safeZoneFailure;
         ActionDecision(String action, String source, String deviceName, String eventMessage,
@@ -859,6 +916,8 @@ public final class RemoteAccessApiHandler {
         }
         abstract boolean sourceValid() throws Exception;
         void satisfied() throws Exception {}
+        /** A lock blocked only by a confident Inside fix; the source decides whether that arms anything. */
+        void lockBlockedInsideSafeZone(JSONObject live) throws Exception {}
         boolean quietSatisfied() throws Exception { return false; }
         boolean publishesTransition() { return true; }
         boolean sourceValidForDelayedActuation() throws Exception { return sourceValid(); }
@@ -882,6 +941,9 @@ public final class RemoteAccessApiHandler {
             ProximitySafeZonePolicy.Result result = safeZoneSnapshot(settings);
             safeZoneLease = result.lease(action);
             if (safeZoneLease == null) safeZoneFailure = safeZoneMessage(result.actionReason(action));
+            // Only a confident Inside fix with the parked-Bluetooth option on; boundary and unknown never count.
+            safeZoneLockBlockedInside = safeZoneLease == null && "lock".equals(action)
+                    && "inside_safe_zone".equals(result.actionReason(action)) && result.shouldDisableBluetooth();
             return safeZoneLease != null;
         }
         private boolean safeZonesCurrent() throws Exception {
@@ -918,6 +980,11 @@ public final class RemoteAccessApiHandler {
                                 String instance, long serial, String generation) throws Exception {
         JSONObject phone = RemoteAccessSettings.phone(settings, reading.address);
         boolean arriving = reading.arrivalCandidate || reading.event == ProximityEvaluator.Event.ARRIVAL;
+        if (!arriving && settings.optBoolean("parkedBluetoothSafeZoneEnabled")) {
+            synchronized (STATE) { parkedBluetoothExplicitOnOverride = false; }
+            try { registerDoorOpenObserver(BydDataCollector.getInstance()); }
+            catch (Throwable ignored) { /* Door-edge observation is fail-safe; lock confirmation still proceeds. */ }
+        }
         performDecision(new ActionDecision(
                 arriving ? "unlock" : "lock",
                 "bluetooth_proximity", phone == null ? "Trusted phone" : phone.optString("name", "Trusted phone"),
@@ -947,12 +1014,66 @@ public final class RemoteAccessApiHandler {
                 synchronized (STATE) {
                     refreshSettings();
                     PhoneState current = PHONES.get(reading.address);
-                    if (capturedEpisodeCurrent(current) && current.satisfiedEpisodeId != reading.episodeId) {
-                        current.satisfiedEpisodeId = reading.episodeId;
-                        current.signal.put("actionSatisfied", true);
-                        changed();
+                    if (capturedEpisodeCurrent(current)) {
+                        if ("lock".equals(action) && config.optBoolean("lockEnabled")
+                                && config.optBoolean("parkedBluetoothSafeZoneEnabled")
+                                && !parkedBluetoothExplicitOnOverride && lastObservedPower == 0) {
+                            parkedBluetoothLockConfirmed = true;
+                            parkedBluetoothDepartureOnly = false;
+                            parkedBluetoothLockConfirmedAtElapsedMs = SystemClock.elapsedRealtime();
+                            parkedBluetoothLockConfirmedScope = config + "|" + presenceModeGeneration;
+                            parkedBluetoothSafeZoneDisableDirective = false;
+                            parkedBluetoothSafeZoneDirectiveAtElapsedMs = -1;
+                        } else {
+                            parkedBluetoothLockConfirmed = false;
+                            parkedBluetoothDepartureOnly = false;
+                            parkedBluetoothLockConfirmedAtElapsedMs = -1;
+                            parkedBluetoothSafeZoneDisableDirective = false;
+                            parkedBluetoothSafeZoneDirectiveAtElapsedMs = -1;
+                        }
+                        if (current.satisfiedEpisodeId != reading.episodeId) {
+                            current.satisfiedEpisodeId = reading.episodeId;
+                            current.signal.put("actionSatisfied", true);
+                            changed();
+                        }
                     }
                 }
+            }
+            /**
+             * Arms the departure-only latch when the walk-away would have dispatched a lock but
+             * the lock is restricted inside this safe zone. Once per episode, so ticks never move it.
+             */
+            @Override void lockBlockedInsideSafeZone(JSONObject live) throws Exception {
+                if (!"lock".equals(action) || live.optBoolean("dryRun", true)
+                        || settings.optBoolean("dryRun", true) || !sourceValid()
+                        || !BluetoothProximityDecisionGuard.fresh(observed, SystemClock.elapsedRealtime(), freshnessMs)
+                        || readVehiclePowerNow() != 0 || UnifiedConfigManager.isVehicleOnOnlyMode()
+                        || !UnifiedConfigManager.isBluetoothKeepAliveEnabled()) return;
+                synchronized (STATE) {
+                    refreshSettings();
+                    PhoneState current = PHONES.get(reading.address);
+                    String episode = instance + "|" + reading.address + "|" + reading.episodeId;
+                    if (!capturedEpisodeCurrent(current) || current.satisfiedEpisodeId == reading.episodeId
+                            || !config.optBoolean("lockEnabled")
+                            || !config.optBoolean("restrictLockToOutsideSafeZones")
+                            || !config.optBoolean("parkedBluetoothSafeZoneEnabled")
+                            || parkedBluetoothExplicitOnOverride || lastObservedPower != 0
+                            || episode.equals(parkedBluetoothDepartureOnlyEpisode)) return;
+                    parkedBluetoothDepartureOnlyEpisode = episode;
+                    String scope = config + "|" + presenceModeGeneration;
+                    // A live latch of either flavour keeps its timestamp.
+                    if (parkedBluetoothLockConfirmed && parkedBluetoothLockConfirmedAtElapsedMs > 0
+                            && lastDoorOpenedElapsed < parkedBluetoothLockConfirmedAtElapsedMs
+                            && scope.equals(parkedBluetoothLockConfirmedScope)) return;
+                    parkedBluetoothLockConfirmed = true;
+                    parkedBluetoothDepartureOnly = true;
+                    parkedBluetoothLockConfirmedAtElapsedMs = SystemClock.elapsedRealtime();
+                    parkedBluetoothLockConfirmedScope = scope;
+                    parkedBluetoothSafeZoneDisableDirective = false;
+                    parkedBluetoothSafeZoneDirectiveAtElapsedMs = -1;
+                }
+                com.overdrive.app.daemon.CameraDaemon.log(
+                        "Proximity: parked Bluetooth latch set reason=walk_away_lock_restricted_in_safe_zone");
             }
             private boolean capturedEpisodeCurrent(PhoneState current) {
                 return current != null && config.optBoolean("enabled")
@@ -995,6 +1116,16 @@ public final class RemoteAccessApiHandler {
                              && (!locking || config.optBoolean("keyFobLockEnabled"))
                              && keyFob.decisionStillCurrent(reading, SystemClock.elapsedRealtime(), event)
                              && (!locking || lockConsensus(false, SystemClock.elapsedRealtime()));
+                }
+            }
+            @Override void satisfied() {
+                if (locking) return; // Key-fob locks do not arm the phone-walk-away latch.
+                synchronized (STATE) {
+                    parkedBluetoothLockConfirmed = false;
+                    parkedBluetoothDepartureOnly = false;
+                    parkedBluetoothLockConfirmedAtElapsedMs = -1;
+                    parkedBluetoothSafeZoneDisableDirective = false;
+                    parkedBluetoothSafeZoneDirectiveAtElapsedMs = -1;
                 }
             }
         }, settings);
@@ -1074,6 +1205,7 @@ public final class RemoteAccessApiHandler {
                 return;
             }
             if (!decision.bindSafeZones(live)) {
+                if (decision.safeZoneLockBlockedInside) decision.lockBlockedInsideSafeZone(live);
                 recordAction(action, "blocked", decision.blockedReason("Safe-zone restriction paused this action"));
                 return;
             }
@@ -1879,6 +2011,17 @@ public final class RemoteAccessApiHandler {
                 + " sinceOffMs=" + carry.sinceOffMs(observed));
     }
 
+    /** B5: door and lid edges for the key search's entry hold; idempotent, never throws. */
+    private static void ensureEntryDoorObserver() {
+        if (entryDoorObserverRegistered) return;
+        try {
+            BydDataCollector.getInstance().addDoorStateListener(ENTRY_DOOR_OBSERVER);
+            entryDoorObserverRegistered = true;
+        } catch (Throwable ignored) {
+            // No door counts as used then: after a parked unlock only the hold's time limit ends it.
+        }
+    }
+
     /** Door and lid edges for the switch-off carry-over's quiet window; idempotent, never throws. */
     private static void ensureDoorActivityObserver() {
         if (doorActivityObserverRegistered) return;
@@ -1954,6 +2097,12 @@ public final class RemoteAccessApiHandler {
 
     private static void reset(JSONObject next) throws Exception {
         pendingActuation = null;
+        parkedBluetoothLockConfirmed = false;
+        parkedBluetoothDepartureOnly = false;
+        parkedBluetoothLockConfirmedAtElapsedMs = -1;
+        parkedBluetoothSafeZoneDisableDirective = false;
+        parkedBluetoothSafeZoneDirectiveAtElapsedMs = -1;
+        parkedBluetoothExplicitOnOverride = false;
         JSONObject nextEffective = RemoteAccessSettings.effective(next);
         String nextModeGeneration = DiLink5Platform.currentActiveModeGeneration();
         // A radio-only change (the shared parked Bluetooth switch) keeps BOTH fob evaluators under
@@ -2133,6 +2282,16 @@ public final class RemoteAccessApiHandler {
                     .put("reason", !config.optBoolean("enabled") ? "disabled"
                             : latestObservation < 0 ? "waiting_for_collector" : "collector_stale");
         }
+        ProximitySafeZonePolicy.Result safeZones = safeZoneSnapshot(effectiveConfig);
+        boolean safeZoneBluetoothDisable = cachedParkedBluetoothSafeZoneDisable(lastObservedPower);
+        boolean walkAwayLockConfirmed, departureOnly;
+        synchronized (STATE) {
+            walkAwayLockConfirmed = parkedBluetoothLockConfirmed
+                    && parkedBluetoothLockConfirmedAtElapsedMs > 0
+                    && lastDoorOpenedElapsed < parkedBluetoothLockConfirmedAtElapsedMs
+                    && lastObservedPower == 0;
+            departureOnly = walkAwayLockConfirmed && parkedBluetoothDepartureOnly;
+        }
         return new JSONObject().put("success", true).put("sequence", sequence).put("sessionId", SESSION_ID)
                 .put("config", new JSONObject(effectiveConfig.toString()))
                 .put("savedConfig", new JSONObject(config.toString())).put("signal", value).put("signals", signals)
@@ -2143,7 +2302,14 @@ public final class RemoteAccessApiHandler {
                         .put("keyInsideLocked", RemoteAccessSettings.lockWithKeyInside(effectiveConfig)
                                 && KEY_INSIDE.latched()))
                 .put("bluetooth", BluetoothRadioStatusReader.cached())
-                .put("safeZones", safeZoneSnapshot(effectiveConfig).toJson())
+                .put("safeZones", safeZones.toJson())
+                .put("parkedBluetooth", new JSONObject()
+                        .put("safeZoneFeatureEnabled", effectiveConfig.optBoolean("lockEnabled")
+                                && effectiveConfig.optBoolean("keepBluetoothOn")
+                                && effectiveConfig.optBoolean("parkedBluetoothSafeZoneEnabled"))
+                        .put("walkAwayLockConfirmed", walkAwayLockConfirmed)
+                        .put("departureOnly", departureOnly)
+                        .put("safeZoneDisableRequested", safeZoneBluetoothDisable))
                 .put("devices", pairedDevices == null ? new JSONArray() : pairedDevices)
                 .put("events", events).put("lastAction", lastAction)
                 .put("allPhonesAway", allPhonesAway(now))
@@ -2581,11 +2747,166 @@ public final class RemoteAccessApiHandler {
         }
     }
 
+    /** Register door edges for the optional parked-radio latch without marking an unlock dispatch. */
+    private static void registerDoorOpenObserver(BydDataCollector collector) {
+        if (DiLink5Platform.isSelected() || doorOpenObserverRegistered) return;
+        try {
+            collector.addDoorStateListener(DOOR_OPEN_OBSERVER);
+            doorOpenObserverRegistered = true;
+        } catch (Throwable ignored) {
+            // Without door edges the safe-zone override remains unavailable.
+        }
+    }
+
+    /** An explicit user/automation Bluetooth-ON command supersedes the parked safe-zone latch. */
+    public static void noteBluetoothExplicitlyEnabled() {
+        synchronized (STATE) {
+            parkedBluetoothLockConfirmed = false;
+            parkedBluetoothDepartureOnly = false;
+            parkedBluetoothLockConfirmedAtElapsedMs = -1;
+            parkedBluetoothSafeZoneDisableDirective = false;
+            parkedBluetoothSafeZoneDirectiveAtElapsedMs = -1;
+            parkedBluetoothExplicitOnOverride = true;
+        }
+    }
+
+    /**
+     * Only this process may authorize parked Bluetooth suppression: it owns the
+     * confirmed phone-lock latch, selected zone geometry and GPS snapshots.
+     * Unknown power/location/door/lock state always returns the normal keep-alive path.
+     */
+    private static boolean computeParkedBluetoothSafeZoneDisable(int power) {
+        if (power != 0) {
+            synchronized (STATE) {
+                parkedBluetoothLockConfirmed = false;
+                parkedBluetoothDepartureOnly = false;
+                parkedBluetoothLockConfirmedAtElapsedMs = -1;
+                parkedBluetoothSafeZoneDisableDirective = false;
+                parkedBluetoothSafeZoneDirectiveAtElapsedMs = -1;
+                parkedBluetoothExplicitOnOverride = false;
+            }
+            return false;
+        }
+        final JSONObject settingsSnapshot;
+        final long lockConfirmedAt;
+        final boolean departureOnly;
+        synchronized (STATE) {
+            try {
+                refreshSettings();
+                if (!config.optBoolean("enabled") || !config.optBoolean("lockEnabled")
+                        || !config.optBoolean("keepBluetoothOn")
+                        || !config.optBoolean("parkedBluetoothSafeZoneEnabled")
+                        || parkedBluetoothExplicitOnOverride
+                        || UnifiedConfigManager.isVehicleOnOnlyMode()
+                        || !parkedBluetoothLockConfirmed || lastObservedPower != 0
+                        || parkedBluetoothLockConfirmedAtElapsedMs <= 0)
+                    return false;
+                if (!(config + "|" + presenceModeGeneration).equals(parkedBluetoothLockConfirmedScope)) {
+                    // Any settings or mode change since the walk-away lock voids it (the old reset() hook).
+                    parkedBluetoothLockConfirmed = false;
+                    parkedBluetoothDepartureOnly = false;
+                    parkedBluetoothLockConfirmedAtElapsedMs = -1;
+                    return false;
+                }
+                if (RemoteAccessSettings.lockWithKeyInside(config) && KEY_INSIDE.latched())
+                    return false;
+                lockConfirmedAt = parkedBluetoothLockConfirmedAtElapsedMs;
+                departureOnly = parkedBluetoothDepartureOnly;
+                if (lastDoorOpenedElapsed >= lockConfirmedAt) {
+                    parkedBluetoothLockConfirmed = false;
+                    parkedBluetoothDepartureOnly = false;
+                    parkedBluetoothLockConfirmedAtElapsedMs = -1;
+                    return false;
+                }
+                settingsSnapshot = new JSONObject(effectiveConfig.toString());
+            } catch (Throwable unavailable) {
+                return false;
+            }
+        }
+        // A departure-only latch has no lock to lose, so door edges are its return signal on every platform.
+        if ((departureOnly || !DiLink5Platform.isSelected()) && !doorOpenObserverRegistered) return false;
+        // Verify the live vehicle before consulting GPS so an unlock/door-open cycle
+        // outside the selected zones also invalidates the old walk-away confirmation.
+        if (departureOnly ? !parkedClosuresShut() : !parkedVehicleStillLocked()) {
+            synchronized (STATE) {
+                parkedBluetoothLockConfirmed = false;
+                parkedBluetoothDepartureOnly = false;
+                parkedBluetoothLockConfirmedAtElapsedMs = -1;
+            }
+            return false;
+        }
+        ProximitySafeZonePolicy.Result safeZones = safeZoneSnapshot(settingsSnapshot);
+        if (!safeZones.shouldDisableBluetooth()) return false;
+        synchronized (STATE) {
+            try {
+                refreshSettings();
+                if (!parkedBluetoothLockConfirmed || lastObservedPower != 0
+                        || parkedBluetoothLockConfirmedAtElapsedMs != lockConfirmedAt
+                        || parkedBluetoothDepartureOnly != departureOnly
+                        || config.optLong("revision") != settingsSnapshot.optLong("revision")) return false;
+                if (lastDoorOpenedElapsed >= lockConfirmedAt) {
+                    parkedBluetoothLockConfirmed = false;
+                    parkedBluetoothDepartureOnly = false;
+                    parkedBluetoothLockConfirmedAtElapsedMs = -1;
+                    return false;
+                }
+                return safeZones.shouldDisableBluetooth();
+            } catch (Throwable unavailable) {
+                return false;
+            }
+        }
+    }
+
+    /** Read live lock and all bodywork closures outside STATE; unavailable data fails open. */
+    private static boolean parkedVehicleStillLocked() {
+        try {
+            BydDataCollector collector = BydDataCollector.getInstance();
+            int lockState = DiLink5Platform.isSelected()
+                    ? collector.readDiLink5GateDoorLockEvidence().state
+                    : collector.readDoorLockState();
+            if (lockState != BydDataCollector.DOOR_STATE_LOCK) return false;
+            return parkedClosuresShut();
+        } catch (Throwable unavailable) {
+            return false;
+        }
+    }
+
+    /** All six bodywork closures read shut; the lock state is not read. Unavailable data fails open. */
+    private static boolean parkedClosuresShut() {
+        try {
+            int[] doors = BydDataCollector.getInstance().readAllDoorOpenStates();
+            return doors != null && doors.length >= 6
+                    && DiLink5GateActuationPolicy.doorBlockReason(doors) == null;
+        } catch (Throwable unavailable) {
+            return false;
+        }
+    }
+
+    /** Status is a short-lived snapshot of the last camera-daemon relay decision. */
+    private static boolean cachedParkedBluetoothSafeZoneDisable(int power) {
+        if (power != 0) return false;
+        synchronized (STATE) {
+            long age = SystemClock.elapsedRealtime() - parkedBluetoothSafeZoneDirectiveAtElapsedMs;
+            return parkedBluetoothSafeZoneDisableDirective
+                    && parkedBluetoothSafeZoneDirectiveAtElapsedMs >= 0
+                    && age >= 0 && age <= 15_000L
+                    && config.optBoolean("enabled") && config.optBoolean("lockEnabled")
+                    && config.optBoolean("keepBluetoothOn")
+                    && config.optBoolean("parkedBluetoothSafeZoneEnabled")
+                    && !UnifiedConfigManager.isVehicleOnOnlyMode()
+                    && parkedBluetoothLockConfirmed
+                    && parkedBluetoothLockConfirmedAtElapsedMs > 0
+                    && lastObservedPower == 0
+                    && lastDoorOpenedElapsed < parkedBluetoothLockConfirmedAtElapsedMs;
+        }
+    }
+
     /** Existing in-memory geometry and GPS only; never starts a GPS service or observer. */
     private static ProximitySafeZonePolicy.Result safeZoneSnapshot(JSONObject settings) {
         boolean master = settings.optBoolean("enabled");
         boolean lock = settings.optBoolean("restrictLockToOutsideSafeZones");
         boolean unlock = settings.optBoolean("restrictUnlockToOutsideSafeZones");
+        boolean bluetooth = settings.optBoolean("parkedBluetoothSafeZoneEnabled");
         java.util.List<String> ids = new java.util.ArrayList<>();
         JSONArray selected = settings.optJSONArray("proximitySafeZoneIds");
         if (selected != null) for (int i = 0; i < selected.length(); i++)
@@ -2600,7 +2921,7 @@ public final class RemoteAccessApiHandler {
                 zones.add(new ProximitySafeZonePolicy.Zone(zone.id, zone.name,
                         zone.latitude, zone.longitude, zone.radiusMeters, zone.geometryValid));
             }
-            if (master && (lock || unlock)) {
+            if (master && (lock || unlock || bluetooth)) {
                 com.overdrive.app.monitor.GpsMonitor.GpsFixSnapshot fix =
                         com.overdrive.app.monitor.GpsMonitor.getInstance().getFixSnapshot();
                 if (fix != null && fix.hasLocation())
@@ -2612,7 +2933,7 @@ public final class RemoteAccessApiHandler {
             parked = null;
             zones.clear();
         }
-        return ProximitySafeZonePolicy.evaluate(master, lock, unlock, ids, zones, position, parked);
+        return ProximitySafeZonePolicy.evaluate(master, lock, unlock, bluetooth, ids, zones, position, parked);
     }
 
     private static String safeZoneMessage(String reason) {

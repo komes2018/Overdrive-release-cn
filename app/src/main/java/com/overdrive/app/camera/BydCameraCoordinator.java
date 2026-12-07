@@ -350,8 +350,30 @@ public class BydCameraCoordinator {
             // EVT_TYPE_ERR — generic camera error
             logger.warn("Camera HAL error event: " + eventType);
         } else if (eventType != 0 && eventType != 1001) {
-            logger.info("Camera event: " + eventType);
+            logInfoEvent(eventType);
         }
+    }
+
+    /**
+     * #1911: on BYD100F in SurfaceTexture mode the HAL repeats events 3 and 5 about 10 times a
+     * second, which filled most of a 1.5 MB log upload. The first event of each type, the first
+     * after 30 s of silence (a burst marks the moment a stream stops) and any change still log;
+     * plain repeats become one count line per minute. Event 1008 always logs.
+     */
+    private final com.overdrive.app.logging.LogFloodGate infoEventGate =
+            new com.overdrive.app.logging.LogFloodGate(60_000L, 30_000L, 32);
+
+    private void logInfoEvent(int eventType) {
+        if (eventType == 1008) {
+            logger.info("Camera event: " + eventType);
+            return;
+        }
+        com.overdrive.app.logging.LogFloodGate.Verdict verdict = infoEventGate.offer(
+                String.valueOf(eventType), "", System.nanoTime() / 1_000_000L);
+        if (verdict.summary != null) {
+            logger.info("Camera events repeated: " + verdict.summary);
+        }
+        if (verdict.log) logger.info("Camera event: " + eventType);
     }
 
     // ==================== Proper Camera Cleanup ====================

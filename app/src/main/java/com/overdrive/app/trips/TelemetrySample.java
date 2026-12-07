@@ -46,6 +46,17 @@ public class TelemetrySample {
     }
 
     /**
+     * Whether a lat/lon pair is a plausible on-disk GPS fix for map traces.
+     * Mirrors the trip-detail map filter in trips.js (0,0 = no fix; reject OOB).
+     */
+    public static boolean hasGpsFix(double lat, double lon) {
+        if (lat == 0.0 || lon == 0.0) return false;
+        if (!Double.isFinite(lat) || !Double.isFinite(lon)) return false;
+        if (Math.abs(lat) > 90.0 || Math.abs(lon) > 180.0) return false;
+        return true;
+    }
+
+    /**
      * Serialize to JSON with compact keys for storage.
      * Keys: t, s, a, b, bp, g, la, lo, al, va, am
      * "va"/"am" are written only when informative (va > 0 / am == true) to keep
@@ -60,10 +71,12 @@ public class TelemetrySample {
             json.put("b", brakePedalPercent);
             json.put("bp", brakePedalPressed);
             json.put("g", gearMode);
-            json.put("la", lat);
-            json.put("lo", lon);
-            json.put("al", altitude);
-            if (verticalAccuracyM > 0) json.put("va", verticalAccuracyM);
+            json.put("la", Double.isFinite(lat) ? lat : 0.0);
+            json.put("lo", Double.isFinite(lon) ? lon : 0.0);
+            json.put("al", Double.isFinite(altitude) ? altitude : 0.0);
+            if (Double.isFinite(verticalAccuracyM) && verticalAccuracyM > 0) {
+                json.put("va", verticalAccuracyM);
+            }
             if (altitudeIsMsl) json.put("am", true);
         } catch (Exception e) {
             // JSONObject.put only throws on null key, which won't happen here
