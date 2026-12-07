@@ -37,19 +37,21 @@ public class CellularRelaySecurityTest {
     }
 
     @Test
-    public void authTokenIsRequiredAndConstantTimeCompared() {
+    public void authTokenIsRequiredAndConstantTimeCompared() throws Exception {
         CellularRelay relay = CellularRelay.INSTANCE;
-        String old = relay.authToken;
+        java.lang.reflect.Field field = CellularRelay.class.getDeclaredField("authToken");
+        field.setAccessible(true);
+        String old = (String) field.get(relay);
         try {
-            relay.authToken = "s3cret-token";
+            field.set(relay, "s3cret-token");
             assertTrue(relay.authTokenMatches("s3cret-token"));
             assertFalse(relay.authTokenMatches("s3cret-tokem"));
             assertFalse(relay.authTokenMatches(null));
             assertFalse(relay.authTokenMatches(""));
-            relay.authToken = null;
+            field.set(relay, null);
             assertTrue(relay.authTokenMatches("anything")); // auth disabled only when unconfigured
         } finally {
-            relay.authToken = old;
+            field.set(relay, old);
         }
     }
 

@@ -548,6 +548,11 @@ public class Automations {
         }
     }
 
+    /** True while the current thread is executing inside {@link #runSilentSeed(Runnable)}. */
+    public static boolean isSilentSeedActive() {
+        return Boolean.TRUE.equals(SILENT_SEED.get());
+    }
+
     /**
      * Run a list of actions in order, re-entrantly: a control-flow action's
      * {@code trigger} calls back here with its child list, so loops / if-branches /
