@@ -3,6 +3,7 @@ package com.overdrive.app.services
 import android.os.FileObserver
 import android.util.Log
 import com.overdrive.app.config.UnifiedConfigManager
+import com.overdrive.app.overlay.ClimateHudOverlay
 import com.overdrive.app.util.DaemonHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
@@ -124,7 +125,12 @@ object KeyMapDispatcher {
      *  doubleWindowMs is the user-tunable single-vs-double disambiguation window
      *  (falls back to DOUBLE_WINDOW_MS when unset), captured per-snapshot so a live
      *  edit propagates on the next refresh without a restart. */
-    private class Snapshot(val enabled: Boolean, val bindings: List<JSONObject>, val doubleWindowMs: Long)
+    private class Snapshot(
+        val enabled: Boolean,
+        val bindings: List<JSONObject>,
+        val doubleWindowMs: Long,
+        val climateModal: ClimateModalStateMachine.Config
+    )
 
     @Volatile private var cache: Snapshot? = null
     @Volatile private var foregroundPackage: String? = null
@@ -132,6 +138,13 @@ object KeyMapDispatcher {
     // Separate timestamp for the coarse re-enable poll (see maybeRefreshSlow), so
     // the disabled-state backstop throttles independently of the enabled hot path.
     @Volatile private var lastReenableKickMs = 0L
+
+    private val climateModalState = ClimateModalStateMachine()
+    private var climateModalEpoch = 0L
+    @Volatile private var hudTempSetpoint: Int? = null
+    @Volatile private var hudTempIsFahrenheit: Boolean? = null
+    @Volatile private var hudFanLevel: Int? = null
+    @Volatile private var hudAcOn: Boolean? = null
 
     // Pending single-press actions awaiting the disambiguation window, keyed by
     // keycode. Guarded by `this`. A scheduled task fires the single unless it is
@@ -449,6 +462,53 @@ object KeyMapDispatcher {
         if (!snap.enabled) { maybeRefreshSlow(); return false }
         // Enabled hot path — keep the ~2s freshness so a live binding edit lands fast.
         maybeRefresh() // async, throttled — never touches disk on this thread
+
+        val cmNowMs = System.currentTimeMillis()
+        var expiredDuringKey = false
+        val cmDecision = synchronized(this) {
+            val wasActive = climateModalState.active
+            val decision = climateModalState.onKey(
+                snap.climateModal,
+                keyCode,
+                isDown,
+                repeatCount,
+                cmNowMs,
+                snap.doubleWindowMs
+            )
+            if (wasActive && !climateModalState.active
+                && decision !is ClimateModalStateMachine.Decision.ExitModal) {
+                expiredDuringKey = true
+            }
+            decision
+        }
+        if (expiredDuringKey) {
+            ClimateHudOverlay.dismiss()
+        }
+        when (cmDecision) {
+            is ClimateModalStateMachine.Decision.ConsumeOnly -> return true
+            is ClimateModalStateMachine.Decision.EnterModal -> {
+                scheduleClimateModalTimeout(cmDecision.timeoutMs)
+                ClimateHudOverlay.show()
+                hydrateClimateHud()
+                return true
+            }
+            is ClimateModalStateMachine.Decision.ExitModal -> {
+                synchronized(this) { climateModalEpoch++ }
+                ClimateHudOverlay.dismiss()
+                return true
+            }
+            is ClimateModalStateMachine.Decision.StepTemp -> {
+                scheduleClimateModalTimeout(cmDecision.timeoutMs)
+                stepClimateTemp(cmDecision.delta)
+                return true
+            }
+            is ClimateModalStateMachine.Decision.StepFan -> {
+                scheduleClimateModalTimeout(cmDecision.timeoutMs)
+                stepClimateFan(cmDecision.delta)
+                return true
+            }
+            is ClimateModalStateMachine.Decision.PassThrough -> Unit
+        }
 
         // If an ineligible camera binding already passed a DOWN to the OEM, keep
         // passing the remainder of that firmware burst even if the first DOWN
@@ -824,7 +884,15 @@ object KeyMapDispatcher {
             for (i in 0 until arr.length()) {
                 arr.optJSONObject(i)?.let { list.add(it) }
             }
-            cache = Snapshot(enabled, list, UnifiedConfigManager.getKeymapDoubleTapWindowMs())
+            val cmConfig = ClimateModalStateMachine.Config.fromJson(
+                UnifiedConfigManager.getKeymapClimateModal()
+            )
+            cache = Snapshot(
+                enabled,
+                list,
+                UnifiedConfigManager.getKeymapDoubleTapWindowMs(),
+                cmConfig
+            )
             // Lazily toggle the instant-propagation watcher off this refresh so a
             // disabled feature holds no inotify watch (zero observer-thread wakes)
             // while an enabled one still gets the moment-the-daemon-writes push.
@@ -841,7 +909,15 @@ object KeyMapDispatcher {
             // should not still fire. Compute the set of keycodes that still have an
             // enabled long, then drop any tracked entry outside it (all of them when
             // the feature is now disabled). Guarded by `this`, same monitor as onKey.
+            var dismissClimateHud = false
             synchronized(this) {
+                if (!enabled || !cmConfig.enabled) {
+                    if (climateModalState.active) {
+                        dismissClimateHud = true
+                    }
+                    climateModalEpoch++
+                    climateModalState.reset(clearConsumedUp = false)
+                }
                 if (!enabled) {
                     pending.clear(); pendingEpoch.clear(); suppressLongUntilUp.clear()
                     // Drop DOWN timestamps and the completed-cycle flags too: a
@@ -869,6 +945,9 @@ object KeyMapDispatcher {
                     val gone = pendingEpoch.keys.filter { it !in liveKeys }
                     for (k in gone) { pending.remove(k); pendingEpoch.remove(k) }
                 }
+            }
+            if (dismissClimateHud) {
+                ClimateHudOverlay.dismiss()
             }
         } catch (t: Throwable) {
             Log.w(TAG, "keymap refresh failed: ${t.message}")
@@ -900,8 +979,175 @@ object KeyMapDispatcher {
             nativeCameraPassThroughUntilMs.clear()
             nativeCameraDefaultGesture.clear()
             injectGuard.clear(); injectGuardUntilMs.clear()
+            climateModalEpoch++
+            climateModalState.reset(clearConsumedUp = true)
         }
         foregroundPackage = null
+        ClimateHudOverlay.dismiss()
+    }
+
+    private fun scheduleClimateModalTimeout(timeoutMs: Long) {
+        val myEpoch = synchronized(this) { ++climateModalEpoch }
+        scheduler.schedule({
+            val expired = synchronized(this) {
+                if (climateModalEpoch == myEpoch) {
+                    climateModalState.expireIfDue(System.currentTimeMillis()) ||
+                        !climateModalState.active
+                } else {
+                    false
+                }
+            }
+            if (expired) {
+                ClimateHudOverlay.dismiss()
+            }
+        }, timeoutMs, TimeUnit.MILLISECONDS)
+    }
+
+    private fun hydrateClimateHud() {
+        io.submit {
+            var conn: java.net.HttpURLConnection? = null
+            try {
+                conn = DaemonHttpClient.open("/api/vehicle/state", "GET", 1500, 2500)
+                if (conn.responseCode !in 200..299) return@submit
+                val body = conn.inputStream?.bufferedReader()?.use { it.readText() } ?: return@submit
+                val root = JSONObject(body)
+                val climate = root.optJSONObject("climate") ?: return@submit
+                val acOn = if (climate.has("acOn")) climate.optBoolean("acOn", false) else null
+                val fan = if (climate.has("fanLevel")) climate.optInt("fanLevel", -1) else -1
+                val isF = if (climate.has("tempUnit")) climate.optInt("tempUnit", 1) == 0 else hudTempIsFahrenheit
+                val spC = if (climate.has("setpointDriver")) climate.optInt("setpointDriver", -1) else -1
+                val temp = when {
+                    spC <= 0 -> hudTempSetpoint
+                    isF == true -> Math.round(spC * 9.0 / 5.0 + 32.0).toInt()
+                    else -> spC
+                }
+                val resolvedFan = if (fan in 0..7) fan else hudFanLevel
+                hudTempSetpoint = temp
+                hudTempIsFahrenheit = isF
+                hudFanLevel = resolvedFan
+                hudAcOn = acOn ?: hudAcOn
+                ClimateHudOverlay.updateValues(
+                    tempSetpoint = hudTempSetpoint,
+                    tempIsFahrenheit = hudTempIsFahrenheit,
+                    fanLevel = hudFanLevel,
+                    acOn = hudAcOn,
+                    statusNote = "",
+                    highlightField = null
+                )
+            } catch (t: Throwable) {
+                Log.w(TAG, "hydrateClimateHud failed: ${t.message}")
+            } finally {
+                try { conn?.disconnect() } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    private fun stepClimateTemp(delta: Int) {
+        io.submit {
+            var conn: java.net.HttpURLConnection? = null
+            try {
+                val payload = JSONObject().put("action", "step_temp").put("delta", delta)
+                conn = DaemonHttpClient.open("/api/vehicle/climate", "POST", 1500, 3000)
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(payload.toString().toByteArray()) }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val body = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+                val resp = JSONObject(body)
+                if (code in 200..299 && resp.optBoolean("success", false)) {
+                    val setpoint = resp.optInt("setpoint", -1)
+                    if (setpoint > 0) {
+                        val isF = when (setpoint) {
+                            in 64..91 -> true
+                            in 17..33 -> false
+                            else -> hudTempIsFahrenheit
+                        }
+                        hudTempSetpoint = setpoint
+                        hudTempIsFahrenheit = isF
+                    }
+                    val unitStr = if (hudTempIsFahrenheit == true) "°F" else "°C"
+                    val note = if (hudTempSetpoint != null) {
+                        "${if (delta > 0) "▲" else "▼"} ${hudTempSetpoint}$unitStr"
+                    } else {
+                        if (delta > 0) "▲ +1" else "▼ -1"
+                    }
+                    ClimateHudOverlay.updateValues(
+                        tempSetpoint = hudTempSetpoint,
+                        tempIsFahrenheit = hudTempIsFahrenheit,
+                        fanLevel = hudFanLevel,
+                        acOn = hudAcOn,
+                        statusNote = note,
+                        highlightField = "temp"
+                    )
+                } else {
+                    val err = resp.optString("error", resp.optString("message", "HTTP $code"))
+                    ClimateHudOverlay.updateValues(
+                        tempSetpoint = hudTempSetpoint,
+                        tempIsFahrenheit = hudTempIsFahrenheit,
+                        fanLevel = hudFanLevel,
+                        acOn = hudAcOn,
+                        statusNote = err,
+                        highlightField = "temp"
+                    )
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "stepClimateTemp failed: ${t.message}")
+            } finally {
+                try { conn?.disconnect() } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    private fun stepClimateFan(delta: Int) {
+        io.submit {
+            var conn: java.net.HttpURLConnection? = null
+            try {
+                val payload = JSONObject().put("action", "step_fan").put("delta", delta)
+                conn = DaemonHttpClient.open("/api/vehicle/climate", "POST", 1500, 3000)
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(payload.toString().toByteArray()) }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val body = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+                val resp = JSONObject(body)
+                if (code in 200..299 && resp.optBoolean("success", false)) {
+                    val fan = resp.optInt("fanLevel", -1)
+                    if (fan in 0..7) {
+                        hudFanLevel = fan
+                        if (fan > 0) hudAcOn = true
+                    }
+                    val note = if (hudFanLevel != null) {
+                        "${if (delta > 0) "▲" else "▼"} ${hudFanLevel}/7"
+                    } else {
+                        if (delta > 0) "▲ +1" else "▼ -1"
+                    }
+                    ClimateHudOverlay.updateValues(
+                        tempSetpoint = hudTempSetpoint,
+                        tempIsFahrenheit = hudTempIsFahrenheit,
+                        fanLevel = hudFanLevel,
+                        acOn = hudAcOn,
+                        statusNote = note,
+                        highlightField = "fan"
+                    )
+                } else {
+                    val err = resp.optString("error", resp.optString("message", "HTTP $code"))
+                    ClimateHudOverlay.updateValues(
+                        tempSetpoint = hudTempSetpoint,
+                        tempIsFahrenheit = hudTempIsFahrenheit,
+                        fanLevel = hudFanLevel,
+                        acOn = hudAcOn,
+                        statusNote = err,
+                        highlightField = "fan"
+                    )
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "stepClimateFan failed: ${t.message}")
+            } finally {
+                try { conn?.disconnect() } catch (_: Throwable) {}
+            }
+        }
     }
 
     /**

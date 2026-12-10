@@ -36,6 +36,17 @@ public class VehicleActuatorBridgeCommandResultTest {
     }
 
     @Test
+    public void relativeFanStepResultReturnsToTheCallingProcess() {
+        VehicleCommandRouter.ClimateStepFanCommand command =
+                new VehicleCommandRouter.ClimateStepFanCommand(1);
+
+        VehicleActuatorBridge.applyDiLink5CommandResult(
+                command, BydVehicleData.UNAVAILABLE, 5);
+
+        assertEquals(5, command.resultFanLevel);
+    }
+
+    @Test
     public void authoritativeAccCannotOutliveItsSafetyLease() {
         assertEquals(15_000L,
                 VehicleActuatorBridge.capDeadlineToAccFreshness(

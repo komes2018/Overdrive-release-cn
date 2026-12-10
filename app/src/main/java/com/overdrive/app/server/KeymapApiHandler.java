@@ -253,7 +253,11 @@ public final class KeymapApiHandler {
         } catch (Throwable t) {
             bindingCount = 0;
         }
-        if (!enabled || bindingCount == 0) {
+        boolean climateModalEnabled = false;
+        try {
+            climateModalEnabled = com.overdrive.app.config.UnifiedConfigManager.isKeymapClimateModalEnabled();
+        } catch (Throwable ignored) {}
+        if (!enabled || (bindingCount == 0 && !climateModalEnabled)) {
             // Feature off or nothing to fire — the a11y bind is irrelevant to key
             // mapping, so don't supervise it (process keep-alive is separately
             // covered by DaemonKeepaliveService). Reset so a later enable starts fresh.
@@ -454,6 +458,7 @@ public final class KeymapApiHandler {
                 com.overdrive.app.config.UnifiedConfigManager.getKeymapDoubleTapWindowMs());
         resp.put("bindings", section.optJSONArray("bindings") != null
                 ? section.optJSONArray("bindings") : new org.json.JSONArray());
+        resp.put("climateModal", normalizeClimateModalConfig(section.optJSONObject("climateModal")));
         resp.put("a11yEnabled", a11yOn);
         resp.put("a11yBound", a11yBound);
         resp.put("a11yPending", a11yOn && !a11yBound);
@@ -563,6 +568,15 @@ public final class KeymapApiHandler {
         // above (and again at fire time) because a malformed action would still
         // consume its physical key while doing nothing.
         section.put("bindings", bindings);
+        if (req.has("climateModal")) {
+            section.put("climateModal", normalizeClimateModalConfig(req.optJSONObject("climateModal")));
+        } else {
+            JSONObject existingCm = com.overdrive.app.config.UnifiedConfigManager.getKeymap()
+                    .optJSONObject("climateModal");
+            if (existingCm != null) {
+                section.put("climateModal", normalizeClimateModalConfig(existingCm));
+            }
+        }
 
         boolean ok = com.overdrive.app.config.UnifiedConfigManager.setKeymap(section);
         boolean restartRequired = false;
@@ -1067,6 +1081,33 @@ public final class KeymapApiHandler {
                 return r;
             }
         }
+    }
+
+    /**
+     * Normalize steering-wheel climate modal config with safe defaults and bounds.
+     * Defaults: Mode (289, single) enters/exits HUD; Vol+/Vol- (291/292) step temp;
+     * Next/Prev (87/88) step fan; 6s inactivity timeout (clamped 3..15s).
+     */
+    public static JSONObject normalizeClimateModalConfig(JSONObject raw) throws org.json.JSONException {
+        JSONObject out = new JSONObject();
+        out.put("enabled", raw != null && raw.optBoolean("enabled", false));
+        out.put("triggerKeycode", clampKeycode(raw, "triggerKeycode", 289));
+        String press = raw != null ? raw.optString("triggerPressType", "single") : "single";
+        out.put("triggerPressType", "double".equals(press) ? "double" : "single");
+        out.put("tempUpKeycode", clampKeycode(raw, "tempUpKeycode", 291));
+        out.put("tempDownKeycode", clampKeycode(raw, "tempDownKeycode", 292));
+        out.put("fanUpKeycode", clampKeycode(raw, "fanUpKeycode", 87));
+        out.put("fanDownKeycode", clampKeycode(raw, "fanDownKeycode", 88));
+        int timeoutSec = raw != null ? raw.optInt("timeoutSec", 6) : 6;
+        out.put("timeoutSec", Math.max(3, Math.min(15, timeoutSec)));
+        return out;
+    }
+
+    private static int clampKeycode(JSONObject raw, String key, int fallback) {
+        if (raw == null || !raw.has(key)) return fallback;
+        int code = raw.optInt(key, fallback);
+        if (code < 0 || code > 1000) return fallback;
+        return code;
     }
 
     private static String validateManualClipBindings(org.json.JSONArray bindings) {

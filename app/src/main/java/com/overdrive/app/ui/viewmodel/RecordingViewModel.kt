@@ -10,7 +10,10 @@ import androidx.lifecycle.MutableLiveData
 import com.overdrive.app.client.CameraDaemonClient
 import com.overdrive.app.logging.LogManager
 import com.overdrive.app.ui.util.PreferencesManager
+import com.overdrive.app.util.DaemonHttpClient
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -159,7 +162,7 @@ class RecordingViewModel(app: Application) : AndroidViewModel(app) {
     fun updateStorageInfo() {
         if (storageExecutor.isShutdown) return
         storageExecutor.execute {
-            val info = try {
+            val info = fetchDaemonStorageInfo() ?: try {
                 val storageManager = com.overdrive.app.storage.StorageManager.getInstance()
                 val used = storageManager.recordingsSize
                 val stat = StatFs(storageManager.recordingsPath)
@@ -172,6 +175,26 @@ class RecordingViewModel(app: Application) : AndroidViewModel(app) {
                 fallbackStorageInfo()
             }
             _storageInfo.postValue(info)
+        }
+    }
+
+    private fun fetchDaemonStorageInfo(): StorageInfo? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = DaemonHttpClient.open("/api/settings/storage", "GET", 1500, 3000)
+            if (conn.responseCode !in 200..299) {
+                null
+            } else {
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                parseDaemonStorageInfo(JSONObject(body))
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            try {
+                conn?.disconnect()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -229,4 +252,34 @@ class RecordingViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+}
+
+internal fun parseDaemonStorageInfo(json: JSONObject): RecordingViewModel.StorageInfo? {
+    if (!json.optBoolean("success", false)) return null
+    val recActive = json.optString("recordingsStorageTypeActive", "INTERNAL").uppercase(Locale.ROOT)
+    val survActive = json.optString("surveillanceStorageTypeActive", "INTERNAL").uppercase(Locale.ROOT)
+    val usbOk = json.optBoolean("usbAvailable", false)
+    val sdOk = json.optBoolean("sdCardAvailable", false)
+
+    val (availableBytes, totalBytes) = when {
+        recActive == "USB" && usbOk ->
+            json.optLong("usbFreeSpace", 0L) to json.optLong("usbTotalSpace", 0L)
+        recActive == "SD_CARD" && sdOk ->
+            json.optLong("sdCardFreeSpace", 0L) to json.optLong("sdCardTotalSpace", 0L)
+        survActive == "USB" && usbOk ->
+            json.optLong("usbFreeSpace", 0L) to json.optLong("usbTotalSpace", 0L)
+        survActive == "SD_CARD" && sdOk ->
+            json.optLong("sdCardFreeSpace", 0L) to json.optLong("sdCardTotalSpace", 0L)
+        else ->
+            json.optLong("internalFreeSpace", 0L) to json.optLong("internalTotalSpace", 0L)
+    }
+
+    if (totalBytes <= 0L) return null
+    val usedBytes = json.optLong("recordingsSize", 0L).coerceAtLeast(0L) +
+        json.optLong("surveillanceSize", 0L).coerceAtLeast(0L)
+    return RecordingViewModel.StorageInfo(
+        usedBytes = usedBytes,
+        availableBytes = availableBytes.coerceAtLeast(0L),
+        totalBytes = totalBytes,
+    )
 }

@@ -7422,10 +7422,10 @@ public class CameraDaemon {
     private static void startAccOffSdMountAsync(
             com.overdrive.app.storage.StorageManager storage) {
         if (!accOffSdMountInFlight.compareAndSet(false, true)) {
-            log("ACC OFF: SD force mount already in flight — not stacking another worker");
+            log("ACC OFF: external storage force mount already in flight — not stacking another worker");
             return;
         }
-        log("FORCE mounting SD card (ACC OFF, SD card configured for storage)...");
+        log("FORCE mounting external storage (ACC OFF, SD/USB configured for storage)...");
         try {
             Thread worker = new Thread(() -> {
                 try {
@@ -7433,14 +7433,14 @@ public class CameraDaemon {
                     // treat a slow mount as "slow storage", never "wedged HAL"
                     // (see ACC_STORAGE_PHASE_THREADS).
                     enterAccStoragePhase();
-                    if (storage.ensureSdCardMounted(true)) {
-                        log("SD card force mounted (ACC OFF, async)");
+                    if (storage.remountExternalOnAccOff()) {
+                        log("External storage force mounted (ACC OFF, async)");
                     } else {
-                        log("WARNING: ACC-OFF SD force mount incomplete - using internal"
+                        log("WARNING: ACC-OFF external storage force mount incomplete - using internal"
                             + " storage until VolumeWatchdog lands the mount");
                     }
                 } catch (Throwable t) {
-                    log("ACC-OFF SD force mount threw: " + t.getMessage()
+                    log("ACC-OFF external storage force mount threw: " + t.getMessage()
                         + " — VolumeWatchdog remains the recovery path");
                 } finally {
                     exitAccStoragePhase();
@@ -7451,7 +7451,7 @@ public class CameraDaemon {
             worker.start();
         } catch (Throwable spawnFailure) {
             accOffSdMountInFlight.set(false);
-            log("ACC OFF: SD force mount worker spawn failed: " + spawnFailure.getMessage()
+            log("ACC OFF: external storage force mount worker spawn failed: " + spawnFailure.getMessage()
                 + " — VolumeWatchdog remains the recovery path");
         }
     }
@@ -8465,7 +8465,11 @@ public class CameraDaemon {
                     storage.getSurveillanceStorageType() == com.overdrive.app.storage.StorageManager.StorageType.SD_CARD ||
                     storage.getRecordingsStorageType() == com.overdrive.app.storage.StorageManager.StorageType.SD_CARD ||
                     storage.getTripsStorageType() == com.overdrive.app.storage.StorageManager.StorageType.SD_CARD;
-                if (anyStorageOnSd) {
+                boolean anyStorageOnUsb =
+                    storage.getSurveillanceStorageType() == com.overdrive.app.storage.StorageManager.StorageType.USB ||
+                    storage.getRecordingsStorageType() == com.overdrive.app.storage.StorageManager.StorageType.USB ||
+                    storage.getTripsStorageType() == com.overdrive.app.storage.StorageManager.StorageType.USB;
+                if (anyStorageOnSd || anyStorageOnUsb) {
                     // ASYNC + SINGLE-FLIGHT (audit: arm/disarm notification storm).
                     // This used to be a bounded 30s join on the reconciler thread,
                     // which sat inside the 20s ACC effect lease — the lease expiry
@@ -8478,7 +8482,7 @@ public class CameraDaemon {
                     // lands, StorageManager's centralized came-online path
                     // re-points writers and reindexes, and the engine's
                     // per-trigger getLiveSurveillanceDir() refresh routes each
-                    // event to SD. Mount failure is the VolumeWatchdog's to
+                    // event to SD/USB. Mount failure is the VolumeWatchdog's to
                     // retry — the transition is deliberately NOT marked for
                     // retry, because re-running the OFF chain wouldn't do
                     // anything the watchdog isn't already doing.

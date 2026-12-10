@@ -8006,6 +8006,7 @@ public class BydDataCollector {
     public static final int AC_SETPOINT_MIN_F = 64, AC_SETPOINT_MAX_F = 91;
     /** {@code AC_TEMP_INVALID} — the setpoint API's documented "no value" return. */
     private static final int AC_TEMP_INVALID = 0;
+    public static final int AC_FAN_MIN = 1, AC_FAN_MAX = 7;
 
     /**
      * The AC temperature SETPOINT (what the dial is asking for), in whatever unit the head
@@ -8059,6 +8060,33 @@ public class BydDataCollector {
                                 : BydVehicleData.UNAVAILABLE;
         return inferUnitFromSetpoint(fallback) != BydVehicleData.UNAVAILABLE
                 ? fallback : BydVehicleData.UNAVAILABLE;
+    }
+
+    /**
+     * Live AC fan level (0..7, where 0 means off/idle), or {@link BydVehicleData#UNAVAILABLE} on a miss.
+     */
+    public int readAcFanLevelNow() {
+        if (isDiLink5BridgeConsumer()) {
+            BydVehicleData bridge = diLink5AutomationFallback();
+            int fallback = bridge == null ? BydVehicleData.UNAVAILABLE : bridge.acFanLevel;
+            return (fallback >= 0 && fallback <= AC_FAN_MAX) ? fallback : BydVehicleData.UNAVAILABLE;
+        }
+        if (acDevice != null) {
+            try {
+                Object val = BydDeviceHelper.callGetter(acDevice, "getAcWindLevel");
+                if (val instanceof Number) {
+                    int level = ((Number) val).intValue();
+                    if (level >= 0 && level <= AC_FAN_MAX) {
+                        return level;
+                    }
+                }
+            } catch (Throwable t) {
+                logger.debug("readAcFanLevelNow error: " + t.getMessage());
+            }
+        }
+        BydVehicleData bridge = diLink5AutomationFallback();
+        int fallback = bridge == null ? BydVehicleData.UNAVAILABLE : bridge.acFanLevel;
+        return (fallback >= 0 && fallback <= AC_FAN_MAX) ? fallback : BydVehicleData.UNAVAILABLE;
     }
 
     /**
@@ -14148,6 +14176,45 @@ public class BydDataCollector {
         if (!setAcTemperatureRaw(zone, target, effectiveUnit)) return BydVehicleData.UNAVAILABLE;
         logger.info("stepAcTemperature: " + current + " -> " + target + " (delta " + delta
                 + ", unit " + effectiveUnit + ")");
+        return target;
+    }
+
+    /**
+     * Pure fan step calculation (0..7 current level, non-zero delta).
+     * Stepping down from 0 stays 0 (no-op); otherwise clamps target to 1..7.
+     */
+    public static int computeSteppedFanLevel(int current, int delta) {
+        if (current < 0 || current > AC_FAN_MAX || delta == 0) {
+            return BydVehicleData.UNAVAILABLE;
+        }
+        if (current == 0 && delta < 0) {
+            return 0;
+        }
+        return Math.max(AC_FAN_MIN, Math.min(AC_FAN_MAX, current + delta));
+    }
+
+    /**
+     * Relative fan step: reads current fan level, adds {@code delta}, clamps to 1..7, and writes.
+     * Returns the resulting fan level, or {@link BydVehicleData#UNAVAILABLE} if unread or failed.
+     */
+    public int stepAcFanLevel(int delta) {
+        int current = readAcFanLevelNow();
+        if (current == BydVehicleData.UNAVAILABLE) {
+            logger.warn("stepAcFanLevel: current fan level unreadable — refusing to step");
+            return BydVehicleData.UNAVAILABLE;
+        }
+        int target = computeSteppedFanLevel(current, delta);
+        if (target == BydVehicleData.UNAVAILABLE) {
+            return BydVehicleData.UNAVAILABLE;
+        }
+        if (target == current) {
+            logger.info("stepAcFanLevel: already at limit (" + current + ") — no write");
+            return current;
+        }
+        if (!setAcFanLevel(target)) {
+            return BydVehicleData.UNAVAILABLE;
+        }
+        logger.info("stepAcFanLevel: " + current + " -> " + target + " (delta " + delta + ")");
         return target;
     }
 

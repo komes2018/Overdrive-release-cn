@@ -367,6 +367,11 @@ public class VehicleActuatorService extends Service {
                         VehicleActuatorBridge.DILINK5_RESULT_SETPOINT,
                         ((VehicleCommandRouter.ClimateStepTempCommand) command).resultSetpoint);
             }
+            if (command instanceof VehicleCommandRouter.ClimateStepFanCommand) {
+                result.putInt(
+                        VehicleActuatorBridge.DILINK5_RESULT_FAN_LEVEL,
+                        ((VehicleCommandRouter.ClimateStepFanCommand) command).resultFanLevel);
+            }
             return result;
         }
 

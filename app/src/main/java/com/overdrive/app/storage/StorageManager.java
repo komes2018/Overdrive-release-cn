@@ -4975,6 +4975,53 @@ public class StorageManager {
         notifyRecordingsIndexOfStorageChange("ACC-ON remount");
         return ok;
     }
+
+    /**
+     * Force-remount configured external volumes (SD card and/or USB) when ACC goes OFF.
+     * Mirrors {@link #remountExternalOnAccOn()} so USB-backed surveillance gets the same
+     * immediate remount attempt as SD-backed surveillance across the ACC-OFF transition.
+     */
+    public boolean remountExternalOnAccOff() {
+        boolean anyOnSd  = surveillanceStorageType == StorageType.SD_CARD ||
+                           recordingsStorageType   == StorageType.SD_CARD ||
+                           tripsStorageType        == StorageType.SD_CARD;
+        boolean anyOnUsb = surveillanceStorageType == StorageType.USB ||
+                           recordingsStorageType   == StorageType.USB ||
+                           tripsStorageType        == StorageType.USB;
+        if (!anyOnSd && !anyOnUsb) {
+            return true;
+        }
+
+        boolean ok = true;
+        if (anyOnSd) {
+            logInfo("ACC OFF: force-remounting SD card...");
+            boolean sdOk = ensureSdCardMounted(true);
+            if (sdOk) {
+                sdWatchdogConsecutiveFailures = 0;
+                sdFallbackRecoveryDone = false;
+                logInfo("ACC OFF: SD card remounted (" + sdCardPath + ")");
+            } else {
+                logWarn("ACC OFF: SD remount failed — VolumeWatchdog will keep retrying, using internal until it lands");
+            }
+            ok &= sdOk;
+        }
+        if (anyOnUsb) {
+            logInfo("ACC OFF: force-remounting USB drive...");
+            boolean usbOk = ensureUsbMounted(true);
+            if (usbOk) {
+                usbWatchdogConsecutiveFailures = 0;
+                usbFallbackRecoveryDone = false;
+                logInfo("ACC OFF: USB drive remounted (" + usbPath + ")");
+            } else {
+                logWarn("ACC OFF: USB remount failed — VolumeWatchdog will keep retrying, using internal until it lands");
+            }
+            ok &= usbOk;
+        }
+
+        updateActiveDirectories();
+        notifyRecordingsIndexOfStorageChange("ACC-OFF remount");
+        return ok;
+    }
     
     // ==================== All Storage Locations (for scanning) ====================
     
@@ -5129,7 +5176,7 @@ public class StorageManager {
      * filters them out — without this auxiliary entry they accumulate
      * untracked.
      */
-    private static String[] auxiliaryPrefixesForCategory(String category) {
+    public static String[] auxiliaryPrefixesForCategory(String category) {
         switch (category) {
             // OEM Dashcam and manual replay clips share the recordings
             // directory with cam_*. The primary prefix gate is "cam", so both
@@ -5143,8 +5190,9 @@ public class StorageManager {
             // (SurveillanceEngineGpu:4815-4824 derives tmpBase from the
             // segment basename minus ".mp4"). The aux prefix must be just
             // `thumb_` — anything longer would double-count `event_` and
-            // miss every actual file.
-            case "surveillance": return new String[]{"thumb_"};
+            // miss every actual file. Surveillance-axis OEM clips (`dvr_*.mp4`)
+            // also reside in surveillance dirs and belong to the surveillance pool.
+            case "surveillance": return new String[]{"thumb_", "dvr_"};
             default:             return new String[]{};
         }
     }
@@ -10895,7 +10943,7 @@ public class StorageManager {
             case "surveillance":
                 // Composed, not the retention set's bare "thumb_": that would also
                 // match thumb_cam_*/thumb_dvr_* if a shared dir holds both.
-                wipeAuxPrefixes = new String[]{"thumb_event_"};
+                wipeAuxPrefixes = new String[]{"thumb_event_", "dvr_", "thumb_dvr_"};
                 break;
             default:
                 wipeAuxPrefixes = auxiliaryPrefixesForCategory(category);

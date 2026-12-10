@@ -242,11 +242,12 @@ public class OemDashcamApiHandler {
      *                         pipeline warm without flipping recording on.
      */
     public static void applyTriggerLifecycle(boolean recordingDesired, boolean streamingDesired) {
-        applyTriggerLifecycle(recordingDesired, streamingDesired, lifecycleRevision.get());
+        applyTriggerLifecycle(recordingDesired, streamingDesired, false, lifecycleRevision.get());
     }
 
     private static void applyTriggerLifecycle(
-            boolean recordingDesired, boolean streamingDesired, long expectedRevision) {
+            boolean recordingDesired, boolean streamingDesired, boolean surveillanceAxis,
+            long expectedRevision) {
         boolean shouldRun = recordingDesired || streamingDesired;
         com.overdrive.app.camera.OemDashcamPipeline existing;
         boolean needFormatWait;
@@ -322,6 +323,12 @@ public class OemDashcamApiHandler {
                         // surveillance tier (and back) without a reinit. No-op
                         // when the resolved axis profile is unchanged.
                         try { existing.reapplyAxisProfileFromUcm(); } catch (Throwable ignored) {}
+                    }
+                    if (recordingDesired
+                            && existing.stopRecordingIfNotEventOwnedAndWrongAxis(surveillanceAxis)) {
+                        com.overdrive.app.daemon.CameraDaemon.log(
+                            "OemDashcam: axis switched to surveillanceAxis=" + surveillanceAxis
+                            + " — rotated clip to target storage pool");
                     }
                     // Wedge if format isn't ready AND we need recording —
                     // we'll wait OUTSIDE the lock then re-enter to start
@@ -437,7 +444,7 @@ public class OemDashcamApiHandler {
                     && current != null
                     && current.isRunning()
                     && !current.isRecording()) {
-                    if (!current.startRecording()) {
+                    if (!current.startRecording(0L, surveillanceAxis)) {
                         com.overdrive.app.daemon.CameraDaemon.log(
                             "OemDashcam: startRecording refused (recording trigger active "
                             + "or pipeline torn down during phase-2 wait)");
@@ -553,10 +560,11 @@ public class OemDashcamApiHandler {
         // "rec=continuous, surv=off" got dvr_*.mp4 across parked windows
         // they never asked for — and conversely a "rec=off, surv=continuous"
         // user got nothing during ACC OFF if rec was the only path checked.
-        boolean recordingDesired = false;
-        if ("continuous".equals(rec)  &&  accOn) recordingDesired = true;
-        if ("continuous".equals(surv) && !accOn && !survSuppressed) recordingDesired = true;
-        if ("smart".equals(rec) && isPanoDashcamRecording()) recordingDesired = true;
+        boolean panoRecording = isPanoDashcamRecording();
+        boolean recordingDesired = shouldRecordOemForAxes(
+                rec, surv, accOn, survSuppressed, panoRecording);
+        boolean surveillanceAxis = isSurveillanceRecordingAxis(
+                rec, surv, accOn, survSuppressed);
 
         // DIAGNOSTIC (root-cause confirm for "dvr_ clips while the OEM Dashcam
         // UI shows Off"): the dvr_*.mp4 writer is reached ONLY when an OEM axis
@@ -574,7 +582,8 @@ public class OemDashcamApiHandler {
                 "OemDashcam resolve: recordingDesired=" + recordingDesired
                 + " (persisted rec=" + rec + " surv=" + surv + " accOn=" + accOn
                 + " survSuppressed=" + survSuppressed
-                + " panoRecording=" + isPanoDashcamRecording() + ")"
+                + " surveillanceAxis=" + surveillanceAxis
+                + " panoRecording=" + panoRecording + ")"
                 + (recordingDesired ? " — will write dvr_*.mp4" : ""));
         }
 
@@ -589,7 +598,29 @@ public class OemDashcamApiHandler {
             || keepWarmSurv
             || streamingDesired;
 
-        applyTriggerLifecycle(recordingDesired, keepWarm, expectedRevision);
+        applyTriggerLifecycle(recordingDesired, keepWarm, surveillanceAxis, expectedRevision);
+    }
+
+    /**
+     * Pure axis resolver for OEM recording intent.
+     * Enforces strict ACC-ON vs ACC-OFF isolation so {@code recordingMode="smart"}
+     * never bleeds into parked surveillance when ACC is OFF.
+     */
+    static boolean shouldRecordOemForAxes(
+            String rec, String surv, boolean accOn, boolean survSuppressed, boolean panoRecording) {
+        if ("continuous".equals(rec) && accOn) return true;
+        if ("continuous".equals(surv) && !accOn && !survSuppressed) return true;
+        if ("smart".equals(rec) && accOn && panoRecording) return true;
+        return false;
+    }
+
+    /**
+     * Pure helper returning {@code true} when OEM recording is driven by the parked
+     * surveillance axis rather than the drive-time recordings axis.
+     */
+    static boolean isSurveillanceRecordingAxis(
+            String rec, String surv, boolean accOn, boolean survSuppressed) {
+        return !accOn && !survSuppressed && "continuous".equals(surv);
     }
 
     private static boolean isLifecycleRevisionCurrent(long expectedRevision) {

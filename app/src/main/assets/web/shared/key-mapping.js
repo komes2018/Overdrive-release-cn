@@ -68,6 +68,10 @@ window.KM = (function () {
         { id: 'ac_fan',          i18n: 'keymap.act_ac_fan',           kind: 'api',
           method: 'POST', path: '/api/vehicle/climate', body: '{"action":"set_fan","fan":${v}}',
           payloads: [ { v: '1', i18n: 'keymap.fan_1' }, { v: '2', i18n: 'keymap.fan_2' }, { v: '3', i18n: 'keymap.fan_3' }, { v: '4', i18n: 'keymap.fan_4' }, { v: '5', i18n: 'keymap.fan_5' }, { v: '6', i18n: 'keymap.fan_6' }, { v: '7', i18n: 'keymap.fan_7' } ] },
+        // AC fan speed relative step (+1 / -1 level, clamped 1..7).
+        { id: 'ac_fan_step',     i18n: 'keymap.act_ac_fan_step',      kind: 'api',
+          method: 'POST', path: '/api/vehicle/climate', body: '{"action":"step_fan","delta":${v}}',
+          payloads: [ { v: '1', i18n: 'keymap.fan_faster' }, { v: '-1', i18n: 'keymap.fan_slower' } ] },
         // AC temperature — RELATIVE step, the natural fit for a hardware key: one press = one
         // degree warmer/cooler from wherever the dial is now. ${v} carries the signed delta.
         // (An absolute "set to 22" binding would need one key per temperature.)
@@ -523,7 +527,7 @@ window.KM = (function () {
         sunroof: 'windows_body', sunshade: 'windows_body', child_lock: 'windows_body',
         mirror_fold: 'windows_body', wireless_charging: 'windows_body',
         wireless_charging_left: 'windows_body', wireless_charging_right: 'windows_body',
-        climate: 'climate', ac_fan: 'climate', ac_temp_step: 'climate',
+        climate: 'climate', ac_fan: 'climate', ac_fan_step: 'climate', ac_temp_step: 'climate',
         ac_temp_step_driver: 'climate', ac_temp_step_passenger: 'climate',
         ac_auto: 'climate', fan_only: 'climate', steering_heat: 'climate', recirculation: 'climate',
         defrost_front: 'climate', defrost_rear: 'climate',
@@ -627,6 +631,16 @@ window.KM = (function () {
         allowAdvanced: false,
         doubleTapWindowMs: 450,
         bindings: [],
+        climateModal: {
+            enabled: false,
+            triggerKeycode: 289,
+            triggerPressType: 'single',
+            tempUpKeycode: 291,
+            tempDownKeycode: 292,
+            fanUpKeycode: 87,
+            fanDownKeycode: 88,
+            timeoutSec: 6
+        },
         a11yEnabled: false,
         // The daemon's stronger "AMS has actually bound the service" signal. undefined until
         // a response carries it, so a11yReady() can fall back to the precondition on an
@@ -689,6 +703,7 @@ window.KM = (function () {
                 state.allowAdvanced = !!s.allowAdvanced;
                 if (typeof s.doubleTapWindowMs === 'number') state.doubleTapWindowMs = s.doubleTapWindowMs;
                 state.bindings = (s.bindings && s.bindings.length) ? s.bindings : [];
+                state.climateModal = normalizeCmState(s.climateModal);
                 state.a11yEnabled = !!s.a11yEnabled;
                 if (typeof s.a11yBound === 'boolean') state.a11yBound = s.a11yBound;
                 if (typeof s.fuelCapableHybrid === 'boolean') {
@@ -813,6 +828,7 @@ window.KM = (function () {
         // (see a11yReady — bound, not merely the OS precondition).
         updateA11yCard();
         paintRestartWarning();
+        paintClimateModal();
 
         renderList();
     }
@@ -1034,6 +1050,16 @@ window.KM = (function () {
                 } else if (tv != null) {
                     v = tv;
                 }
+            } else if (ca && ca.body && ca.body.indexOf('${v}') >= 0 && a.body) {
+                var bv = recoverV(ca.body, a.body);
+                if (bv != null && ca.payloads) {
+                    for (var bpi = 0; bpi < ca.payloads.length; bpi++) {
+                        if (ca.payloads[bpi].v === bv) { v = tr(ca.payloads[bpi].i18n) || bv; break; }
+                    }
+                    if (!v) v = bv;
+                } else if (bv != null) {
+                    v = bv;
+                }
             }
             return v ? (nm + ' — ' + v) : nm;
         }
@@ -1093,6 +1119,143 @@ window.KM = (function () {
         });
     }
 
+    var CM_KEY_SELECTS = [
+        { id: 'kmCmTriggerKey', prop: 'triggerKeycode' },
+        { id: 'kmCmTempUpKey', prop: 'tempUpKeycode' },
+        { id: 'kmCmTempDownKey', prop: 'tempDownKeycode' },
+        { id: 'kmCmFanUpKey', prop: 'fanUpKeycode' },
+        { id: 'kmCmFanDownKey', prop: 'fanDownKeycode' }
+    ];
+
+    function clampCmKeycode(v, fallback) {
+        var n = parseInt(v, 10);
+        if (isNaN(n) || n < 0 || n > 1000) return fallback;
+        return n;
+    }
+
+    function normalizeCmState(raw) {
+        var r = raw && typeof raw === 'object' ? raw : {};
+        var timeoutSec = parseInt(r.timeoutSec, 10);
+        if (isNaN(timeoutSec)) timeoutSec = 6;
+        if (timeoutSec < 3) timeoutSec = 3;
+        if (timeoutSec > 15) timeoutSec = 15;
+        return {
+            enabled: !!r.enabled,
+            triggerKeycode: clampCmKeycode(r.triggerKeycode, 289),
+            triggerPressType: r.triggerPressType === 'double' ? 'double' : 'single',
+            tempUpKeycode: clampCmKeycode(r.tempUpKeycode, 291),
+            tempDownKeycode: clampCmKeycode(r.tempDownKeycode, 292),
+            fanUpKeycode: clampCmKeycode(r.fanUpKeycode, 87),
+            fanDownKeycode: clampCmKeycode(r.fanDownKeycode, 88),
+            timeoutSec: timeoutSec
+        };
+    }
+
+    function appendFallbackKeyOption(sel, code) {
+        var val = String(code);
+        for (var i = 0; i < sel.options.length; i++) {
+            if (sel.options[i].value === val) return;
+        }
+        var opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = 'Keycode ' + val;
+        sel.appendChild(opt);
+    }
+
+    function buildClimateModalKeySelects() {
+        var src = $('kmKnownButton');
+        var cm = state.climateModal || normalizeCmState(null);
+        for (var i = 0; i < CM_KEY_SELECTS.length; i++) {
+            var spec = CM_KEY_SELECTS[i];
+            var sel = $(spec.id);
+            if (!sel) continue;
+            sel.innerHTML = '';
+            if (src) {
+                for (var j = 0; j < src.options.length; j++) {
+                    var srcOpt = src.options[j];
+                    if (!srcOpt.value || srcOpt.value === 'custom') continue;
+                    var opt = document.createElement('option');
+                    opt.value = srcOpt.value;
+                    opt.textContent = srcOpt.textContent;
+                    sel.appendChild(opt);
+                }
+            }
+            var code = cm[spec.prop];
+            if (typeof code === 'number' && !isNaN(code)) {
+                appendFallbackKeyOption(sel, code);
+                sel.value = String(code);
+            }
+        }
+        var pressSel = $('kmCmTriggerPress');
+        if (pressSel) {
+            for (var p = 0; p < pressSel.options.length; p++) {
+                pressSel.options[p].textContent = pressLabel(pressSel.options[p].value);
+            }
+        }
+    }
+
+    function paintClimateModal() {
+        var cm = state.climateModal || normalizeCmState(null);
+        if ($('kmCmEnable')) $('kmCmEnable').checked = !!cm.enabled;
+        if ($('kmCmFields')) $('kmCmFields').style.display = cm.enabled ? '' : 'none';
+        for (var i = 0; i < CM_KEY_SELECTS.length; i++) {
+            var spec = CM_KEY_SELECTS[i];
+            var sel = $(spec.id);
+            if (!sel) continue;
+            appendFallbackKeyOption(sel, cm[spec.prop]);
+            sel.value = String(cm[spec.prop]);
+        }
+        if ($('kmCmTriggerPress')) {
+            $('kmCmTriggerPress').value = cm.triggerPressType === 'double' ? 'double' : 'single';
+        }
+        if ($('kmCmTimeoutSec')) $('kmCmTimeoutSec').value = cm.timeoutSec;
+        if ($('kmCmTimeoutVal')) $('kmCmTimeoutVal').textContent = cm.timeoutSec + 's';
+    }
+
+    function onCmTimeoutInput() {
+        var el = $('kmCmTimeoutSec');
+        var v = el ? parseInt(el.value, 10) : 6;
+        if (isNaN(v)) v = 6;
+        if (v < 3) v = 3;
+        if (v > 15) v = 15;
+        state.climateModal = normalizeCmState(state.climateModal);
+        state.climateModal.timeoutSec = v;
+        if ($('kmCmTimeoutVal')) $('kmCmTimeoutVal').textContent = v + 's';
+    }
+
+    function onCmTimeoutChange() {
+        onCmTimeoutInput();
+        saveClimateModal();
+    }
+
+    function saveClimateModal() {
+        var cm = normalizeCmState(state.climateModal);
+        if ($('kmCmEnable')) cm.enabled = !!$('kmCmEnable').checked;
+        for (var i = 0; i < CM_KEY_SELECTS.length; i++) {
+            var spec = CM_KEY_SELECTS[i];
+            var sel = $(spec.id);
+            if (sel && sel.value !== '') {
+                cm[spec.prop] = clampCmKeycode(sel.value, cm[spec.prop]);
+            }
+        }
+        if ($('kmCmTriggerPress') && $('kmCmTriggerPress').value) {
+            cm.triggerPressType = $('kmCmTriggerPress').value === 'double' ? 'double' : 'single';
+        }
+        if ($('kmCmTimeoutSec')) {
+            var sec = parseInt($('kmCmTimeoutSec').value, 10);
+            if (!isNaN(sec)) {
+                if (sec < 3) sec = 3;
+                if (sec > 15) sec = 15;
+                cm.timeoutSec = sec;
+            }
+        }
+        state.climateModal = cm;
+        paintClimateModal();
+        persist(function (ok) {
+            if (ok) { paint(); } else { toast(tr('keymap.save_failed'), 'error'); }
+        });
+    }
+
     function persist(cb) {
         fetch('/api/keymap/config', {
             method: 'POST',
@@ -1101,7 +1264,8 @@ window.KM = (function () {
                 enabled: state.enabled,
                 allowAdvanced: state.allowAdvanced,
                 doubleTapWindowMs: state.doubleTapWindowMs,
-                bindings: state.bindings
+                bindings: state.bindings,
+                climateModal: state.climateModal
             })
         }).then(function (r) { return r.json(); })
           .then(function (d) {
@@ -2429,6 +2593,8 @@ window.KM = (function () {
 
         buildCuratedOptions(payload || undefined);
         buildKnownButtonOptions();
+        buildClimateModalKeySelects();
+        paintClimateModal();
         if ($('kmKnownButton')) $('kmKnownButton').value = known;
 
         var pressSel = $('kmPressType');
@@ -2452,6 +2618,8 @@ window.KM = (function () {
     function init() {
         buildCuratedOptions();
         buildKnownButtonOptions();
+        buildClimateModalKeySelects();
+        paintClimateModal();
         onKnownButtonChange(); // set initial custom-wrap visibility (placeholder → hidden)
         onKindChange();
         if (!localeChangeBound && window.BYD && BYD.i18n
@@ -2523,6 +2691,9 @@ window.KM = (function () {
         saveConfig: saveConfig,
         onDoubleTapWindowInput: onDoubleTapWindowInput,
         onDoubleTapWindowChange: onDoubleTapWindowChange,
+        saveClimateModal: saveClimateModal,
+        onCmTimeoutInput: onCmTimeoutInput,
+        onCmTimeoutChange: onCmTimeoutChange,
         toggleCapture: toggleCapture,
         onNativeKey: onNativeKey,
         onKnownButtonChange: onKnownButtonChange,
