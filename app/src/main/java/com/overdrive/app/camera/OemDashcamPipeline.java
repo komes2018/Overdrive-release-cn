@@ -272,7 +272,8 @@ public class OemDashcamPipeline {
     // true" and "owner flips true" where the resolver could see
     // (recording=true, owned=false) and finalize a just-starting event clip.
     private final AtomicBoolean recordingEventOwned = new AtomicBoolean(false);
-    // Guards atomic read/write of the (recording, recordingEventOwned) pair.
+    private final AtomicBoolean recordingSurveillanceAxis = new AtomicBoolean(false);
+    // Guards atomic read/write of the (recording, recordingEventOwned, recordingSurveillanceAxis) tuple.
     private final Object recordingStateLock = new Object();
     // Reentrant lock guarding start() ↔ stopInternal(): three call paths
     // reach stopInternal (user disable via stop(), watchdog timeout,
@@ -665,7 +666,15 @@ public class OemDashcamPipeline {
      *        the engine's configured post-window for parity with pano.
      */
     public boolean startRecording(long postRecordMs) {
-        return startRecordingInternal(postRecordMs, false);
+        return startRecordingInternal(postRecordMs, false, false);
+    }
+
+    /**
+     * Open an OEM clip targeting either the drive recordings pool ({@code surveillanceAxis=false})
+     * or the parked surveillance pool ({@code surveillanceAxis=true}).
+     */
+    public boolean startRecording(long postRecordMs, boolean surveillanceAxis) {
+        return startRecordingInternal(postRecordMs, false, surveillanceAxis);
     }
 
     /**
@@ -674,7 +683,8 @@ public class OemDashcamPipeline {
      * (only {@link #stopRecordingIfOwned} may finalize it). Continuous /
      * resolver-driven recording passes false.
      */
-    private boolean startRecordingInternal(long postRecordMs, boolean eventOwned) {
+    private boolean startRecordingInternal(
+            long postRecordMs, boolean eventOwned, boolean surveillanceAxis) {
         if (!running.get()) return false;
         if (!DRAW_PASSTHROUGH_IS_REAL) {
             logger.warn("startRecording refused: passthrough shader not yet plumbed (Phase-9)");
@@ -692,6 +702,7 @@ public class OemDashcamPipeline {
         synchronized (recordingStateLock) {
             if (!recording.compareAndSet(false, true)) return false;
             recordingEventOwned.set(eventOwned);
+            recordingSurveillanceAxis.set(surveillanceAxis);
             // Parked-idle throttle: snap the encode draw-stride back to 1 the
             // instant we win the CAS — INSIDE the lock so a concurrent
             // reapplyIdleStrideAfterStop (which re-checks recording under the same
@@ -701,7 +712,7 @@ public class OemDashcamPipeline {
             // issues its own splice IDR, so strided pre-roll frames stay valid.
             recorderDrawStride = 1;
         }
-        String path = generateOutputPath();
+        String path = generateOutputPath(surveillanceAxis);
         long clampedPost = Math.max(0L, postRecordMs);
         HardwareEventRecorderGpu.VideoUploadPolicy uploadPolicy = uploadPolicyFor(eventOwned);
         boolean ok = encoder != null
@@ -710,6 +721,7 @@ public class OemDashcamPipeline {
             synchronized (recordingStateLock) {
                 recording.set(false);
                 recordingEventOwned.set(false);
+                recordingSurveillanceAxis.set(false);
             }
         }
         // Telemetry polling is gated on (overlayEnabled && running && recording)
@@ -774,6 +786,7 @@ public class OemDashcamPipeline {
         synchronized (recordingStateLock) {
             if (!recording.getAndSet(false)) return null;
             recordingEventOwned.set(false);
+            recordingSurveillanceAxis.set(false);
             enc = encoder;
             path = enc != null ? enc.getCurrentOutputPath() : null;
         }
@@ -805,12 +818,46 @@ public class OemDashcamPipeline {
      * surveillance {@code tryStartIfIdle} could open an event-owned clip
      * between the gate and the ownership-blind stop, truncating it.
      */
+    /**
+     * True iff the in-flight clip is active and belongs to the parked surveillance axis.
+     */
+    public boolean isRecordingSurveillanceAxis() {
+        synchronized (recordingStateLock) {
+            return recording.get() && recordingSurveillanceAxis.get();
+        }
+    }
+
     public boolean stopRecordingIfNotEventOwned(long postRecordMs) {
         synchronized (recordingStateLock) {
             if (!recording.get() || recordingEventOwned.get()) return false;
             recording.set(false);
             recordingEventOwned.set(false);
+            recordingSurveillanceAxis.set(false);
         }
+        return finishNonEventOwnedStop(postRecordMs);
+    }
+
+    /**
+     * Stops an active resolver-owned clip if its storage axis differs from
+     * {@code targetSurveillanceAxis}, allowing ACC ON/OFF warm transitions to
+     * reopen the next segment directly in the target pool ({@code recordings/}
+     * vs {@code surveillance/}).
+     */
+    public boolean stopRecordingIfNotEventOwnedAndWrongAxis(boolean targetSurveillanceAxis) {
+        synchronized (recordingStateLock) {
+            if (!recording.get()
+                    || recordingEventOwned.get()
+                    || recordingSurveillanceAxis.get() == targetSurveillanceAxis) {
+                return false;
+            }
+            recording.set(false);
+            recordingEventOwned.set(false);
+            recordingSurveillanceAxis.set(false);
+        }
+        return finishNonEventOwnedStop(0L);
+    }
+
+    private boolean finishNonEventOwnedStop(long postRecordMs) {
         if (encoder != null) encoder.stopEventRecording(true, Math.max(0L, postRecordMs));
         reapplyIdleStrideAfterStop();
         reconcileTelemetryHold();
@@ -837,7 +884,7 @@ public class OemDashcamPipeline {
      * the user's clip prematurely.
      */
     public boolean tryStartIfIdle(long postRecordMs) {
-        return startRecordingInternal(postRecordMs, true);
+        return startRecordingInternal(postRecordMs, true, true);
     }
 
     /** Back-compat overload — no post-roll. */
@@ -995,6 +1042,7 @@ public class OemDashcamPipeline {
      */
     private void handleWriterAbort(String reason) {
         if (recording.compareAndSet(true, false)) {
+            recordingSurveillanceAxis.set(false);
             logger.warn("OEM writer abort observed (" + reason + ") — recording flag cleared");
             try {
                 org.json.JSONObject delta = new org.json.JSONObject();
@@ -2167,35 +2215,37 @@ public class OemDashcamPipeline {
         }
     }
 
-    private String generateOutputPath() {
+    private String generateOutputPath(boolean surveillanceAxis) {
         String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
         // FIX (false-GREEN / dvr_ stranded on dead volume): re-resolve the LIVE
-        // recordings dir at each segment open instead of using the dir latched
-        // at construction. The pano cam_* path already tracks the resolved
-        // (post-fallback) dir per-segment via StorageManager.getRecordingsDir();
-        // dvr_ previously did not — so a dvr pipeline (re)started during a BYD
-        // vold ACC-cycle unmount window wrote to internal for its ENTIRE
-        // lifetime (or to a dead mount), never recovering when SD remounted.
-        // getRecordingsPath() returns the resolveActive()-resolved volatile dir,
-        // which already reflects the unmount→internal fallback AND the
-        // remount→external recovery, so reading it here makes dvr_ honor both
-        // automatically. Construction-time `outputDir` stays the safety net if
-        // StorageManager is somehow unreachable.
+        // dir at each segment open instead of using the dir latched at construction.
+        // Surveillance-axis clips (ACC-OFF continuous/smart) route to the
+        // surveillance directory and quota pool, while drive recordings stay in
+        // the recordings directory.
         String dir = outputDir;
         try {
             com.overdrive.app.storage.StorageManager sm =
                 com.overdrive.app.storage.StorageManager.getInstance();
-            String live = sm.getRecordingsPath();
-            if (live != null && !live.isEmpty()) dir = live;
-            // ENOSPC fallback: if the live dir is on a full external volume,
-            // redirect this dvr_ segment to internal (mirrors the cam_* path).
-            // Reserve is smaller than cam_*'s 100MB because OEM dvr clips are a
-            // single forward sensor at a lower bitrate; 40MB comfortably covers
-            // a 2-min segment with headroom.
-            File safe = sm.resolveTargetWithEnospcFallback(new File(dir), 40 * 1024 * 1024);
-            if (safe != null) dir = safe.getAbsolutePath();
+            if (surveillanceAxis) {
+                File liveSurv = sm.getLiveSurveillanceDir();
+                String live = (liveSurv != null) ? liveSurv.getAbsolutePath() : sm.getSurveillancePath();
+                if (live != null && !live.isEmpty()) dir = live;
+                File safe = sm.resolveSurveillanceTargetWithEnospcFallback(
+                    new File(dir), 40 * 1024 * 1024);
+                if (safe != null) dir = safe.getAbsolutePath();
+            } else {
+                String live = sm.getRecordingsPath();
+                if (live != null && !live.isEmpty()) dir = live;
+                // ENOSPC fallback: if the live dir is on a full external volume,
+                // redirect this dvr_ segment to internal (mirrors the cam_* path).
+                // Reserve is smaller than cam_*'s 100MB because OEM dvr clips are a
+                // single forward sensor at a lower bitrate; 40MB comfortably covers
+                // a 2-min segment with headroom.
+                File safe = sm.resolveTargetWithEnospcFallback(new File(dir), 40 * 1024 * 1024);
+                if (safe != null) dir = safe.getAbsolutePath();
+            }
         } catch (Throwable t) {
-            logger.warn("generateOutputPath: live recordings dir unavailable, "
+            logger.warn("generateOutputPath: live output dir unavailable, "
                 + "using construction-time outputDir: " + t.getMessage());
         }
         File f = new File(dir, "dvr_" + stamp + ".mp4");

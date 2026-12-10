@@ -1658,6 +1658,37 @@ public class VehicleControlApiHandler {
                     cmd = new VehicleCommandRouter.ClimateSetFanCommand(fan);
                     break;
                 }
+                case "step_fan": {
+                    Integer deltaValue = jsonInteger(req, "delta");
+                    if (deltaValue == null) {
+                        sendClimateInputError(out, response, "delta must be a non-zero integer");
+                        return;
+                    }
+                    int delta = deltaValue.intValue();
+                    if (delta == 0) {
+                        sendClimateInputError(out, response, "delta must be non-zero");
+                        return;
+                    }
+                    if (delta < -com.overdrive.app.byd.BydDataCollector.AC_FAN_MAX
+                            || delta > com.overdrive.app.byd.BydDataCollector.AC_FAN_MAX) {
+                        sendClimateInputError(out, response,
+                                "delta out of range (-"
+                                + com.overdrive.app.byd.BydDataCollector.AC_FAN_MAX
+                                + ".." + com.overdrive.app.byd.BydDataCollector.AC_FAN_MAX + ")");
+                        return;
+                    }
+                    VehicleCommandRouter.ClimateStepFanCommand step =
+                            new VehicleCommandRouter.ClimateStepFanCommand(delta);
+                    CommandResult sr = VehicleCommandRouter.getInstance().execute(step);
+                    logger.info("Climate: action=step_fan delta=" + delta + " " + sr.outcome
+                            + " path=" + sr.path + " fanLevel=" + step.resultFanLevel);
+                    JSONObject stepResp = routedResponse(sr, "climate");
+                    if (step.resultFanLevel != com.overdrive.app.byd.BydVehicleData.UNAVAILABLE) {
+                        stepResp.put("fanLevel", step.resultFanLevel);
+                    }
+                    HttpResponse.sendJson(out, stepResp.toString());
+                    return;
+                }
                 case "auto_on":  cmd = new VehicleCommandRouter.AcAutoModeCommand(true);  break;
                 case "auto_off": cmd = new VehicleCommandRouter.AcAutoModeCommand(false); break;
                 case "sync_on":  cmd = new VehicleCommandRouter.AcTemperatureSyncCommand(true);  break;

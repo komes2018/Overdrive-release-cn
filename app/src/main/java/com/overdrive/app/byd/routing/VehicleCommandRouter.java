@@ -936,6 +936,24 @@ public final class VehicleCommandRouter {
     }
 
     /**
+     * RELATIVE fan step (±N levels) — reads current fan level, adds delta, clamps 1..7, writes.
+     * Publishes resulting level to {@link #resultFanLevel}.
+     */
+    public static final class ClimateStepFanCommand extends VehicleCommand {
+        public final int delta;
+        public volatile int resultFanLevel = com.overdrive.app.byd.BydVehicleData.UNAVAILABLE;
+        public ClimateStepFanCommand(int delta) { this.delta = delta; }
+        public String name() { return "climate-fan-step"; }
+        public Capability sdkCapability() { return Capability.REQUIRED; }
+        public RoutePreference defaultPreference() { return RoutePreference.SDK_ONLY; }
+        public boolean executeViaSdk(BydDataCollector c) {
+            int result = c.stepAcFanLevel(delta);
+            resultFanLevel = result;
+            return result != com.overdrive.app.byd.BydVehicleData.UNAVAILABLE;
+        }
+    }
+
+    /**
      * Seat heat / ventilation — SDK first, with a composite BYD
      * VENTILATIONHEATING fallback when the local actuator is unavailable.
      *

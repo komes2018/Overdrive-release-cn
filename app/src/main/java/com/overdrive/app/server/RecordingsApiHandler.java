@@ -1803,12 +1803,12 @@ public class RecordingsApiHandler {
     /** Map a recording filename to the StorageManager category whose reported
      *  size/count includes it. Returns null (= all categories) when unknown, so
      *  an unrecognised name errs toward a correct-but-broader invalidation. */
-    private static String categoryForFilename(String filename) {
+    static String categoryForFilename(String filename) {
         if (filename == null) return null;
         if (filename.startsWith("event_")) return "surveillance";
         if (filename.startsWith("proximity_")) return "proximity";
-        if (filename.startsWith("cam") || filename.startsWith("dvr_")
-                || filename.startsWith("replay_")) return "recordings";
+        if (filename.startsWith("dvr_")) return null;
+        if (filename.startsWith("cam") || filename.startsWith("replay_")) return "recordings";
         return null;
     }
     

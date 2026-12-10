@@ -2506,6 +2506,15 @@ object UnifiedConfigManager {
     fun getKeymapDoubleTapWindowMs(): Long =
         getKeymap().optLong("doubleTapWindowMs", 450L).coerceIn(250L, 1500L)
 
+    /** Steering-wheel climate blind-control modal config ({enabled, triggerKeycode, ...}). */
+    @JvmStatic
+    fun getKeymapClimateModal(): JSONObject =
+        getKeymap().optJSONObject("climateModal") ?: JSONObject()
+
+    @JvmStatic
+    fun isKeymapClimateModalEnabled(): Boolean =
+        getKeymapClimateModal().optBoolean("enabled", false)
+
     /** The automation config section: {allowShell}. Distinct from the automations
      *  LIST (which Automations.java persists in its own file) — this holds
      *  automation-wide settings toggles. */

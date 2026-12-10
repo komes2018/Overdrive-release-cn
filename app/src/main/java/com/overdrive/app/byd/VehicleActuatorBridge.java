@@ -51,6 +51,7 @@ public final class VehicleActuatorBridge {
     public static final String DILINK5_AMBIENT_COLOUR_MAX = "ambient_colour_max";
     public static final String DILINK5_AMBIENT_STATE = "ambient_state";
     public static final String DILINK5_RESULT_SETPOINT = "result_setpoint";
+    public static final String DILINK5_RESULT_FAN_LEVEL = "result_fan_level";
     private static final ThreadLocal<DiLink5RequestScope> DILINK5_REQUEST_SCOPE =
             new ThreadLocal<>();
     private static final ThreadLocal<com.overdrive.app.remoteaccess.DiLink5ProximityCommandGuard.Scope>
@@ -215,6 +216,9 @@ public final class VehicleActuatorBridge {
                     command,
                     result.getInt(
                             DILINK5_RESULT_SETPOINT,
+                            com.overdrive.app.byd.BydVehicleData.UNAVAILABLE),
+                    result.getInt(
+                            DILINK5_RESULT_FAN_LEVEL,
                             com.overdrive.app.byd.BydVehicleData.UNAVAILABLE));
         }
         return result != null && result.getBoolean("success", false);
@@ -258,11 +262,27 @@ public final class VehicleActuatorBridge {
     static void applyDiLink5CommandResult(
             com.overdrive.app.byd.routing.VehicleCommandRouter.VehicleCommand command,
             int resultSetpoint) {
+        applyDiLink5CommandResult(
+                command,
+                resultSetpoint,
+                com.overdrive.app.byd.BydVehicleData.UNAVAILABLE);
+    }
+
+    static void applyDiLink5CommandResult(
+            com.overdrive.app.byd.routing.VehicleCommandRouter.VehicleCommand command,
+            int resultSetpoint,
+            int resultFanLevel) {
         if (command
                 instanceof com.overdrive.app.byd.routing.VehicleCommandRouter
                         .ClimateStepTempCommand) {
             ((com.overdrive.app.byd.routing.VehicleCommandRouter.ClimateStepTempCommand) command)
                     .resultSetpoint = resultSetpoint;
+        }
+        if (command
+                instanceof com.overdrive.app.byd.routing.VehicleCommandRouter
+                        .ClimateStepFanCommand) {
+            ((com.overdrive.app.byd.routing.VehicleCommandRouter.ClimateStepFanCommand) command)
+                    .resultFanLevel = resultFanLevel;
         }
     }
 

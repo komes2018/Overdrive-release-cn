@@ -137,6 +137,12 @@ jobs:
           --tests "com.overdrive.app.util.DidLogRedactionContractTest"
           --tests "com.overdrive.app.remoteaccess.BluetoothStateMonitorProximityTimingTest"
           --tests "com.overdrive.app.wecom.WeComSentryPushPolicyTest"
+          --tests "com.overdrive.app.server.OemDashcamAxisIsolationTest"
+          --tests "com.overdrive.app.ui.viewmodel.RecordingStorageSummaryParserTest"
+          --tests "com.overdrive.app.services.ClimateModalAndFanStepTest"
+          --tests "com.overdrive.app.services.KeyMapDispatcherNativeCameraGateTest"
+          --tests "com.overdrive.app.server.AutomationPickerGroupingAssetTest"
+          --tests "com.overdrive.app.byd.VehicleActuatorBridgeCommandResultTest"
           --stacktrace --no-daemon
 
       - name: Verify APK signature fingerprint

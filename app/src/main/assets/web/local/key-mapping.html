@@ -106,7 +106,8 @@
         .km-adv-warn svg { width: 18px; height: 18px; flex: none; color: #ffb300; margin-top: 1px; }
         /* Uniform width for every dropdown in the Add form so the right-hand
            control column lines up regardless of the longest option's text. */
-        #kmKnownButton, #kmPressType, #kmActionKind, #kmCuratedAction, #kmPayload, #kmOpenApp, #kmClipPreset {
+        #kmKnownButton, #kmPressType, #kmActionKind, #kmCuratedAction, #kmPayload, #kmOpenApp, #kmClipPreset,
+        #kmCmTriggerKey, #kmCmTriggerPress, #kmCmTempUpKey, #kmCmTempDownKey, #kmCmFanUpKey, #kmCmFanDownKey {
             width: 190px;
             max-width: 55vw;
         }
@@ -256,6 +257,92 @@
                              blind-spot use, and the "Cast app to cluster" binding. Shown here
                              so a user binding a cluster cast can match it to their cluster. -->
                         <div id="kmClusterSizeMount"></div>
+                    </div>
+                </div>
+
+                <div class="card" data-tab="bindings" id="kmClimateModalCard">
+                    <div class="card-header">
+                        <div class="card-title" data-i18n="keymap.cm_title">空调盲操模式</div>
+                    </div>
+                    <div class="card-body">
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="keymap.cm_enable">方向盘按键盲操空调</div>
+                                <div class="setting-desc" data-i18n="keymap.cm_enable_desc">按下触发键临时接管方向盘按键调节温度和风量，超时自动退回原车控制</div>
+                            </div>
+                            <div class="setting-control">
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="kmCmEnable" onchange="KM.saveClimateModal()">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div id="kmCmFields" style="display:none;">
+                            <div class="setting-row">
+                                <div class="setting-info">
+                                    <div class="setting-name" data-i18n="keymap.cm_trigger_key">进入 / 退出按键</div>
+                                </div>
+                                <div class="setting-control">
+                                    <select id="kmCmTriggerKey" class="select-control" onchange="KM.saveClimateModal()"></select>
+                                </div>
+                            </div>
+                            <div class="setting-row">
+                                <div class="setting-info">
+                                    <div class="setting-name" data-i18n="keymap.cm_trigger_press">触发方式</div>
+                                </div>
+                                <div class="setting-control">
+                                    <select id="kmCmTriggerPress" class="select-control" onchange="KM.saveClimateModal()">
+                                        <option value="single" data-i18n="keymap.press_single">单击</option>
+                                        <option value="double" data-i18n="keymap.press_double">双击</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="setting-row">
+                                <div class="setting-info">
+                                    <div class="setting-name" data-i18n="keymap.cm_temp_up_key">升温按键 (+1°)</div>
+                                </div>
+                                <div class="setting-control">
+                                    <select id="kmCmTempUpKey" class="select-control" onchange="KM.saveClimateModal()"></select>
+                                </div>
+                            </div>
+                            <div class="setting-row">
+                                <div class="setting-info">
+                                    <div class="setting-name" data-i18n="keymap.cm_temp_down_key">降温按键 (-1°)</div>
+                                </div>
+                                <div class="setting-control">
+                                    <select id="kmCmTempDownKey" class="select-control" onchange="KM.saveClimateModal()"></select>
+                                </div>
+                            </div>
+                            <div class="setting-row">
+                                <div class="setting-info">
+                                    <div class="setting-name" data-i18n="keymap.cm_fan_up_key">风量增大按键 (+1 挡)</div>
+                                </div>
+                                <div class="setting-control">
+                                    <select id="kmCmFanUpKey" class="select-control" onchange="KM.saveClimateModal()"></select>
+                                </div>
+                            </div>
+                            <div class="setting-row">
+                                <div class="setting-info">
+                                    <div class="setting-name" data-i18n="keymap.cm_fan_down_key">风量减小按键 (-1 挡)</div>
+                                </div>
+                                <div class="setting-control">
+                                    <select id="kmCmFanDownKey" class="select-control" onchange="KM.saveClimateModal()"></select>
+                                </div>
+                            </div>
+                            <div class="setting-row">
+                                <div class="setting-info">
+                                    <div class="setting-name" data-i18n="keymap.cm_timeout">自动退出超时</div>
+                                    <div class="setting-desc" data-i18n="keymap.cm_timeout_desc">无按键操作后恢复原车音量/切歌功能的等待时长 (3–15 秒)</div>
+                                </div>
+                                <div class="setting-control" style="display:flex;align-items:center;">
+                                    <input type="range" class="slider" id="kmCmTimeoutSec" min="3" max="15" step="1"
+                                           oninput="KM.onCmTimeoutInput()" onchange="KM.onCmTimeoutChange()"
+                                           style="vertical-align:middle;">
+                                    <span id="kmCmTimeoutVal" style="margin-left:10px;min-width:40px;display:inline-block;text-align:right;">6s</span>
+                                </div>
+                            </div>
+                            <div class="setting-desc" style="margin-top:8px;" data-i18n="keymap.cm_note">需开启上方“启用方向盘按键映射”及无障碍服务。默认单击模式键进入，音量±调温、切歌±调风，6 秒无操作自动退出。</div>
+                        </div>
                     </div>
                 </div>
 
@@ -520,7 +607,7 @@
     <script src="../shared/auth.js"></script>
     <script src="../shared/pwa-init.js?v=index1"></script>
     <script src="../shared/core.js?v=20"></script>
-    <script src="../shared/key-mapping.js?v=35"></script>
+    <script src="../shared/key-mapping.js?v=36"></script>
     <script src="../shared/cluster-projection.js?v=1"></script>
     <script>
         function toggleSidebar() {

@@ -257,6 +257,9 @@ object RecordingScanner {
         for (dir in sm.allRecordingsDirs) {
             scanDirectoryDedup(dir, RecordingFile.RecordingType.OEM_DASHCAM, oemDashcam, seenOemDashcam)
         }
+        for (dir in sm.allSurveillanceDirs) {
+            scanDirectoryDedup(dir, RecordingFile.RecordingType.OEM_DASHCAM, oemDashcam, seenOemDashcam)
+        }
 
         // Instant replays (replay_*.mp4) also live in the recordings dirs —
         // same physical location as cam_*, own type so the Replays segment
