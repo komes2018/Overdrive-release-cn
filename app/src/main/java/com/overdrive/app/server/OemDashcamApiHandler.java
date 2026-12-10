@@ -495,7 +495,7 @@ public class OemDashcamApiHandler {
                 "OemDashcam: ACC state unknown — suppressing automatic "
                 + "recording/surveillance lifecycle"
                 + (streamingDesired ? "; explicit DVR viewer remains active" : ""));
-            applyTriggerLifecycle(false, streamingDesired, expectedRevision);
+            applyTriggerLifecycle(false, streamingDesired, false, expectedRevision);
             return;
         }
 
