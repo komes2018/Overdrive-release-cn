@@ -185,23 +185,27 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.publish_release == 'true') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         with:
           tag_name: "${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}-cn-sec', env.APP_VERSION) }}"
-          name: "OverDrive v${{ env.APP_VERSION }} - DiLink 3 性能优化、图传防卡顿、驻车音频隔离、企微哨兵冷却过滤及蓝牙自动化修复"
+          name: "OverDrive v${{ env.APP_VERSION }} - 原生毛玻璃桌面微件实装、方向盘空调盲操模式及行车记录仪/外置存储关键修复"
           body: |
-            ## OverDrive v${{ env.APP_VERSION }} 定制版（DiLink 3 性能优化 · 图传抗卡顿 · 驻车音频防打扰 · 企微哨兵冷却 · 蓝牙自动化修复）
+            ## OverDrive v${{ env.APP_VERSION }} 定制版（原生毛玻璃桌面微件 · 方向盘空调盲操 HUD · 记录仪/外置存储 P0 修复）
 
             ### 🚀 1. 本次重点更新（v${{ env.APP_VERSION }}）
-            - **DiLink 3 / 低算力车机性能优化**：`PerformanceMonitor` 改用 `CpuFrequencySampler` 跨集群采样并加强采样世代隔离与 `/proc/meminfo` 空缺防护；`YoloDetector` 复用 FP32 `FloatBuffer` 并校验 RGB888 边界；C++ 移动侦测与跟踪流水线消除冗余栈拷贝，新增局部光流 SAD 追踪；`FisheyeDewarp` 与 `LauncherApiHandler` / `TripApiHandler` 降低高频分配；`TelemetryStore` 通过 `GzipJsonLines` 流式 8 KiB 有界解压读取行程日志；`HttpRequestHead` 复用行缓冲；`events.js` 切换列表时中止过期缩略图请求并回收 Blob URL；`vehicle-control.js` 车机端降低空转帧率、0.75x 渲染缓冲并释放 GL/Draco 资源；
-            - **实时图传抗卡顿与断流自愈**：`/ws` 推流升级 `StreamFrameDropPolicy`（按 IDR 关键帧边界丢弃积压 GOP、支持编码器重启同 socket 无缝重挂、隧道连接缩小内核与写入缓冲并启用频率受限 IDR 请求）；端口 `8887` 升级 `DirectStreamBacklogPolicy`（超限等待下一个完整 IDR 后携带 SPS/PPS 恢复，共用关键帧重试调度器）；`SotaPlayer` 与 Broadway 解码链路实现 Zero-Copy NAL 视图、解码错误重建、卡顿看门狗与 `Transferable` / 解码帧缓冲池复用；
-            - **驻车手机音频隔离（实验性选项）**：靠近感知（Proximity）页与服务新增「驻车时保持通话与音乐留在手机端」，熄火驻车保持蓝牙低功耗感应连接的同时自动拒接 HFP 通话音频并断开 A2DP 媒体音频，车辆通电或进程启动/停止时自动恢复，并展示明确提示说明；
-            - **企微 / Webhook 哨兵推送独立过滤与冷却防刷屏**：新增「哨兵推送最低级别」（`全部` / `警告+` / `仅紧急`，默认全开且与充电/胎压等通用级别解耦）与「哨兵推送冷却间隔」（`关闭` / `1 分钟` / `3 分钟` / `5 分钟` / `10 分钟`，冷却期内自动折叠非紧急推送并在恢复时附注折叠次数，`CRITICAL` 紧急警报始终穿透直推，录像照常完整保存）；
-            - **蓝牙自动化与车友反馈修复**：`BluetoothStateMonitor` 采样提至 `1Hz`（`1000ms`）修复 `bt_proximity` 普通模式默认 `2000ms` 窗口卡在 `stabilizing_near` 无法进入 `near` 的问题；修复 `server-i18n`（`en`/`zh-CN`/`zh-TW`）中 `bt_rssi*`/`bt_proximity*` 9 个键层级错位导致的英文原始键名露出；修正 `automations.js` 对 `lock`/`unlock`/`flash`/`findCar`（`SDK_FIRST` 本地优先）的旧版纯云警告提示；
-            - **功能细节增强与繁简本地化**：首页仪表盘车辆俯视图补充四轮实时胎温显示（保留门锁防截断布局）；新增 DiLink 3 清零后里程（Trip B）与前排电动出风口模式/方向控制（`AcVentControl`）；胎压限值设置支持按所选单位（kPa / PSI / bar）直接输入保存；行程时间轴改为绘制真实逐秒 SoC 电量曲线（缺省最多保持 2 分钟）；全量补齐 `zh-CN` / `zh-TW` 本地化词条。
+            - **原生毛玻璃桌面微件完整实装**：替换原有空壳服务，移植完整原生桌面微件引擎（`GlassWidgetsOverlayService` + `overlay/glass/*` 渲染与自由排布视图 + 8 套自定义模板），彻底修复桌面微件开启不显示的问题；支持电池与续航、充电状态、实时行程、驾驶能耗波形、动态性能仪表、输出功率与胎压、RoadSense、快捷车控（P 挡）、座椅记忆（P 挡）与自动化快捷面板；支持「仅在桌面显示 / 全局悬浮」、挂倒挡自动隐藏、车机长按或网页端自由拖拽缩放排布、日/夜主题与语言实时刷新，并补齐 142 项原生简繁中文化与功率/盲区/前台识别联动；
+            - **原厂行车记录仪与外置存储修复（P0）**：
+              - 驻车 `smart` 档增加 `accOn` 硬约束，熄火驻车期间不再误触发行车轴偷录前视 `dvr_*.mp4`；
+              - 哨兵轴连续前视 `dvr_*.mp4` 归入 `surveillance/` 目录与配额池，支持行车↔驻车无缝切段换盘，并统一纳入容量统计、循环清理、一键清空与录像扫描；
+              - 修复 App 首页存储卡片只读内部 `/data` 未同步外置 U 盘/TF 卡容量的问题（优先读取守护进程当前生效卷容量，离线回退 `StatFs`）；
+              - 补齐 ACC OFF 熄火瞬间 USB 外置存储异步强制重挂载（与 TF 卡对称）；
+            - **方向盘「空调盲操模式」与风量微调（P1）**：
+              - 新增空调风量相对步进（`step_fan` ±1 挡，1..7 挡钳位、关闭态 `-1` 静默，支持 DiLink 5 回读），方向盘按键映射预设新增「空调风量微调」；
+              - 新增方向盘「空调盲操模式」与非聚焦/非触控半透明悬浮 HUD：默认单击模式键进入/退出（支持切为双击，3–15s 无操作自动退出），激活期间音量 ± 调温、切歌 ± 调风，其余按键直通原车，Web 按键映射页提供独立配置与繁简英三语支持；
+            - **构建链路稳定性优化**：Gradle 仓库优先使用 Google Maven Central 镜像以规避依赖拉取限流。
 
-            ### 📦 2. 近期安全加固与核心修复继承（v49.9.49 定制基线）
-            - **网络、鉴权与存储安全**：收紧 JWT Token、`HttpRequestHead` 报文头校验与 `X-Forwarded-For` 解析；全量加固 `Runtime.exec` / 参数注入与存储目录越权；同步补齐近端 P0 稳定性修复并保留中国大陆版企业微信机器人推送、`od.cpp` 与 `QnxMessageBus`、右舵主驾门锁映射与首页防截断、ROI 防区 360 实时抓拍兜底等专属特性。
+            ### 📦 2. 近期核心能力与安全基线继承（v49.9.50）
+            - 保留 DiLink 3 性能优化、实时图传防花屏/卡死自愈、驻车手机音频隔离、企微/Webhook 哨兵分级与冷却防刷屏、蓝牙靠近自动化修复，以及中国大陆版企业微信推送、安全加固与多语言本地化特性。
 
             ### 🔒 3. 签名与升级说明
-            - 沿用独立车机永久密钥签名（SHA-256 指纹锁死校验），支持应用内检查更新直接覆盖，或通过两步法 `adb push` + `pm install -r` 无损升级。
+            - 沿用独立车机永久密钥签名（SHA-256 指纹锁死校验），`versionCode` 升级至 `49953`（高于正式版 `v49.9.50` 及 `beta1`/`beta2` 测试版），支持应用内检查更新直接覆盖，或通过两步法 `adb push` + `pm install -r` 无损升级（覆盖升级后请重新打开 App 放行一次「禁用自动启动限制」）。
           files: release-assets/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
