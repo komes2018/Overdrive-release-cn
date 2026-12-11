@@ -47,7 +47,7 @@ public final class BlindSpotEvent {
     private static final ConditionalPoller poller = new ConditionalPoller(
             "blind spot",
             POLL_MS,
-            BlindSpotEvent::referenced,
+            () -> referenced() || widgetWanted(),
             BlindSpotEvent::sample);
 
     // How long an alert holds "on" after the last warning. Must exceed the poll
@@ -78,7 +78,55 @@ public final class BlindSpotEvent {
     // explicit "off" is what makes the FIRST real alert fire.
     private static final AtomicBoolean seeded = new AtomicBoolean(false);
 
+    // Last radar blind-spot alert per side for the glass power widget (elapsedRealtime).
+    private static final AtomicLong widgetLeftMs = new AtomicLong(0);
+    private static final AtomicLong widgetRightMs = new AtomicLong(0);
+    private static final AtomicLong widgetAnyMs = new AtomicLong(0);
+    private static final long ANY_HOLD_MS = 2000L;
+
     private BlindSpotEvent() {}
+
+    /** 1 while a blind-spot alert on that side is inside the hold window, else 0. */
+    public static int widgetLevel(boolean left) {
+        long at = (left ? widgetLeftMs : widgetRightMs).get();
+        return at > 0 && android.os.SystemClock.elapsedRealtime() - at < ALERT_HOLD_MS ? 1 : 0;
+    }
+
+    /** 1 while the car reports a vehicle in a blind spot without saying which side, else 0. */
+    public static int widgetLevelAny() {
+        long at = widgetAnyMs.get();
+        return at > 0 && android.os.SystemClock.elapsedRealtime() - at < ANY_HOLD_MS ? 1 : 0;
+    }
+
+    /** True while glass widgets are enabled with blind-spot zones and the power widget in view. */
+    private static boolean widgetWanted() {
+        try {
+            org.json.JSONObject g = com.overdrive.app.config.UnifiedConfigManager.loadConfig()
+                    .optJSONObject("glassWidgets");
+            if (g == null || !g.optBoolean("enabled", false)
+                    || !g.optBoolean("showBlindSpot", true)) {
+                return false;
+            }
+            org.json.JSONArray w = g.optJSONArray("widgets");
+            if (w == null) return true;
+            for (int i = 0; i < w.length(); i++) {
+                if ("power".equals(w.optString(i))) return true;
+            }
+            return false;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void stampWidget(int packed) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if ((packed & com.overdrive.app.byd.BydDataCollector.BS_LEFT_BIT) != 0) {
+            widgetLeftMs.set(now);
+        }
+        if ((packed & com.overdrive.app.byd.BydDataCollector.BS_RIGHT_BIT) != 0) {
+            widgetRightMs.set(now);
+        }
+    }
 
     private static boolean referenced() {
         return Automations.isEventReferenced(BydEvent.BLIND_SPOT_LEFT)
@@ -142,6 +190,11 @@ public final class BlindSpotEvent {
                     break;
                 default:
                     return;
+            }
+            if (warningBit == com.overdrive.app.byd.BydDataCollector.BS_LEFT_BIT) {
+                widgetLeftMs.set(android.os.SystemClock.elapsedRealtime());
+            } else if (warningBit == com.overdrive.app.byd.BydDataCollector.BS_RIGHT_BIT) {
+                widgetRightMs.set(android.os.SystemClock.elapsedRealtime());
             }
             if (!Automations.isEventReferenced(key)) return;
             long now = System.currentTimeMillis();
@@ -227,8 +280,9 @@ public final class BlindSpotEvent {
     private static void sample() {
         // Seed-aware like the other samplers: with nothing enabled this returned before publishing,
         // so blindSpot read "not reported yet on this car" in the editor. Storing is not firing —
-        // Automations.update forces fire=false while disabled.
-        if (Automations.isDisabled() && !Automations.editorSeedActive()) return;
+        // Automations.update forces fire=false while disabled. Also run when the glass power
+        // widget wants live radar zones.
+        if (Automations.isDisabled() && !Automations.editorSeedActive() && !widgetWanted()) return;
         int packed;
         try {
             packed = com.overdrive.app.byd.BydDataCollector.getInstance().readAdasWarningsNow();
@@ -244,6 +298,10 @@ public final class BlindSpotEvent {
         // from a non-reading, but still let an outstanding hold expire.
         if (packed < 0) {
             expireHolds();
+            return;
+        }
+        stampWidget(packed);
+        if ((Automations.isDisabled() && !Automations.editorSeedActive()) || !referenced()) {
             return;
         }
 

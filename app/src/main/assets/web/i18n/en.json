@@ -5072,6 +5072,8 @@
         "w_dynamics_desc": "Speed inside a ring that swings with the power drawn and the regen, the motor rpm, the accelerator and brake pedals and the g-force, live while you drive.",
         "w_shortcuts": "Automation shortcuts",
         "w_shortcuts_desc": "Three keys that each run an automation with one tap. Hold a key to choose or remove its automation.",
+        "w_seats": "Seat positions",
+        "w_seats_desc": "Your saved seat positions. Tap one to move the seat; works in Park only.",
         "arrange": "Arrange on screen",
         "arrange_desc": "Drag each widget anywhere on the screen. You can also long-press any widget to start.",
         "arranged_note": "Arranged on screen: the position and distances below apply after a reset.",

@@ -134,6 +134,9 @@ object KeyMapDispatcher {
 
     @Volatile private var cache: Snapshot? = null
     @Volatile private var foregroundPackage: String? = null
+    // Home-screen widgets' own foreground tracking (kept separate from key filtering).
+    @Volatile private var topApp: TopApp? = null
+    @Volatile private var windowEventAtMs = 0L
     @Volatile private var lastRefreshKickMs = 0L
     // Separate timestamp for the coarse re-enable poll (see maybeRefreshSlow), so
     // the disabled-state backstop throttles independently of the enabled hot path.
@@ -262,6 +265,29 @@ object KeyMapDispatcher {
     fun onForegroundPackageChanged(packageName: String?) {
         foregroundPackage = packageName?.trim()?.takeIf { it.isNotEmpty() }
     }
+
+    /** A reading of the app on top of the main screen; [cls] is its activity (null when unknown). */
+    class TopApp(val pkg: String?, val cls: String?, val atMs: Long)
+
+    /** Only activities move it: overlays, the system UI and the keyboard don't. */
+    fun onTopAppChanged(packageName: String?, className: String?) {
+        topApp = TopApp(
+            packageName?.trim()?.takeIf { it.isNotEmpty() },
+            className?.trim()?.takeIf { it.isNotEmpty() },
+            android.os.SystemClock.elapsedRealtime()
+        )
+    }
+
+    /** Any window-state change on the main screen: the widgets poll daemon foreground soon after. */
+    fun onWindowEvent() {
+        windowEventAtMs = android.os.SystemClock.elapsedRealtime()
+    }
+
+    /** Last top-app reading from the accessibility service; null when it isn't running. */
+    fun topApp(): TopApp? = topApp
+
+    /** elapsedRealtime of the last window-state change, 0 if none. */
+    fun windowEventAt(): Long = windowEventAtMs
 
     /**
      * Camera-view actions are eligible only while the OEM panorama application is
@@ -983,6 +1009,8 @@ object KeyMapDispatcher {
             climateModalState.reset(clearConsumedUp = true)
         }
         foregroundPackage = null
+        topApp = null
+        windowEventAtMs = 0L
         ClimateHudOverlay.dismiss()
     }
 

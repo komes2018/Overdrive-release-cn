@@ -290,6 +290,11 @@ class DaemonKeepaliveService : Service() {
         } catch (e: Exception) {
             Log.w(TAG, "Failed to kick status overlay: ${e.message}")
         }
+        try {
+            com.overdrive.app.overlay.GlassWidgetsOverlayService.syncWithConfig(applicationContext)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to kick glass widgets overlay: ${e.message}")
+        }
 
 
         // Same for the RoadSense overlay: it must be visible whenever the feature is
@@ -660,6 +665,12 @@ class DaemonKeepaliveService : Service() {
                 com.overdrive.app.services.LocationSidecarService::class.java))
         } catch (t: Throwable) {
             Log.w(TAG, "parkStanddown: LocationSidecarService stop failed: ${t.message}")
+        }
+        try {
+            appCtx.stopService(Intent(appCtx,
+                com.overdrive.app.overlay.GlassWidgetsOverlayService::class.java))
+        } catch (t: Throwable) {
+            Log.w(TAG, "parkStanddown: GlassWidgetsOverlayService stop failed: ${t.message}")
         }
         releaseWakeLock()
         try { stopSelf() } catch (t: Throwable) {

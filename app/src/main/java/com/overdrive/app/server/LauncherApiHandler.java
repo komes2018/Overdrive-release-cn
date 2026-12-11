@@ -136,6 +136,8 @@ public final class LauncherApiHandler {
         root.put("trip",      buildTrip());
         root.put("roadsense", buildRoadsense());
         root.put("tyres",     buildTyres());
+        root.put("power",     buildPower());
+        root.put("blindSpot", buildBlindSpot());
         root.put("air",       buildAir());
         root.put("media",     JSONObject.NULL);   // no daemon-side MediaSession source (see report)
         root.put("env",       buildEnv());
@@ -236,6 +238,19 @@ public final class LauncherApiHandler {
                 }
             } catch (Throwable ignored) {}
             o.put("locked", locked);
+            // Driver door alone (live OTA read): only drives the lock control's tap action.
+            if (!com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected()) {
+                Object driverLocked = JSONObject.NULL;
+                try {
+                    int door = com.overdrive.app.byd.BydDataCollector.getInstance().readDoorLockState();
+                    if (door == com.overdrive.app.byd.BydDataCollector.DOOR_STATE_LOCK) {
+                        driverLocked = Boolean.TRUE;
+                    } else if (door == com.overdrive.app.byd.BydDataCollector.DOOR_STATE_UNLOCK) {
+                        driverLocked = Boolean.FALSE;
+                    }
+                } catch (Throwable ignored) {}
+                o.put("driverLocked", driverLocked);
+            }
 
             // parked: gear == P.
             o.put("parked", gear != null && "P".equals(gear));
@@ -571,8 +586,9 @@ public final class LauncherApiHandler {
             }
             Object loBar = JSONObject.NULL;
             Object hiBar = JSONObject.NULL;
+            JSONObject th = null;
             try {
-                JSONObject th = com.overdrive.app.config.UnifiedConfigManager.getTyreThresholds();
+                th = com.overdrive.app.config.UnifiedConfigManager.getTyreThresholds();
                 int low = Math.min(th.optInt("frontLow"), th.optInt("rearLow"));
                 int high = Math.max(th.optInt("frontHigh"), th.optInt("rearHigh"));
                 // Exact kPa/100 — see the band-precision note in the javadoc.
@@ -583,10 +599,76 @@ public final class LauncherApiHandler {
             }
             o.put("loBar", loBar);
             o.put("hiBar", hiBar);
+            String[] keys = {"flState", "frState", "rlState", "rrState"};
+            for (int i = 0; i < 4; i++) {
+                o.put(keys[i], tyreState(i, p[i], vd.tyrePressureState, vd.tyreAirLeakState, th));
+            }
             return o;
         } catch (Throwable t) {
             return JSONObject.NULL;
         }
+    }
+
+    /** blindSpot: the radar's per-side alert (1 = a vehicle beside us), held past each pulse. */
+    private static Object buildBlindSpot() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("left", com.overdrive.app.automation.condition.BlindSpotEvent.widgetLevel(true));
+            o.put("right", com.overdrive.app.automation.condition.BlindSpotEvent.widgetLevel(false));
+            o.put("any", com.overdrive.app.automation.condition.BlindSpotEvent.widgetLevelAny());
+            return o;
+        } catch (Throwable t) {
+            return JSONObject.NULL;
+        }
+    }
+
+    /** power: signed HV pack power (kW), front/rear motor speed, and fresh engine power for widgets. */
+    private static Object buildPower() {
+        try {
+            com.overdrive.app.byd.BydVehicleData vd =
+                    com.overdrive.app.byd.BydDataCollector.getInstance().getData();
+            if (vd == null) return JSONObject.NULL;
+            JSONObject o = new JSONObject();
+            boolean engineFresh = vd.enginePowerAtMs > 0
+                    && System.currentTimeMillis() - vd.enginePowerAtMs < 15_000L;
+            double pack = vd.hvBatteryPowerKw;
+            if (Double.isNaN(pack) && engineFresh
+                    && !com.overdrive.app.byd.BydDataCollector.getInstance().isPhevPublic()) {
+                pack = vd.enginePowerKw;
+            }
+            o.put("packKw", Double.isNaN(pack) ? JSONObject.NULL : (Object) round1(pack));
+            o.put("frontRpm", vd.frontMotorSpeed == com.overdrive.app.byd.BydVehicleData.UNAVAILABLE
+                    ? JSONObject.NULL : (Object) vd.frontMotorSpeed);
+            o.put("rearRpm", vd.rearMotorSpeed == com.overdrive.app.byd.BydVehicleData.UNAVAILABLE
+                    ? JSONObject.NULL : (Object) vd.rearMotorSpeed);
+            o.put("engineKw", engineFresh && !Double.isNaN(vd.enginePowerKw)
+                    ? (Object) round1(vd.enginePowerKw) : JSONObject.NULL);
+            return o;
+        } catch (Throwable t) {
+            return JSONObject.NULL;
+        }
+    }
+
+    private static Object tyreState(
+            int i, int kPa, int[] pressureStates, int[] leakStates, JSONObject th) {
+        boolean front = i < 2;
+        int low = th != null ? th.optInt(front ? "frontLow" : "rearLow", 234) : 234;
+        int high = th != null ? th.optInt(front ? "frontHigh" : "rearHigh", 310) : 310;
+        int critical = th != null ? th.optInt("criticalLow", 152) : 152;
+        int pState = pressureStates != null && pressureStates.length > i ? pressureStates[i] : -1;
+        int leak = leakStates != null && leakStates.length > i ? leakStates[i] : -1;
+        boolean kPaValid = kPa > 0 && kPa != com.overdrive.app.byd.BydVehicleData.UNAVAILABLE;
+        if (leak == 2 || (kPaValid && kPa <= critical)) return "critical";
+        if (kPaValid && kPa < low) return "low";
+        if (kPaValid && kPa > high) return "high";
+        if (leak == 1 || com.overdrive.app.byd.BydVehicleData.isTyreUnderpressureState(pState)) {
+            return "low";
+        }
+        if (com.overdrive.app.byd.BydVehicleData.isTyreOverpressureState(pState)) return "high";
+        if (kPaValid || pState == com.overdrive.app.byd.BydVehicleData.TYRE_PRESSURE_STATE_NORMAL) {
+            return "ok";
+        }
+        return JSONObject.NULL;
     }
 
     private static Object buildAir() {

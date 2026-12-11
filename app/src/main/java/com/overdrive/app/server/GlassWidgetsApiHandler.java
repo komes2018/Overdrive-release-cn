@@ -1,370 +1,308 @@
 package com.overdrive.app.server;
 
 import android.app.ActivityManager;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import com.overdrive.app.automation.Automation;
-import com.overdrive.app.automation.Automations;
-import com.overdrive.app.byd.BydDataCollector;
-import com.overdrive.app.byd.BydVehicleData;
-import com.overdrive.app.config.UnifiedConfigManager;
-import com.overdrive.app.daemon.CameraDaemon;
+
 import com.overdrive.app.logging.DaemonLogger;
-import org.json.JSONArray;
+
 import org.json.JSONObject;
 
 import java.io.OutputStream;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 
-public abstract class GlassWidgetsApiHandler {
-    private static final DaemonLogger logger = DaemonLogger.getInstance("GlassWidgetsApi");
-    private static final String[] HOME_PACKAGES = new String[]{"com.byd.launcher", "com.overdrive.launcher"};
-    private static final ExecutorService executor = Executors.newSingleThreadExecutor(new ThreadFactory() {
-        @Override
-        public Thread newThread(Runnable r) {
-            Thread t = new Thread(r, "GlassWidgetsExec");
-            t.setDaemon(true);
-            return t;
-        }
+/**
+ * Glass widgets overlay: lifecycle sync and the foreground probe behind "home screen only".
+ * The overlay runs in the app process; the daemon (shell uid) launches it and can see which
+ * app is on top, which the app process cannot.
+ */
+public final class GlassWidgetsApiHandler {
+
+    private static final String TAG = "GlassWidgetsApi";
+    private static final DaemonLogger logger = DaemonLogger.getInstance(TAG);
+    private static final String SECTION = "glassWidgets";
+    private static final String COMPONENT =
+            "com.overdrive.app/com.overdrive.app.overlay.GlassWidgetsOverlayService";
+    private static final String[] KNOWN_HOMES = { "com.byd.launcher", "com.overdrive.launcher" };
+    private static final long HOME_CACHE_MS = 60_000L;
+
+    // One thread keeps a stop and a following start in order at ActivityManager.
+    private static final ExecutorService AM = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "glass-widgets-am");
+        t.setDaemon(true);
+        return t;
     });
 
-    private static String cachedHomePkg = null;
-    private static long cachedHomePkgTime = 0;
-    private static final Field displayIdField;
+    private static volatile String defaultHome;
+    private static volatile long defaultHomeAt;
 
-    static {
-        Field f = null;
-        try {
-            f = ActivityManager.RunningTaskInfo.class.getField("displayId");
-        } catch (Throwable ignored) {}
-        displayIdField = f;
-    }
+    private GlassWidgetsApiHandler() {}
 
-    public static class MainTop {
-        public final ComponentName topActivity;
-        public final Boolean isHome;
-
-        public MainTop(ComponentName topActivity, Boolean isHome) {
-            this.topActivity = topActivity;
-            this.isHome = isHome;
-        }
-    }
-
-    public static boolean handle(OutputStream out, String method, String path) {
-        String cleanPath = path.contains("?") ? path.substring(0, path.indexOf("?")) : path;
-
-        if (cleanPath.equals("/api/widgets/sync") && "POST".equalsIgnoreCase(method)) {
-            handleSync(out);
+    public static boolean handle(String method, String path, String body, OutputStream out) throws Exception {
+        String p = path.contains("?") ? path.substring(0, path.indexOf('?')) : path;
+        if (p.equals("/api/widgets/sync") && method.equals("POST")) {
+            boolean enabled = sync();
+            HttpResponse.sendJson(out, new JSONObject().put("success", true).put("enabled", enabled).toString());
             return true;
         }
-        if (cleanPath.equals("/api/widgets/foreground") && "GET".equalsIgnoreCase(method)) {
-            handleForeground(out);
+        if (p.equals("/api/widgets/foreground") && method.equals("GET")) {
+            HttpResponse.sendJson(out, foreground().toString());
             return true;
         }
-        if (cleanPath.equals("/api/widgets/live") && "GET".equalsIgnoreCase(method)) {
-            handleLive(out, path);
+        if (p.equals("/api/widgets/live") && method.equals("GET")) {
+            HttpResponse.sendJson(out, live(path.contains("dyn=1")).toString());
             return true;
         }
-        if (cleanPath.equals("/api/widgets/automations") && "GET".equalsIgnoreCase(method)) {
-            handleAutomations(out);
+        if (p.equals("/api/widgets/automations") && method.equals("GET")) {
+            HttpResponse.sendJson(out, new JSONObject().put("success", true)
+                    .put("automations", com.overdrive.app.automation.Automations.listForShortcuts()).toString());
             return true;
         }
-        if (cleanPath.equals("/api/widgets/arrange") && "POST".equalsIgnoreCase(method)) {
-            handleArrange(out);
+        if (p.equals("/api/widgets/arrange") && method.equals("POST")) {
+            Boolean enabled = arrange();
+            HttpResponse.sendJson(out, new JSONObject().put("success", Boolean.TRUE.equals(enabled))
+                    .put("enabled", enabled == null ? JSONObject.NULL : (Object) enabled).toString());
             return true;
         }
         return false;
     }
 
-    private static void handleSync(OutputStream out) {
-        boolean enabled = false;
+    /**
+     * One reading for the live widgets while they show, once a second (live drive) to four times
+     * ([dynamics]: also the pedals and motor speeds). The blind-spot zones ride along, so they light
+     * without waiting for the summary.
+     */
+    private static JSONObject live(boolean dynamics) throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("ts", System.currentTimeMillis());
+        Object kmh = JSONObject.NULL;
+        Object kw = JSONObject.NULL;
         try {
-            JSONObject config = UnifiedConfigManager.loadConfig();
-            JSONObject widgets = config.optJSONObject("glassWidgets");
-            if (widgets != null) {
-                enabled = widgets.optBoolean("enabled", false);
+            com.overdrive.app.byd.BydDataCollector c = com.overdrive.app.byd.BydDataCollector.getInstance();
+            com.overdrive.app.byd.BydVehicleData vd = c.getData();
+            // RoadSense's 250 ms poll, while it runs, is the freshest speed and pedals
+            com.overdrive.app.byd.BydDataCollector.FastDynamics fd = dynamics ? c.getFastDynamics() : null;
+            boolean fresh = fd != null && Math.abs(System.currentTimeMillis() - fd.timestamp) < 1000L;
+            double speed = fresh && fd.speedKmh >= 0 ? fd.speedKmh
+                    : dynamics ? c.readSpeedNowKmh() : vd != null ? vd.speedKmh : Double.NaN;
+            if (Double.isNaN(speed) && vd != null) speed = vd.speedKmh;
+            if (!Double.isNaN(speed) && speed >= 0) kmh = Math.round(speed * 10.0) / 10.0;
+            double power = c.readDrivePowerNowKw();
+            if (!Double.isNaN(power)) kw = Math.round(power * 10.0) / 10.0;
+            if (dynamics) {
+                o.put("accelPct", pedal(fresh ? fd.accelPercent : c.readAccelNow()));
+                o.put("brakePct", pedal(fresh ? fd.brakePercent : c.readBrakeNow()));
+                o.put("frontRpm", vd == null || vd.frontMotorSpeed == com.overdrive.app.byd.BydVehicleData.UNAVAILABLE
+                        ? JSONObject.NULL : (Object) vd.frontMotorSpeed);
+                o.put("rearRpm", vd == null || vd.rearMotorSpeed == com.overdrive.app.byd.BydVehicleData.UNAVAILABLE
+                        ? JSONObject.NULL : (Object) vd.rearMotorSpeed);
             }
-        } catch (Throwable t) {
-            logger.warn("handleSync config error: " + t.getMessage());
+        } catch (Throwable ignored) {
+            // unknown readings stay null; the widget draws a gap
         }
-
-        final boolean finalEnabled = enabled;
-        executor.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    String cmd = finalEnabled
-                            ? "am start-foreground-service -n com.overdrive.app/com.overdrive.app.overlay.GlassWidgetsOverlayService"
-                            : "am stopservice -n com.overdrive.app/com.overdrive.app.overlay.GlassWidgetsOverlayService";
-                    Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
-                } catch (Throwable t) {
-                    logger.warn("Sync exec error: " + t.getMessage());
-                }
-            }
-        });
-
+        o.put("speedKmh", kmh);
+        o.put("packKw", kw);
         try {
-            JSONObject resp = new JSONObject();
-            resp.put("success", true);
-            resp.put("enabled", enabled);
-            HttpResponse.sendJson(out, resp.toString());
-        } catch (Throwable t) {
-            try { HttpResponse.sendError(out, 500, t.getMessage()); } catch (Throwable ignored) {}
-        }
+            JSONObject bs = new JSONObject();
+            bs.put("left", com.overdrive.app.automation.condition.BlindSpotEvent.widgetLevel(true));
+            bs.put("right", com.overdrive.app.automation.condition.BlindSpotEvent.widgetLevel(false));
+            bs.put("any", com.overdrive.app.automation.condition.BlindSpotEvent.widgetLevelAny());
+            o.put("blindSpot", bs);
+        } catch (Throwable ignored) { }
+        return o;
     }
 
-    private static void handleForeground(OutputStream out) {
+    private static Object pedal(int pct) {
+        return pct >= 0 && pct <= 100 ? (Object) pct : JSONObject.NULL;
+    }
+
+    /** Opens the widgets' arrange mode on the head unit; false when the widgets are off, null when the config can't be read. */
+    private static Boolean arrange() {
+        Boolean enabled = null;
         try {
-            Context ctx = CameraDaemon.getAppContext();
-            String pkg = null;
-            String cls = null;
-            String base = null;
-            Boolean isHome = null;
+            JSONObject cfg = com.overdrive.app.config.UnifiedConfigManager.loadConfig().optJSONObject(SECTION);
+            enabled = cfg != null && cfg.optBoolean("enabled", false);
+        } catch (Throwable t) {
+            logger.warn("config unavailable: " + t.getMessage());
+        }
+        if (Boolean.TRUE.equals(enabled)) exec("am", "start-foreground-service", "-n", COMPONENT, "--es", "action", "arrange");
+        return enabled;
+    }
 
-            if (ctx != null) {
-                ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
-                if (am != null) {
-                    List<ActivityManager.RunningTaskInfo> tasks = am.getRunningTasks(8);
-                    MainTop mainTop = getMainTop();
-                    if (tasks != null) {
-                        for (ActivityManager.RunningTaskInfo task : tasks) {
-                            if (task == null || task.topActivity == null) continue;
-                            if (mainTop != null && !mainTop.topActivity.equals(task.topActivity)) {
-                                continue;
-                            }
-                            if (displayIdField != null) {
-                                try {
-                                    if (displayIdField.getInt(task) != 0) continue;
-                                } catch (Throwable ignored) {}
-                            }
-                            pkg = task.topActivity.getPackageName();
-                            cls = task.topActivity.getClassName();
-                            if (task.baseActivity != null) {
-                                base = task.baseActivity.getClassName();
-                            }
-                            if (android.os.Build.VERSION.SDK_INT >= 29 && task.baseIntent != null) {
-                                isHome = task.baseIntent.hasCategory(Intent.CATEGORY_HOME);
-                            }
-                            break;
-                        }
-                    }
-                    if (mainTop != null) {
-                        if (pkg == null) {
-                            pkg = mainTop.topActivity.getPackageName();
-                            cls = mainTop.topActivity.getClassName();
-                        }
-                        if (isHome == null) {
-                            isHome = mainTop.isHome;
-                        }
-                    }
-                }
-            }
+    /** Start or stop the app-side overlay to match the saved master toggle. */
+    public static boolean sync() {
+        boolean enabled = false;
+        try {
+            JSONObject cfg = com.overdrive.app.config.UnifiedConfigManager.loadConfig().optJSONObject(SECTION);
+            enabled = cfg != null && cfg.optBoolean("enabled", false);
+        } catch (Throwable t) {
+            logger.warn("config unavailable: " + t.getMessage());
+        }
+        if (enabled) exec("am", "start-foreground-service", "-n", COMPONENT);
+        else exec("am", "stopservice", "-n", COMPONENT);
+        // the power widget's blind-spot zones keep the radar poll running; re-check whether they still want it
+        try { com.overdrive.app.automation.condition.BlindSpotEvent.refresh(); } catch (Throwable ignored) { }
+        return enabled;
+    }
 
-            boolean isHomeResolved = false;
-            if (pkg != null) {
-                for (String homePkg : HOME_PACKAGES) {
-                    if (homePkg.equalsIgnoreCase(pkg)) {
-                        isHomeResolved = true;
+    private static JSONObject foreground() throws Exception {
+        String pkg = null;
+        String cls = null;
+        String base = null;
+        Boolean homeTask = null;
+        try {
+            Context ctx = com.overdrive.app.daemon.CameraDaemon.getAppContext();
+            Object svc = ctx == null ? null : ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            if (svc instanceof ActivityManager) {
+                List<ActivityManager.RunningTaskInfo> tasks = ((ActivityManager) svc).getRunningTasks(8);
+                // Android 9's tasks don't say their display, and it orders every display's tasks together
+                // (a PiP tile or the cluster's app can come first): the main display's top stack says instead
+                MainTop p = TASK_DISPLAY == null ? mainDisplayTop() : null;
+                if (tasks != null) {
+                    // the most recent task can be on another screen (the cluster); the widgets live on the main one
+                    for (ActivityManager.RunningTaskInfo t : tasks) {
+                        if (t == null || t.topActivity == null) continue;
+                        if (p != null ? !p.top.equals(t.topActivity) : displayOf(t) != 0) continue;
+                        pkg = t.topActivity.getPackageName();
+                        cls = t.topActivity.getClassName();
+                        base = t.baseActivity != null ? t.baseActivity.getClassName() : null;
+                        // a task the HOME intent started is the launcher's; TaskInfo.baseIntent is API 29+
+                        if (android.os.Build.VERSION.SDK_INT >= 29 && t.baseIntent != null) {
+                            homeTask = t.baseIntent.hasCategory(Intent.CATEGORY_HOME);
+                        }
                         break;
                     }
                 }
-                if (!isHomeResolved) {
-                    long now = System.currentTimeMillis();
-                    if (cachedHomePkg != null && (now - cachedHomePkgTime < 60000)) {
-                        isHomeResolved = pkg.equalsIgnoreCase(cachedHomePkg);
-                    } else if (ctx != null) {
-                        Intent homeIntent = new Intent(Intent.ACTION_MAIN);
-                        homeIntent.addCategory(Intent.CATEGORY_HOME);
-                        PackageManager pm = ctx.getPackageManager();
-                        ResolveInfo resolve = pm.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY);
-                        if (resolve != null && resolve.activityInfo != null && !"android".equals(resolve.activityInfo.packageName)) {
-                            cachedHomePkg = resolve.activityInfo.packageName;
-                            cachedHomePkgTime = now;
-                            isHomeResolved = pkg.equalsIgnoreCase(cachedHomePkg);
-                        }
-                    }
+                if (p != null) {
+                    if (pkg == null) { pkg = p.top.getPackageName(); cls = p.top.getClassName(); }
+                    if (homeTask == null) homeTask = p.home;
                 }
             }
+        } catch (Throwable ignored) {
+            // A firmware that denies the task query reports "unknown", never "home".
+        }
+        JSONObject o = new JSONObject();
+        o.put("pkg", pkg == null ? JSONObject.NULL : pkg);
+        // The class matters inside a launcher: its app list is another activity of the same package,
+        // and this query is live, where the overlay's accessibility signal only moves on an event.
+        o.put("cls", cls == null ? JSONObject.NULL : cls);
+        // the task's first activity: a home screen reached through a trampoline is its task's only one,
+        // while the app list opens on top of the home screen
+        o.put("base", base == null ? JSONObject.NULL : base);
+        o.put("homeTask", homeTask == null ? JSONObject.NULL : (Object) homeTask);
+        // an unknown top app is reported as unknown, so the overlay keeps showing rather than hiding for good
+        o.put("home", pkg == null ? JSONObject.NULL : (Object) isHome(pkg));
+        return o;
+    }
 
-            JSONObject resp = new JSONObject();
-            resp.put("pkg", pkg != null ? pkg : JSONObject.NULL);
-            resp.put("cls", cls != null ? cls : JSONObject.NULL);
-            resp.put("base", base != null ? base : JSONObject.NULL);
-            resp.put("homeTask", isHome != null ? isHome : JSONObject.NULL);
-            resp.put("home", isHomeResolved);
-            HttpResponse.sendJson(out, resp.toString());
+    private static final class MainTop {
+        final android.content.ComponentName top;
+        final Boolean home;
+        MainTop(android.content.ComponentName top, Boolean home) { this.top = top; this.home = home; }
+    }
+
+    /**
+     * The top activity of display 0's topmost visible stack, and whether that stack is the home one, from
+     * the platform's stack list (hidden; Android 9). Null when it can't be read: the task list stands alone.
+     */
+    private static MainTop mainDisplayTop() {
+        try {
+            Object am = ActivityManager.class.getMethod("getService").invoke(null);
+            List<?> stacks = (List<?>) am.getClass().getMethod("getAllStackInfos").invoke(am);
+            if (stacks == null) return null;
+            // listed display by display, each display's stacks from the top down
+            for (Object si : stacks) {
+                Class<?> c = si.getClass();
+                if (c.getField("displayId").getInt(si) != 0 || !c.getField("visible").getBoolean(si)) continue;
+                android.content.ComponentName top = (android.content.ComponentName) c.getField("topActivity").get(si);
+                if (top == null) continue;
+                Boolean home = null;
+                try {
+                    Object conf = c.getField("configuration").get(si);
+                    Object wc = conf.getClass().getField("windowConfiguration").get(conf);
+                    // a picture-in-picture window always sits on top; the screen under it is what's showing
+                    if (((Integer) wc.getClass().getMethod("getWindowingMode").invoke(wc)) == 2) continue;
+                    // WindowConfiguration.ACTIVITY_TYPE_HOME
+                    home = ((Integer) wc.getClass().getMethod("getActivityType").invoke(wc)) == 2;
+                } catch (Throwable ignored) {
+                    // no stack type: the overlay goes by the activity class
+                }
+                return new MainTop(top, home);
+            }
+        } catch (Throwable ignored) {
+            // no stack list on this firmware
+        }
+        return null;
+    }
+
+    // TaskInfo.displayId is hidden before API 34; without it every task counts as the main screen's, as before
+    private static final java.lang.reflect.Field TASK_DISPLAY = taskDisplayField();
+
+    private static java.lang.reflect.Field taskDisplayField() {
+        try {
+            return ActivityManager.RunningTaskInfo.class.getField("displayId");
         } catch (Throwable t) {
-            try { HttpResponse.sendError(out, 500, t.getMessage()); } catch (Throwable ignored) {}
+            return null;
         }
     }
 
-    private static void handleLive(OutputStream out, String path) {
+    private static int displayOf(ActivityManager.RunningTaskInfo t) {
+        if (TASK_DISPLAY == null) return 0;
         try {
-            JSONObject resp = new JSONObject();
-            resp.put("ts", System.currentTimeMillis());
-
-            BydDataCollector collector = BydDataCollector.getInstance();
-            BydVehicleData data = collector != null ? collector.getData() : null;
-
-            Double speedKmh = null;
-            if (data != null && !Double.isNaN(data.speedKmh) && data.speedKmh >= 0) {
-                speedKmh = Math.round(data.speedKmh * 10.0) / 10.0;
-            }
-            resp.put("speedKmh", speedKmh != null ? speedKmh : JSONObject.NULL);
-
-            Double packKw = null;
-            if (data != null && !Double.isNaN(data.remainKwh)) {
-                // approximate power if available or NaN
-            }
-            resp.put("packKw", packKw != null ? packKw : JSONObject.NULL);
-
-            Integer accel = null;
-            if (data != null && data.accelPercent >= 0 && data.accelPercent <= 100) {
-                accel = data.accelPercent;
-            }
-            resp.put("accelPct", accel != null ? accel : JSONObject.NULL);
-
-            Integer brake = null;
-            if (data != null && data.brakePercent >= 0 && data.brakePercent <= 100) {
-                brake = data.brakePercent;
-            }
-            resp.put("brakePct", brake != null ? brake : JSONObject.NULL);
-
-            Integer frontRpm = null;
-            if (data != null && data.frontMotorSpeed != BydVehicleData.UNAVAILABLE) {
-                frontRpm = data.frontMotorSpeed;
-            }
-            resp.put("frontRpm", frontRpm != null ? frontRpm : JSONObject.NULL);
-
-            Integer rearRpm = null;
-            if (data != null && data.rearMotorSpeed != BydVehicleData.UNAVAILABLE) {
-                rearRpm = data.rearMotorSpeed;
-            }
-            resp.put("rearRpm", rearRpm != null ? rearRpm : JSONObject.NULL);
-
-            JSONObject blindSpot = new JSONObject();
-            blindSpot.put("left", 0);
-            blindSpot.put("right", 0);
-            blindSpot.put("any", 0);
-            resp.put("blindSpot", blindSpot);
-
-            HttpResponse.sendJson(out, resp.toString());
-        } catch (Throwable t) {
-            try { HttpResponse.sendError(out, 500, t.getMessage()); } catch (Throwable ignored) {}
+            return TASK_DISPLAY.getInt(t);
+        } catch (Throwable e) {
+            return 0;
         }
     }
 
-    private static void handleAutomations(OutputStream out) {
-        try {
-            JSONObject resp = new JSONObject();
-            resp.put("success", true);
+    private static boolean isHome(String pkg) {
+        for (String h : KNOWN_HOMES) if (h.equals(pkg)) return true;
+        String def = resolveDefaultHome();
+        return def != null && def.equals(pkg);
+    }
 
-            JSONArray automationsArr = new JSONArray();
+    private static String resolveDefaultHome() {
+        long now = System.currentTimeMillis();
+        if (defaultHome != null && now - defaultHomeAt < HOME_CACHE_MS) return defaultHome;
+        try {
+            Context ctx = com.overdrive.app.daemon.CameraDaemon.getAppContext();
+            if (ctx == null) return defaultHome;
+            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+            ResolveInfo ri = ctx.getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
+            // With no default chosen this resolves to the system chooser ("android"), which is not a home.
+            if (ri != null && ri.activityInfo != null && !"android".equals(ri.activityInfo.packageName)) {
+                defaultHome = ri.activityInfo.packageName;
+                defaultHomeAt = now;
+            }
+        } catch (Throwable ignored) {
+            // keep the last known home
+        }
+        return defaultHome;
+    }
+
+    private static void exec(String... argv) {
+        AM.execute(() -> {
+            Process proc = null;
             try {
-                JSONArray list = Automations.listForPicker(null);
-                if (list != null) {
-                    for (int i = 0; i < list.length(); i++) {
-                        JSONObject auto = list.getJSONObject(i);
-                        JSONObject item = new JSONObject();
-                        item.put("id", auto.optString("id"));
-                        item.put("name", auto.optString("name"));
-                        item.put("mode", auto.optString("mode", "active"));
-                        item.put("glyph", auto.optString("glyph", "bolt"));
-                        automationsArr.put(item);
-                    }
+                proc = Runtime.getRuntime().exec(argv);
+                if (!proc.waitFor(3, TimeUnit.SECONDS)) {
+                    logger.warn("exec timed out: " + String.join(" ", argv));
+                    proc.destroy();
                 }
             } catch (Throwable t) {
-                logger.warn("Automations listing error: " + t.getMessage());
-            }
-
-            resp.put("automations", automationsArr);
-            HttpResponse.sendJson(out, resp.toString());
-        } catch (Throwable t) {
-            try { HttpResponse.sendError(out, 500, t.getMessage()); } catch (Throwable ignored) {}
-        }
-    }
-
-    private static void handleArrange(OutputStream out) {
-        boolean enabled = false;
-        try {
-            JSONObject config = UnifiedConfigManager.loadConfig();
-            JSONObject widgets = config.optJSONObject("glassWidgets");
-            if (widgets != null) {
-                enabled = widgets.optBoolean("enabled", false);
-            }
-        } catch (Throwable t) {
-            logger.warn("handleArrange config error: " + t.getMessage());
-        }
-
-        if (enabled) {
-            executor.execute(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        String cmd = "am start-foreground-service -n com.overdrive.app/com.overdrive.app.overlay.GlassWidgetsOverlayService --es action arrange";
-                        Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
-                    } catch (Throwable t) {
-                        logger.warn("Arrange exec error: " + t.getMessage());
-                    }
+                logger.warn("exec failed: " + String.join(" ", argv) + ": " + t.getMessage());
+            } finally {
+                if (proc != null) {
+                    try { proc.getInputStream().close(); } catch (Throwable ignored) { }
+                    try { proc.getErrorStream().close(); } catch (Throwable ignored) { }
+                    try { proc.getOutputStream().close(); } catch (Throwable ignored) { }
                 }
-            });
-        }
-
-        try {
-            JSONObject resp = new JSONObject();
-            resp.put("success", enabled);
-            resp.put("enabled", enabled);
-            HttpResponse.sendJson(out, resp.toString());
-        } catch (Throwable t) {
-            try { HttpResponse.sendError(out, 500, t.getMessage()); } catch (Throwable ignored) {}
-        }
-    }
-
-    public static MainTop getMainTop() {
-        try {
-            Method getService = ActivityManager.class.getMethod("getService");
-            Object ams = getService.invoke(null);
-            if (ams == null) return null;
-            Method getAllStackInfos = ams.getClass().getMethod("getAllStackInfos");
-            List<?> stacks = (List<?>) getAllStackInfos.invoke(ams);
-            if (stacks == null) return null;
-
-            for (Object stack : stacks) {
-                Field displayIdF = stack.getClass().getField("displayId");
-                if (displayIdF.getInt(stack) != 0) continue;
-                Field visibleF = stack.getClass().getField("visible");
-                if (!visibleF.getBoolean(stack)) continue;
-                Field topActivityF = stack.getClass().getField("topActivity");
-                ComponentName top = (ComponentName) topActivityF.get(stack);
-                if (top == null) continue;
-
-                Field configF = stack.getClass().getField("configuration");
-                Object cfg = configF.get(stack);
-                Field windowConfigF = cfg.getClass().getField("windowConfiguration");
-                Object winCfg = windowConfigF.get(cfg);
-
-                Method getWindowingMode = winCfg.getClass().getMethod("getWindowingMode");
-                int windowingMode = (Integer) getWindowingMode.invoke(winCfg);
-                if (windowingMode == 2) continue; // PINNED
-
-                Method getActivityType = winCfg.getClass().getMethod("getActivityType");
-                int activityType = (Integer) getActivityType.invoke(winCfg);
-                boolean isHome = (activityType == 2); // ACTIVITY_TYPE_HOME = 2
-
-                return new MainTop(top, isHome);
             }
-        } catch (Throwable ignored) {}
-        return null;
+        });
     }
 }

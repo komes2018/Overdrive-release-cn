@@ -139,10 +139,11 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
         // was already open before this service connected. Future window changes
         // update the same cache from onAccessibilityEvent().
         AccessibilityNodeInfo root = null;
+        String seededPkg = null;
         try {
             root = getRootInActiveWindow();
-            KeyMapDispatcher.INSTANCE.onForegroundPackageChanged(
-                    root != null ? stringValue(root.getPackageName()) : null);
+            seededPkg = root != null ? stringValue(root.getPackageName()) : null;
+            KeyMapDispatcher.INSTANCE.onForegroundPackageChanged(seededPkg);
         } catch (Throwable t) {
             KeyMapDispatcher.INSTANCE.onForegroundPackageChanged(null);
             Log.w(TAG, "Unable to seed active package: " + t.getMessage());
@@ -153,6 +154,16 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
                 } catch (Throwable ignored) {
                 }
             }
+        }
+        // Widgets' foreground tracking, isolated so it never interferes with key filtering.
+        try {
+            if (seededPkg == null || !(seededPkg.equals(getPackageName())
+                    || seededPkg.equals("com.android.systemui")
+                    || seededPkg.equals(imePackage()))) {
+                KeyMapDispatcher.INSTANCE.onTopAppChanged(seededPkg, null);
+            }
+        } catch (Throwable t) {
+            KeyMapDispatcher.INSTANCE.onTopAppChanged(null, null);
         }
 
         // Prime the key-mapping snapshot off-thread so the first hardware key
@@ -212,6 +223,11 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
                 // conditional mapping never suppresses the vehicle's default key action.
                 KeyMapDispatcher.INSTANCE.onForegroundPackageChanged(null);
             }
+            try {
+                trackTopApp(event);
+            } catch (Throwable t) {
+                KeyMapDispatcher.INSTANCE.onTopAppChanged(null, null);
+            }
             return;
         }
 
@@ -229,6 +245,51 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
 
     private static String stringValue(CharSequence value) {
         return value != null ? value.toString() : null;
+    }
+
+    /**
+     * For the home-screen widgets: every window change nudges them to probe the daemon, and an
+     * activity window becomes their stand-in reading (filtering overlays, system UI, IME).
+     */
+    private void trackTopApp(AccessibilityEvent event) {
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && event.getDisplayId() != android.view.Display.DEFAULT_DISPLAY) {
+            return;
+        }
+        KeyMapDispatcher.INSTANCE.onWindowEvent();
+        String pkg = stringValue(event.getPackageName());
+        String cls = stringValue(event.getClassName());
+        if (pkg != null && !isActivityWindow(pkg, cls)) return;
+        KeyMapDispatcher.INSTANCE.onTopAppChanged(pkg, cls);
+    }
+
+    /** Package of the current keyboard, or null. */
+    private String imePackage() {
+        String id = android.provider.Settings.Secure.getString(
+                getContentResolver(),
+                android.provider.Settings.Secure.DEFAULT_INPUT_METHOD);
+        if (id == null) return null;
+        int slash = id.indexOf('/');
+        return slash > 0 ? id.substring(0, slash) : id;
+    }
+
+    private final java.util.HashMap<String, Boolean> activityClasses = new java.util.HashMap<>();
+
+    private boolean isActivityWindow(String pkg, String cls) {
+        if (cls == null || cls.isEmpty()) return true;
+        String key = pkg + "/" + cls;
+        Boolean known = activityClasses.get(key);
+        if (known != null) return known;
+        boolean activity;
+        try {
+            getPackageManager().getActivityInfo(new android.content.ComponentName(pkg, cls), 0);
+            activity = true;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            activity = false;
+        }
+        if (activityClasses.size() >= 256) activityClasses.clear();
+        activityClasses.put(key, activity);
+        return activity;
     }
 
     /**

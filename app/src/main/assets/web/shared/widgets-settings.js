@@ -29,6 +29,7 @@ const WidgetsSettings = {
         { id: 'power', key: 'widgets.w_power', name: '输出功率与胎压', desc: 'widgets.w_power_desc', descFb: '实时电机输出功率与动能回收；四轮车标直观显示各轮实时胎压。' },
         { id: 'controls', key: 'widgets.w_controls', name: '快捷车控', desc: 'widgets.w_controls_desc', descFb: '门锁、空调、后备箱、灯光及四门车窗一键控制。仅在驻车挡 (P) 下生效。' },
         { id: 'shortcuts', key: 'widgets.w_shortcuts', name: '自动化快捷面板', desc: 'widgets.w_shortcuts_desc', descFb: '提供 3 个一键触发按键。长按按键可重新选择或移除所绑定的自动化规则。' },
+        { id: 'seats', key: 'widgets.w_seats', name: '座椅记忆', desc: 'widgets.w_seats_desc', descFb: '一键切换已保存的座椅记忆位置，仅在驻车挡 (P) 下生效。' },
     ],
 
     config: null,
