@@ -126,6 +126,14 @@ class SettingsAboutFragment : Fragment() {
             shareOverdrive()
         }
 
+        view.findViewById<View>(R.id.btnDonateAlipay)?.setOnClickListener {
+            showDonateQrDialog(R.string.settings_about_donate_dialog_title_alipay, R.drawable.donate_alipay)
+        }
+
+        view.findViewById<View>(R.id.btnDonateWechat)?.setOnClickListener {
+            showDonateQrDialog(R.string.settings_about_donate_dialog_title_wechat, R.drawable.donate_wechat)
+        }
+
         view.findViewById<View>(R.id.cardSupport).setOnClickListener {
             openExternal(getString(R.string.settings_about_support_kofi_url))
         }
@@ -1182,6 +1190,42 @@ class SettingsAboutFragment : Fragment() {
 
     private fun dp(v: Int): Int =
         (v * resources.displayMetrics.density).toInt()
+
+    /** Show an enlarged white-framed Alipay/WeChat QR code for easy in-car scanning. */
+    private fun showDonateQrDialog(titleRes: Int, drawableRes: Int) {
+        if (!isAdded) return
+        val ctx = requireContext()
+        val wrapper = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            val padH = dp(24)
+            val padV = dp(20)
+            setPadding(padH, padV, padH, dp(8))
+        }
+        val frame = android.widget.FrameLayout(ctx).apply {
+            val framePad = dp(12)
+            setPadding(framePad, framePad, framePad, framePad)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.WHITE)
+            }
+        }
+        val size = dp(280)
+        val qrView = ImageView(ctx).apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(size, size)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageResource(drawableRes)
+            contentDescription = getString(titleRes)
+        }
+        frame.addView(qrView)
+        wrapper.addView(frame)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
+            .setTitle(titleRes)
+            .setView(wrapper)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
 
     /** Fire an Android share-chooser with a prefilled message + repo link. */
     private fun shareOverdrive() {

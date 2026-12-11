@@ -1122,7 +1122,7 @@
 
     <string name="settings_about_support_share_title">Tell a fellow owner</string>
     <string name="settings_about_support_share_value">Every shared link helps another BYD owner discover Overdrive.</string>
-    <string name="settings_about_support_share_message">Check out Overdrive — open-source surveillance &amp; dashcam for BYD: https://overdrive-5lc.pages.dev/</string>
+    <string name="settings_about_support_share_message">Check out Overdrive — open-source surveillance &amp; dashcam for BYD: https://github.com/komes2018/Overdrive-release-cn</string>
     <string name="settings_about_support_share_chooser">Share Overdrive</string>
     <string name="settings_about_open_link_failed">Couldn\'t open link.</string>
     <string name="settings_about_open_link_copied">No browser found. URL copied: %1$s</string>
@@ -1130,6 +1130,13 @@
     <string name="settings_about_support_kofi_title">Fuel the next release</string>
     <string name="settings_about_support_kofi_value">A coffee on Ko-fi keeps the late-night commits coming.</string>
     <string name="settings_about_support_kofi_url" translatable="false">https://ko-fi.com/E1E71XALHX</string>
+    <string name="settings_about_donate_title">Buy the maintainer a coffee ☕</string>
+    <string name="settings_about_donate_subtitle">OverDrive CN edition is completely free and open source. Scan with Alipay or WeChat Pay if it helps protect your BYD.</string>
+    <string name="settings_about_donate_alipay">Alipay</string>
+    <string name="settings_about_donate_wechat">WeChat Pay</string>
+    <string name="settings_about_donate_note">Tap a QR code to enlarge · Donations are completely voluntary.</string>
+    <string name="settings_about_donate_dialog_title_alipay">Alipay QR Code</string>
+    <string name="settings_about_donate_dialog_title_wechat">WeChat Pay QR Code</string>
     <string name="settings_about_license_title">License</string>
     <string name="settings_about_license_value">MIT — open source. Tap to view full text.</string>
     <string name="settings_about_source_title">Source code</string>

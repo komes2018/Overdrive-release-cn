@@ -354,6 +354,136 @@
         .tier-card.kofi .tier-icon,
         .tier-card.kofi .tier-chev { color: var(--brand-primary); }
         .tier-card.kofi .tier-value { color: var(--text-primary); opacity: 0.85; }
+
+        .donate-qr-card {
+            padding: 18px;
+            background: color-mix(in srgb, var(--brand-primary) 10%, transparent);
+            border: 1px solid color-mix(in srgb, var(--brand-primary) 28%, transparent);
+            border-radius: 12px;
+        }
+        .donate-qr-header {
+            display: flex; align-items: flex-start; gap: 14px;
+        }
+        .donate-qr-header .tier-icon {
+            color: var(--brand-primary);
+            margin-top: 2px;
+        }
+        .donate-qr-header .tier-value {
+            color: var(--text-primary);
+            opacity: 0.85;
+        }
+        .donate-qr-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 180px));
+            justify-content: center;
+            gap: 16px;
+            margin-top: 16px;
+        }
+        .donate-qr-item {
+            display: flex; flex-direction: column; align-items: center; gap: 8px;
+            padding: 8px;
+            background: transparent;
+            border: 0;
+            border-radius: 12px;
+            color: var(--text-primary);
+            font: inherit;
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+        .donate-qr-item:hover {
+            background: color-mix(in srgb, var(--brand-primary) 10%, transparent);
+        }
+        .donate-qr-item:focus-visible {
+            outline: 2px solid var(--brand-primary);
+            outline-offset: 2px;
+        }
+        .donate-qr-frame {
+            width: 100%;
+            max-width: 168px;
+            aspect-ratio: 1 / 1;
+            padding: 8px;
+            background: #FFFFFF;
+            border-radius: 12px;
+            box-sizing: border-box;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .donate-qr-frame img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+            border-radius: 6px;
+        }
+        .donate-qr-label {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+        .donate-qr-note {
+            margin: 12px 0 0;
+            font-size: 12px;
+            line-height: 1.5;
+            color: var(--text-secondary);
+            text-align: center;
+        }
+        @media (max-width: 380px) {
+            .donate-qr-grid {
+                grid-template-columns: 1fr;
+                justify-items: center;
+            }
+        }
+        .donate-qr-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 1200;
+            background: rgba(0, 0, 0, 0.68);
+            display: flex; align-items: center; justify-content: center;
+            padding: 20px;
+        }
+        .donate-qr-modal[hidden] { display: none; }
+        .donate-qr-modal-box {
+            width: 100%;
+            max-width: 340px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: 16px;
+            padding: 20px;
+            text-align: center;
+        }
+        .donate-qr-modal-title {
+            margin: 0 0 14px;
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+        .donate-qr-modal-frame {
+            margin: 0 auto;
+            width: 100%;
+            max-width: 280px;
+            aspect-ratio: 1 / 1;
+            padding: 12px;
+            background: #FFFFFF;
+            border-radius: 14px;
+            box-sizing: border-box;
+        }
+        .donate-qr-modal-frame img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+        }
+        .donate-qr-modal-close {
+            margin-top: 16px;
+            padding: 8px 22px;
+            border-radius: 999px;
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-hover);
+            color: var(--text-primary);
+            font: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
     </style>
 </head>
 <body>
@@ -417,6 +547,39 @@
                         <p class="about-section-sub" data-i18n="about.thanks_subtitle">在贡献者和支持者的帮助下打造。</p>
                     </section>
 
+                    <section class="about-section" id="donateQrSection">
+                        <div class="donate-qr-card" id="tierDonateQr">
+                            <div class="donate-qr-header">
+                                <svg class="tier-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M18 8h1a4 4 0 0 1 0 8h-1"/>
+                                    <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/>
+                                    <line x1="6" y1="1" x2="6" y2="4"/>
+                                    <line x1="10" y1="1" x2="10" y2="4"/>
+                                    <line x1="14" y1="1" x2="14" y2="4"/>
+                                </svg>
+                                <div class="tier-text">
+                                    <p class="tier-title" data-i18n="about.support.donate_title">请作者喝杯咖啡 ☕</p>
+                                    <p class="tier-value" data-i18n="about.support.donate_subtitle">OverDrive 完全免费、永久开源。如果它帮你守住了爱车，欢迎扫码请作者喝杯咖啡。</p>
+                                </div>
+                            </div>
+                            <div class="donate-qr-grid">
+                                <button type="button" class="donate-qr-item" id="btnWebDonateAlipay">
+                                    <span class="donate-qr-frame">
+                                        <img src="../shared/donate-alipay.webp" alt="Alipay QR" loading="lazy">
+                                    </span>
+                                    <span class="donate-qr-label" data-i18n="about.support.donate_alipay">支付宝</span>
+                                </button>
+                                <button type="button" class="donate-qr-item" id="btnWebDonateWechat">
+                                    <span class="donate-qr-frame">
+                                        <img src="../shared/donate-wechat.webp" alt="WeChat Pay QR" loading="lazy">
+                                    </span>
+                                    <span class="donate-qr-label" data-i18n="about.support.donate_wechat">微信支付</span>
+                                </button>
+                            </div>
+                            <p class="donate-qr-note" data-i18n="about.support.donate_note">点击二维码可放大扫码 · 打赏完全自愿，不影响任何功能。</p>
+                        </div>
+                    </section>
+
                     <section class="about-section">
                         <h3 class="about-subhead" data-i18n="about.contributors_title">贡献者</h3>
                         <p class="about-section-sub" data-i18n="about.contributors_sub">为 OverDrive 提交代码的人。</p>
@@ -477,7 +640,7 @@
                                 </svg>
                             </button>
 
-                            <a class="tier-card kofi" id="tierKofi" target="_blank" rel="noopener noreferrer">
+                            <a class="tier-card" id="tierKofi" target="_blank" rel="noopener noreferrer">
                                 <svg class="tier-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M18 8h1a4 4 0 0 1 0 8h-1"/>
                                     <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/>
@@ -486,8 +649,8 @@
                                     <line x1="14" y1="1" x2="14" y2="4"/>
                                 </svg>
                                 <div class="tier-text">
-                                    <p class="tier-title" data-i18n="about.support.kofi_title">支持下一个版本 ☕</p>
-                                    <p class="tier-value" data-i18n="about.support.kofi_value">Ko-fi 上的一杯咖啡，让深夜的提交持续不断。</p>
+                                    <p class="tier-title" data-i18n="about.support.kofi_title">支持上游原作者 (Ko-fi)</p>
+                                    <p class="tier-value" data-i18n="about.support.kofi_value">通过 Ko-fi 请 OverDrive 上游原作者 Yash Srivastava 喝杯咖啡。</p>
                                 </div>
                                 <svg class="tier-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <polyline points="9 18 15 12 9 6"/>
@@ -501,6 +664,15 @@
     </div>
 
     <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+    <div class="donate-qr-modal" id="donateQrModal" hidden>
+        <div class="donate-qr-modal-box" role="dialog" aria-modal="true" aria-labelledby="donateQrModalTitle">
+            <h3 class="donate-qr-modal-title" id="donateQrModalTitle"></h3>
+            <div class="donate-qr-modal-frame">
+                <img id="donateQrModalImg" src="" alt="">
+            </div>
+            <button type="button" class="donate-qr-modal-close" id="donateQrModalClose" data-i18n="common.close">关闭</button>
+        </div>
+    </div>
     <div id="toastContainer" class="toast-container"></div>
 
     <script src="../shared/auth.js"></script>
@@ -804,7 +976,7 @@
                 ? (window.BYD.i18n.t(k) || fb) : fb;
 
             const star = document.getElementById('tierStar');
-            if (star) star.href = t('about.support.star_url', 'https://github.com/yash-srivastava/Overdrive-release');
+            if (star) star.href = t('about.support.star_url', 'https://github.com/komes2018/Overdrive-release-cn');
 
             const kofi = document.getElementById('tierKofi');
             if (kofi) kofi.href = t('about.support.kofi_url', 'https://ko-fi.com/E1E71XALHX');
@@ -813,7 +985,7 @@
             if (share) {
                 share.addEventListener('click', async () => {
                     const text = t('about.support.share_message',
-                        'Check out Overdrive — open-source surveillance & dashcam for BYD: https://overdrive-5lc.pages.dev/');
+                        'Check out Overdrive — open-source surveillance & dashcam for BYD: https://github.com/komes2018/Overdrive-release-cn');
                     try {
                         if (navigator.share) {
                             await navigator.share({ text });
@@ -834,6 +1006,44 @@
             }
         }
 
+        function bindDonateModal() {
+            const modal = document.getElementById('donateQrModal');
+            const titleEl = document.getElementById('donateQrModalTitle');
+            const imgEl = document.getElementById('donateQrModalImg');
+            const closeBtn = document.getElementById('donateQrModalClose');
+            const alipayBtn = document.getElementById('btnWebDonateAlipay');
+            const wechatBtn = document.getElementById('btnWebDonateWechat');
+            if (!modal || !titleEl || !imgEl) return;
+
+            function openQr(titleKey, fallbackTitle, src) {
+                titleEl.textContent = tSafe(titleKey, fallbackTitle);
+                imgEl.src = src;
+                imgEl.alt = titleEl.textContent;
+                modal.hidden = false;
+            }
+            function closeQr() {
+                modal.hidden = true;
+            }
+
+            if (alipayBtn) {
+                alipayBtn.addEventListener('click', () => {
+                    openQr('about.support.donate_alipay', 'Alipay', '../shared/donate-alipay.webp');
+                });
+            }
+            if (wechatBtn) {
+                wechatBtn.addEventListener('click', () => {
+                    openQr('about.support.donate_wechat', 'WeChat Pay', '../shared/donate-wechat.webp');
+                });
+            }
+            if (closeBtn) closeBtn.addEventListener('click', closeQr);
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) closeQr();
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && !modal.hidden) closeQr();
+            });
+        }
+
         document.addEventListener('DOMContentLoaded', () => {
             // Boot the shared i18n + status pollers the same way every other
             // PWA page does. Without this, the sidebar status card stays at
@@ -848,6 +1058,7 @@
             loadVehicleInfo();
             // Re-bind on every i18n change so tier URLs/copy follow locale.
             bindSupportTiers();
+            bindDonateModal();
             if (window.BYD && BYD.i18n && BYD.i18n.onChange) {
                 BYD.i18n.onChange(() => {
                     bindSupportTiers();
