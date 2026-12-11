@@ -1978,4 +1978,34 @@
     <string name="overlay_rec_label">REC</string>
     <string name="overlay_clip_label">CLIP</string>
     <string name="overlay_trip_label">TRIP</string>
+    <!-- Localized headunit labels -->
+    <string name="traffic_monitor_action_enabling">Enabling</string>
+    <string name="traffic_monitor_action_disabling">Disabling</string>
+    <string name="traffic_monitor_state_enabled">Enabled</string>
+    <string name="traffic_monitor_state_disabled">Disabled</string>
+    <string name="vehicle_model_seal">BYD Seal</string>
+    <string name="vehicle_model_atto3">BYD Atto 3</string>
+    <string name="vehicle_model_atto3_evo">BYD Atto 3 Evo</string>
+    <string name="vehicle_model_atto2">BYD Atto 2</string>
+    <string name="vehicle_model_atto1">BYD Atto 1</string>
+    <string name="vehicle_model_han">BYD Han</string>
+    <string name="vehicle_model_tang">BYD Tang</string>
+    <string name="vehicle_model_song">BYD Song</string>
+    <string name="vehicle_model_qin">BYD Qin</string>
+    <string name="vehicle_model_dolphin">BYD Dolphin</string>
+    <string name="vehicle_model_sealion6">BYD Sealion 6</string>
+    <string name="vehicle_model_sealion7">BYD Sealion 7</string>
+    <string name="vehicle_model_shark">BYD Shark</string>
+    <string name="vehicle_model_sealu">BYD Seal U</string>
+    <string name="camera_label_numbered">Camera %1$d</string>
+    <string name="soh_dialog_calib_format">calib %1$.1f%%</string>
+    <string name="soh_dialog_source_oem">OEM</string>
+    <string name="soh_dialog_source_live">Live</string>
+    <string name="soh_dialog_source_calibration">Calibration</string>
+    <string name="soh_dialog_method_vehicle_reported">Vehicle-reported</string>
+    <string name="soh_dialog_method_estimated">Estimated</string>
+    <string name="reset_result_rows_deleted">(%1$d rows)</string>
+    <string name="reset_result_files_deleted">(%1$d files)</string>
+    <string name="reset_result_failed">failed</string>
+    <string name="roi_points_count_format">%1$d/%2$d points</string>
 </resources>

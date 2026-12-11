@@ -126,7 +126,7 @@ class RoiDrawingView @JvmOverloads constructor(
         }
         
         // Draw point count indicator
-        val countText = "${screenPoints.size}/${maxPoints} points"
+        val countText = context.getString(R.string.roi_points_count_format, screenPoints.size, maxPoints)
         textPaint.textSize = 28f
         canvas.drawText(countText, width / 2f, height - 40f, textPaint)
     }

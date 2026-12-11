@@ -52,8 +52,7 @@
             android:layout_weight="1"
             android:textAppearance="@style/TextAppearance.Material3.HeadlineSmall"
             android:textColor="?attr/colorOnSurface"
-            tools:ignore="HardcodedText"
-            android:text="Pothole" />
+            tools:text="Pothole" />
 
         <com.google.android.material.chip.Chip
             android:id="@+id/chipStatus"
@@ -66,8 +65,7 @@
             app:chipStrokeWidth="0dp"
             app:chipBackgroundColor="?attr/colorSecondaryContainer"
             android:textColor="?attr/colorOnSecondaryContainer"
-            tools:ignore="HardcodedText"
-            android:text="Confirmed" />
+            tools:text="Confirmed" />
     </LinearLayout>
 
     <!-- Meta line: severity · confidence · observations -->
@@ -78,8 +76,7 @@
         android:layout_marginTop="6dp"
         android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
         android:textColor="?attr/colorOnSurfaceVariant"
-        tools:ignore="HardcodedText"
-        android:text="Moderate · 82% confidence · 3 reports" />
+        tools:text="Moderate · 82% confidence · 3 reports" />
 
     <!-- Severity correction -->
     <TextView

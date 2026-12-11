@@ -3047,7 +3047,7 @@ open class MainActivity : AppCompatActivity() {
         }
         manualCameraGroup.check(initialManualRadioId)
         currentManualCameraView.text = state.manualCameraId?.let {
-            getString(R.string.camera_mapping_current_format, "Camera $it")
+            getString(R.string.camera_mapping_current_format, getString(R.string.camera_label_numbered, it))
         } ?: getString(R.string.camera_current_auto)
 
         saveManualCameraButton.setOnClickListener {
@@ -3072,7 +3072,7 @@ open class MainActivity : AppCompatActivity() {
                 saveManualCameraButton.isEnabled = legacyMappingEditable
                 if (success) {
                     currentManualCameraView.text = if (selectedId >= 0) {
-                        getString(R.string.camera_mapping_current_format, "Camera $selectedId")
+                        getString(R.string.camera_mapping_current_format, getString(R.string.camera_label_numbered, selectedId))
                     } else {
                         getString(R.string.camera_current_auto)
                     }
@@ -3349,7 +3349,7 @@ open class MainActivity : AppCompatActivity() {
         ) {
             currentOemDashcamView.text = when {
                 isManual && dashcamId in 0..5 ->
-                    getString(R.string.camera_mapping_current_format, "Camera $dashcamId")
+                    getString(R.string.camera_mapping_current_format, getString(R.string.camera_label_numbered, dashcamId))
                 isManual ->
                     getString(R.string.camera_current_auto)
                 else -> {
@@ -4077,7 +4077,7 @@ open class MainActivity : AppCompatActivity() {
 
                     // Shape B: live formula + calibration anchor (separate, not blended).
                     val cal = props.getProperty("calibration_soh")?.toDoubleOrNull()
-                    samples = if (cal != null && cal > 0) String.format("calib %.1f%%", cal) else "—"
+                    samples = if (cal != null && cal > 0) getString(R.string.soh_dialog_calib_format, cal) else "—"
 
                     val nominal = props.getProperty("nominal_capacity_kwh")?.toDoubleOrNull()
                     if (nominal != null && nominal > 0) {
@@ -4111,8 +4111,16 @@ open class MainActivity : AppCompatActivity() {
                         canonicalSource != "unavailable") {
                         sohPercent = String.format("%.1f%%", canonicalSoh)
                         hasEstimate = true
-                        source = canonicalSource
-                        method = if (canonicalSource == "oem") "vehicle-reported" else "estimated"
+                        source = when (canonicalSource.lowercase()) {
+                            "oem" -> getString(R.string.soh_dialog_source_oem)
+                            "live" -> getString(R.string.soh_dialog_source_live)
+                            "calibration" -> getString(R.string.soh_dialog_source_calibration)
+                            else -> canonicalSource
+                        }
+                        method = getString(
+                            if (canonicalSource == "oem") R.string.soh_dialog_method_vehicle_reported
+                            else R.string.soh_dialog_method_estimated
+                        )
                         lastUpdated = java.text.SimpleDateFormat(
                             "yyyy-MM-dd HH:mm", java.util.Locale.getDefault()
                         ).format(java.util.Date())
@@ -4352,21 +4360,21 @@ open class MainActivity : AppCompatActivity() {
     private fun modelDisplayName(modelId: String?): String {
         return when (modelId?.lowercase()) {
             null -> "—"
-            "seal" -> "BYD Seal"
-            "atto3", "atto-3" -> "BYD Atto 3"
-            "atto3evo", "atto3-evo", "atto-3-evo" -> "BYD Atto 3 Evo"
-            "atto2", "atto-2" -> "BYD Atto 2"
-            "atto1", "atto-1" -> "BYD Atto 1"
-            "han" -> "BYD Han"
-            "tang" -> "BYD Tang"
-            "song" -> "BYD Song"
-            "qin" -> "BYD Qin"
-            "dolphin" -> "BYD Dolphin"
+            "seal" -> getString(R.string.vehicle_model_seal)
+            "atto3", "atto-3" -> getString(R.string.vehicle_model_atto3)
+            "atto3evo", "atto3-evo", "atto-3-evo" -> getString(R.string.vehicle_model_atto3_evo)
+            "atto2", "atto-2" -> getString(R.string.vehicle_model_atto2)
+            "atto1", "atto-1" -> getString(R.string.vehicle_model_atto1)
+            "han" -> getString(R.string.vehicle_model_han)
+            "tang" -> getString(R.string.vehicle_model_tang)
+            "song" -> getString(R.string.vehicle_model_song)
+            "qin" -> getString(R.string.vehicle_model_qin)
+            "dolphin" -> getString(R.string.vehicle_model_dolphin)
             "seagull" -> getString(R.string.vehicle_model_seagull)
-            "sealion6" -> "BYD Sealion 6"
-            "sealion7" -> "BYD Sealion 7"
-            "shark" -> "BYD Shark"
-            "sealu", "seal-u" -> "BYD Seal U"
+            "sealion6" -> getString(R.string.vehicle_model_sealion6)
+            "sealion7" -> getString(R.string.vehicle_model_sealion7)
+            "shark" -> getString(R.string.vehicle_model_shark)
+            "sealu", "seal-u" -> getString(R.string.vehicle_model_sealu)
             else -> modelId.replaceFirstChar { it.uppercase() }
         }
     }
@@ -4541,13 +4549,14 @@ open class MainActivity : AppCompatActivity() {
                             val label = labels[cat] ?: cat
                             if (r != null && r.optBoolean("success", false)) {
                                 val detail = when {
-                                    r.has("rowsDeleted") -> " (${r.optLong("rowsDeleted")} rows)"
-                                    r.has("filesDeleted") -> " (${r.optLong("filesDeleted")} files)"
+                                    r.has("rowsDeleted") -> " " + getString(R.string.reset_result_rows_deleted, r.optLong("rowsDeleted"))
+                                    r.has("filesDeleted") -> " " + getString(R.string.reset_result_files_deleted, r.optLong("filesDeleted"))
                                     else -> ""
                                 }
                                 lines.append("• ").append(label).append(detail).append("\n")
                             } else {
-                                val err = r?.optString("error", "failed") ?: "failed"
+                                val fallbackFailed = getString(R.string.reset_result_failed)
+                                val err = r?.optString("error", fallbackFailed)?.ifEmpty { fallbackFailed } ?: fallbackFailed
                                 lines.append("• ").append(label).append(" — ").append(err).append("\n")
                             }
                         }
@@ -4697,7 +4706,8 @@ open class MainActivity : AppCompatActivity() {
 
         val wantDisabled = !enable
         val action = if (enable) "Enabling" else "Disabling"
-        Toast.makeText(this, getString(R.string.toast_traffic_monitor_changing, action), Toast.LENGTH_SHORT).show()
+        val actionLabel = getString(if (enable) R.string.traffic_monitor_action_enabling else R.string.traffic_monitor_action_disabling)
+        Toast.makeText(this, getString(R.string.toast_traffic_monitor_changing, actionLabel), Toast.LENGTH_SHORT).show()
 
         // Mutate + verify in one ADB roundtrip; the trailing probe is what we trust.
         var shellOutput = ""
@@ -4758,9 +4768,10 @@ open class MainActivity : AppCompatActivity() {
                         }
 
                         // Show reboot reminder
+                        val stateLabel = getString(if (enable) R.string.traffic_monitor_state_enabled else R.string.traffic_monitor_state_disabled)
                         com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MainActivity, R.style.Theme_Overdrive_M3_Dialog)
                             .setIcon(R.drawable.ic_check_circle)
-                            .setTitle(getString(R.string.dialog_traffic_status_title, state.replaceFirstChar { it.uppercase() }))
+                            .setTitle(getString(R.string.dialog_traffic_status_title, stateLabel))
                             .setMessage(getString(R.string.dialog_traffic_reboot_message))
                             .setPositiveButton(getString(R.string.dialog_ok), null)
                             .show()

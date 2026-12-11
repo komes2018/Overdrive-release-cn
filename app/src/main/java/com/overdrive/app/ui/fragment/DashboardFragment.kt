@@ -2030,21 +2030,21 @@ class DashboardFragment : Fragment() {
     private fun modelDisplayName(modelId: String?): String {
         return when (modelId?.lowercase()) {
             null -> "—"
-            "seal" -> "BYD Seal"
-            "atto3", "atto-3" -> "BYD Atto 3"
-            "atto3evo", "atto3-evo", "atto-3-evo" -> "BYD Atto 3 Evo"
-            "atto2", "atto-2" -> "BYD Atto 2"
-            "atto1", "atto-1" -> "BYD Atto 1"
-            "han" -> "BYD Han"
-            "tang" -> "BYD Tang"
-            "song" -> "BYD Song"
-            "qin" -> "BYD Qin"
-            "dolphin" -> "BYD Dolphin"
+            "seal" -> getString(R.string.vehicle_model_seal)
+            "atto3", "atto-3" -> getString(R.string.vehicle_model_atto3)
+            "atto3evo", "atto3-evo", "atto-3-evo" -> getString(R.string.vehicle_model_atto3_evo)
+            "atto2", "atto-2" -> getString(R.string.vehicle_model_atto2)
+            "atto1", "atto-1" -> getString(R.string.vehicle_model_atto1)
+            "han" -> getString(R.string.vehicle_model_han)
+            "tang" -> getString(R.string.vehicle_model_tang)
+            "song" -> getString(R.string.vehicle_model_song)
+            "qin" -> getString(R.string.vehicle_model_qin)
+            "dolphin" -> getString(R.string.vehicle_model_dolphin)
             "seagull" -> getString(R.string.vehicle_model_seagull)
-            "sealion6" -> "BYD Sealion 6"
-            "sealion7" -> "BYD Sealion 7"
-            "shark" -> "BYD Shark"
-            "sealu", "seal-u" -> "BYD Seal U"
+            "sealion6" -> getString(R.string.vehicle_model_sealion6)
+            "sealion7" -> getString(R.string.vehicle_model_sealion7)
+            "shark" -> getString(R.string.vehicle_model_shark)
+            "sealu", "seal-u" -> getString(R.string.vehicle_model_sealu)
             else -> modelId.replaceFirstChar { it.uppercase() }
         }
     }
