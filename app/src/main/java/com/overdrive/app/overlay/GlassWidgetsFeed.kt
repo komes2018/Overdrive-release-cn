@@ -1,5 +1,6 @@
 package com.overdrive.app.overlay
 
+import com.overdrive.app.R
 import com.overdrive.app.overlay.glass.GlassBatteryView
 import com.overdrive.app.overlay.glass.GlassChargingView
 import com.overdrive.app.overlay.glass.GlassControlsView
@@ -9,6 +10,7 @@ import com.overdrive.app.overlay.glass.GlassPowerView
 import com.overdrive.app.overlay.glass.GlassRoadSenseView
 import com.overdrive.app.overlay.glass.GlassSeatsView
 import com.overdrive.app.overlay.glass.GlassTripView
+import com.overdrive.app.overlay.glass.gs
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -209,7 +211,8 @@ internal object GlassWidgetsFeed {
         for (i in 0 until a.length()) {
             val p = a.optJSONObject(i) ?: continue
             val id = p.optString("id").takeIf { it.isNotEmpty() && !p.isNull("id") } ?: continue
-            entries.add(GlassSeatsView.Entry(id, p.optString("name").trim().ifEmpty { "Position ${entries.size + 1}" }))
+            val fallbackName = gs(R.string.glass_seats_pos_n, entries.size + 1).ifEmpty { "Position ${entries.size + 1}" }
+            entries.add(GlassSeatsView.Entry(id, p.optString("name").trim().ifEmpty { fallbackName }))
         }
         // as the Seat Positions page gates its buttons: the motors are unpowered with the car off, and the
         // positioning guard holds them outside Park
@@ -217,7 +220,7 @@ internal object GlassWidgetsFeed {
         val guarded = o.optBoolean("positioningBlocked", false)
         // the guard's own code goes through as it is; the widget words it
         val reason = when {
-            off -> "Turn the car on first"
+            off -> gs(R.string.glass_seats_turn_on_first).ifEmpty { "Turn the car on first" }
             guarded -> o.optString("movementBlockReason").takeIf { !o.isNull("movementBlockReason") && it.isNotEmpty() }
             else -> null
         }
@@ -226,11 +229,12 @@ internal object GlassWidgetsFeed {
 
     /** A `/api/positions/apply` answer as a short line for the widget; null when the seat moved. */
     fun seatFailure(code: Int, text: String): String? {
-        if (code <= 0) return "Couldn't reach the car"
-        if (code !in 200..299) return "Seat didn't move"
-        val o = try { JSONObject(text) } catch (_: Throwable) { return "Seat didn't move" }
-        if (o.optBoolean("needsModelAck", false)) return "Confirm on the Seat Positions page"
-        return if (o.has("error") || o.has("skipped") || failed(o)) "Seat didn't move" else null
+        if (code <= 0) return gs(R.string.glass_seats_cant_reach).ifEmpty { "Couldn't reach the car" }
+        val didntMove = gs(R.string.glass_seats_didnt_move).ifEmpty { "Seat didn't move" }
+        if (code !in 200..299) return didntMove
+        val o = try { JSONObject(text) } catch (_: Throwable) { return didntMove }
+        if (o.optBoolean("needsModelAck", false)) return gs(R.string.glass_seats_confirm_page).ifEmpty { "Confirm on the Seat Positions page" }
+        return if (o.has("error") || o.has("skipped") || failed(o)) didntMove else null
     }
 
     /** One channel of `/api/widgets/mqtt`: a finite number, else short plain text, else null. */

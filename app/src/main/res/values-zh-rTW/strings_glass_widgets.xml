@@ -139,8 +139,23 @@
     <string name="glass_cap_top_speed">極速</string>
     <string name="glass_cap_energy">耗電</string>
     <string name="glass_cap_battery">電量變化</string>
-    <string name="glass_last_seen_now">剛剛發現</string>
-    <string name="glass_last_seen_min">%1$d 分鐘前發現</string>
-    <string name="glass_last_seen_h">%1$d 小時前發現</string>
+    <string name="glass_last_seen_now">剛剛更新</string>
+    <string name="glass_last_seen_min">%1$d 分鐘前更新</string>
+    <string name="glass_last_seen_h">%1$d 小時前更新</string>
     <string name="glass_drive_5min_ago">5 分鐘前</string>
+    <!-- Dynamics G-bar and Seats widget strings -->
+    <string name="glass_dyn_slowing">減速</string>
+    <string name="glass_dyn_speeding_up">加速</string>
+    <string name="glass_seats_title">座椅位置</string>
+    <string name="glass_seats_empty_title">尚未儲存座椅位置</string>
+    <string name="glass_seats_empty_sub">請先在「座椅記憶」頁面儲存位置</string>
+    <string name="glass_seats_waiting">等待車輛就緒</string>
+    <string name="glass_seats_park_hint">請掛 P 檔後調整座椅</string>
+    <string name="glass_seats_default_name">座椅位置</string>
+    <string name="glass_seats_pos_n">位置 %1$d</string>
+    <string name="glass_seats_turn_on_first">請先啟動車輛電源</string>
+    <string name="glass_seats_cant_reach">無法連接車輛</string>
+    <string name="glass_seats_didnt_move">座椅未移動</string>
+    <string name="glass_seats_confirm_page">請在「座椅記憶」頁面確認車型</string>
+    <string name="glass_seats_picker_sub">點擊即可調整至對應座椅位置</string>
 </resources>

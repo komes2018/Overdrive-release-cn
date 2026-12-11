@@ -143,4 +143,19 @@
     <string name="glass_last_seen_min">Last seen %1$d min ago</string>
     <string name="glass_last_seen_h">Last seen %1$d h ago</string>
     <string name="glass_drive_5min_ago">5 min ago</string>
+    <!-- Dynamics G-bar and Seats widget strings -->
+    <string name="glass_dyn_slowing">slowing</string>
+    <string name="glass_dyn_speeding_up">speeding up</string>
+    <string name="glass_seats_title">Seat positions</string>
+    <string name="glass_seats_empty_title">No saved seat positions yet</string>
+    <string name="glass_seats_empty_sub">Save them on the Seat Positions page</string>
+    <string name="glass_seats_waiting">Waiting for the car</string>
+    <string name="glass_seats_park_hint">Park to change seats</string>
+    <string name="glass_seats_default_name">Seat position</string>
+    <string name="glass_seats_pos_n">Position %1$d</string>
+    <string name="glass_seats_turn_on_first">Turn the car on first</string>
+    <string name="glass_seats_cant_reach">Couldn\'t reach the car</string>
+    <string name="glass_seats_didnt_move">Seat didn\'t move</string>
+    <string name="glass_seats_confirm_page">Confirm on the Seat Positions page</string>
+    <string name="glass_seats_picker_sub">Tap one to move the seat</string>
 </resources>

@@ -49,7 +49,7 @@ object GlassWidgets {
 
     /** The short name arrange mode's tray shows under each widget. */
     fun label(id: String): String {
-        if (isCustom(id)) return docs[id]?.name?.takeIf { it.isNotBlank() } ?: gs(R.string.glass_w_widget)
+        if (isCustom(id)) return docs[id]?.name?.takeIf { it.isNotBlank() && it != "Untitled" } ?: gs(R.string.glass_w_widget)
         return when (id) {
             "battery" -> gs(R.string.glass_w_battery)
             "charging" -> gs(R.string.glass_w_charging)

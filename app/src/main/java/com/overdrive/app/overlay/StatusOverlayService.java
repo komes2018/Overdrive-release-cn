@@ -2224,7 +2224,7 @@ public class StatusOverlayService extends Service {
                 // continuous/drive recording; armed-but-idle proximity stays
                 // amber (see the isProximity branch below).
                 ivRecIcon.setImageResource(R.drawable.ic_overlay_rec_active);
-                tvRecLabel.setText(isProximity ? "PROX" : "REC");
+                tvRecLabel.setText(isProximity ? R.string.overlay_prox_label : R.string.overlay_rec_label);
                 tvRecLabel.setTextColor(getColor(R.color.status_success));
             } else if (isProximity) {
                 // Proximity guard is armed but not currently recording (no radar

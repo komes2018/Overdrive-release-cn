@@ -21,7 +21,7 @@
     <string name="cd_copy_url">复制 URL</string>
     <string name="cd_clear_logs">清空日志</string>
     <string name="cd_expand_collapse">展开/收起</string>
-    <string name="cd_recording_status">记录状态</string>
+    <string name="cd_recording_status">录制状态</string>
     <string name="cd_trip_tracking_status">行程跟踪状态</string>
     <string name="cd_mic_status">麦克风捕获状态</string>
     <string name="cd_replay_status">即时重播状态</string>
@@ -41,13 +41,13 @@
     <string name="cd_player_quadrant_left">显示左侧摄像头</string>
     <string name="cd_delete">删除</string>
     <string name="cd_share">分享</string>
-    <string name="cd_expand">扩展</string>
+    <string name="cd_expand">展开</string>
     <string name="cd_configure">配置</string>
     <string name="cd_download_log">下载日志</string>
     <string name="cd_reset">重置</string>
     <string name="cd_battery">电池</string>
-    <string name="cd_step_completed">完成的步骤</string>
-    <string name="cd_permission_granted">授权</string>
+    <string name="cd_step_completed">步骤已完成</string>
+    <string name="cd_permission_granted">已授权</string>
     <string name="overlay_rec_inactive_label">录制</string>
     <string name="overlay_trip_inactive_label">行程</string>
     <string name="overlay_mic_inactive_label">麦克风</string>
@@ -62,7 +62,7 @@
     <string name="overlay_mode_proximity_cd">近距离防御录像</string>
     <string name="log_entry_default_timestamp">12:34:56</string>
     <string name="log_entry_default_tag">[TAG]</string>
-    <string name="log_entry_default_message">在此记录消息</string>
+    <string name="log_entry_default_message">日志内容</string>
     <string name="daemon_card_default_name">守护进程名称</string>
     <string name="daemon_card_default_status">状态信息</string>
     <string name="daemon_card_subprocesses">子进程</string>
@@ -108,21 +108,21 @@
     <string name="camera_current_auto">当前：自动检测</string>
     <string name="camera_option_auto">自动 (启动时检测)</string>
     <string name="camera_option_0">摄像头 0 — 元 PLUS / Atto 车型</string>
-    <string name="camera_option_1">摄像头 1 — Seal（默认）</string>
+    <string name="camera_option_1">摄像头 1 — 海豹（默认）</string>
     <string name="camera_option_2">摄像头2</string>
     <string name="camera_option_3">摄像头3</string>
     <string name="camera_option_4">摄像头4</string>
     <string name="camera_option_5">摄像头5</string>
-    <string name="camera_selection_hint">每次启动时会自动为你的车型配置选择合适的摄像头。摄像头 1 = BYD Seal，摄像头 0 = Atto 车型。更改摄像头 ID 后请重启守护进程，设置才会生效。</string>
-    <string name="camera_oem_dashcam_title">OEM Dashcam 摄像头 ID</string>
-    <string name="camera_oem_dashcam_hint">选择指向前向行车记录仪传感器的 AVMCamera id。行车记录仪与全景相反：Seal/Han 全景 = 1 → 行车记录仪 = 0；Atto / Tang 全景 = 0 → 行车记录仪 = 1。保持“自动”可让 OverDrive 自动选择。</string>
+    <string name="camera_selection_hint">每次启动时会自动为你的车型配置选择合适的摄像头。摄像头 1 = 比亚迪海豹，摄像头 0 = 元 PLUS / Atto 车型。更改摄像头 ID 后请重启守护进程，设置才会生效。</string>
+    <string name="camera_oem_dashcam_title">原厂行车记录仪摄像头 ID</string>
+    <string name="camera_oem_dashcam_hint">选择指向前视行车记录仪传感器的 AVMCamera ID。行车记录仪与 360 全景相反：海豹 / 汉全景 = 1 → 行车记录仪 = 0；元 PLUS / 唐全景 = 0 → 行车记录仪 = 1。保持“自动”可让 OverDrive 自动选择。</string>
     <string name="camera_oem_dashcam_auto_resolved">自动 — 使用 id %1$d（全景为 id %2$d）</string>
     <string name="camera_oem_dashcam_auto_unavailable">自动 — 全景 ID 为 %1$d，无法推断行车记录仪 ID</string>
     <string name="camera_oem_dashcam_save">保存</string>
     <string name="camera_concurrent_probe_label">下次开机时测试双摄像头支持</string>
     <string name="camera_concurrent_probe_subtitle">一次性硬件兼容性检测：将同时打开两路摄像头，以确认本车机能否并发运行 360 全景与前视行车记录仪。将在下次驻车重启时执行一次。除非录像出现画面异常，否则建议保持关闭 — 该检测非必须，且执行时若有录像进行可能会短暂中断。</string>
     <string name="camera_oem_option_0">摄像头 0 - 海豹/汉 (默认)</string>
-    <string name="camera_oem_option_1">摄像头 1 — Atto/Tang</string>
+    <string name="camera_oem_option_1">摄像头 1 — 元 PLUS / 唐</string>
     <string name="camera_pair_title">哪个摄像头对应哪一路画面？</string>
     <string name="camera_pair_pano_label">360° 全景环视</string>
     <string name="camera_pair_dashcam_label">前视行车记录仪</string>
@@ -160,12 +160,12 @@
     <string name="camera_mapping_hint">OverDrive 默认沿用旧版启动行为，但现在支持正确标定合并后的全景拼接画面。你可以预览每个原始合并切片，将 360 环视的逻辑方位（前/右/后/左）映射到实际显示该方位的切片上；守护进程重启后，该布局将复用于录像、推流与 AI 检测。</string>
     <string name="dashboard_scan_to_connect">扫码连接</string>
     <string name="dashboard_qr_waiting">正在等待隧道建立…</string>
-    <string name="dashboard_daemons_running_default">0/5 运行</string>
+    <string name="dashboard_daemons_running_default">0/5 运行中</string>
     <string name="dashboard_device_id_loading">加载中...</string>
     <string name="dashboard_access_code">访问码</string>
     <string name="dashboard_token_masked">••••••••</string>
     <string name="dashboard_regenerate_token">重新生成 Token</string>
-    <string name="setup_guide_title">开始</string>
+    <string name="setup_guide_title">快速上手</string>
     <string name="setup_guide_subtitle">获得最佳体验的三个简单步骤：</string>
     <string name="setup_step_one_label">1</string>
     <string name="setup_step_two_label">2</string>
@@ -175,10 +175,10 @@
     <string name="setup_language_button">选择语言</string>
     <string name="setup_autostart_title">禁用自动启动限制</string>
     <string name="setup_autostart_body">点击下方打开比亚迪自启动管理。在列表中找到 OverDrive 并取消勾选（比亚迪每次更新安装时都会重置该选项，需重新取消勾选）。</string>
-    <string name="setup_autostart_button">开启BYD自动启动</string>
+    <string name="setup_autostart_button">打开比亚迪自启动管理</string>
     <string name="setup_autostart_enabling">正在配置开机自启动…</string>
     <string name="setup_autostart_enabled">开机自启已配置 ✓</string>
-    <string name="setup_autostart_failed">无法自动配置自启 — 正在打开比亚迪自启动管理界面，请手动勾选允许。</string>
+    <string name="setup_autostart_failed">无法自动配置自启 — 正在打开比亚迪自启动管理界面，请手动取消禁止自启勾选。</string>
     <string name="setup_overlay_title">允许在其他应用上层显示</string>
     <string name="setup_overlay_body">开启后将在其他应用之上显示悬浮状态指示器，用于提示录制与行程记录状态。</string>
     <string name="setup_overlay_button">打开悬浮窗设置</string>
@@ -208,7 +208,7 @@
     <string name="onboarding_camera_opening_title">打开摄像头设置…</string>
     <string name="onboarding_camera_opening_body">正在加载摄像头实时画面预览，这通常需要几秒钟。</string>
     <string name="onboarding_camera_pano_title">这是你的 360° 全景视图</string>
-    <string name="onboarding_camera_pano_body">使用箭头找到拼接好的四宫格画面。请从底部（BOTTOM）开始判读：左下角为车尾（REAR），右下角为车身左侧（LEFT）。</string>
+    <string name="onboarding_camera_pano_body">使用箭头找到拼接好的四宫格画面。请从底部开始查看：左下角为后视，右下角为车身左侧。</string>
     <string name="onboarding_camera_dashcam_title">现在找到前方摄像头</string>
     <string name="onboarding_camera_dashcam_body">用箭头逐路切换摄像头，停在显示挡风玻璃/前方路况的那一路，记下它的编号——下一步会用到。</string>
     <string name="onboarding_camera_pick_title">选择你的 360° 全景摄像头</string>
@@ -225,8 +225,8 @@
     <string name="onboarding_camera_verify_repick">重选</string>
     <string name="onboarding_camera_windshield_title">录制画面是否包含前方道路区域？（可选）</string>
     <string name="onboarding_camera_windshield_body">若需要原厂行车记录仪布局——把挡风玻璃摄像头以顶部条状叠加在录制画面上——请在角色菜单中选择“挡风玻璃”，再选择前视摄像头并保存。大多数车主可跳过此步。</string>
-    <string name="onboarding_camera_windshield_primary">给我看看</string>
-    <string name="onboarding_camera_windshield_skip">不了，谢谢</string>
+    <string name="onboarding_camera_windshield_primary">去看看</string>
+    <string name="onboarding_camera_windshield_skip">暂不需要</string>
     <string name="onboarding_vehicle_title">告诉 Overdrive 你的电池信息</string>
     <string name="onboarding_vehicle_body">选择你的车型即可自动填入电池容量，或手动输入（5–120）。这能让续航与充电估算更准确。也可以跳过，之后再设置。</string>
     <string name="onboarding_vehicle_primary">设置电池</string>
@@ -268,8 +268,8 @@
     <string name="onboarding_expert_surveillance_body">可在此微调检测、画质与存储设置。这些配置页面由车机本地提供并在应用内打开——出现空白页面只是说明辅助服务仍在启动中。</string>
     <string name="onboarding_expert_camprobe_title">摄像头探测 — 请谨慎操作</string>
     <string name="onboarding_expert_camprobe_body">用于重新映射各路物理摄像头对应的通道角色并重启摄像头服务。仅当某一路画面异常时才需要修改 — 你在前面的引导中已设置过此项。</string>
-    <string name="onboarding_expert_traffic_title">比亚迪路况监测服务 — 远程访问前置要求</string>
-    <string name="onboarding_expert_traffic_body">比亚迪原厂内置的 Traffic Monitor（路况监测器）会独占并阻止第三方应用使用车机内置车联网 SIM 卡。若希望通过原车流量卡远程连入车机，必须在此禁用该服务。修改后车机需重启生效。</string>
+    <string name="onboarding_expert_traffic_title">比亚迪流量监控 — 远程访问前置要求</string>
+    <string name="onboarding_expert_traffic_body">比亚迪原厂内置的流量监控服务（Traffic Monitor）会限制第三方应用使用车机内置 SIM 卡流量。若希望通过原车流量卡远程连入车机，必须在此停用该服务。修改后需重启车机生效。</string>
     <string name="onboarding_expert_daemons_title">服务 — 请谨慎操作</string>
     <string name="onboarding_expert_daemons_body">用于启停后台核心守护进程。关闭摄像头服务、驻车哨兵或熄火录像将停止录制，即使车机重启后也将保持关闭，直到你手动重新开启。</string>
     <string name="onboarding_expert_security_title">使用 PIN 码锁定</string>
@@ -277,11 +277,11 @@
     <string name="onboarding_expert_reset_title">重置数据 — 不可恢复</string>
     <string name="onboarding_expert_reset_body">这将清除所有录像、事件日志和设置，无法撤销。仅在转让出售车辆时使用。</string>
     <string name="onboarding_expert_done_title">导览到此结束</string>
-    <string name="onboarding_expert_done_body">你已经看到了更深的设置。随时从帮助按钮重新打开本指南。</string>
+    <string name="onboarding_expert_done_body">你已了解全部进阶设置，随时可点击帮助按钮重新打开本引导。</string>
     <string name="cd_close">关闭</string>
     <string name="language_picker_title">语言</string>
     <string name="language_picker_subtitle_fmt">共 %1$d 种可用语言</string>
-    <string name="language_picker_subtitle_pending">选择一个语言</string>
+    <string name="language_picker_subtitle_pending">请选择语言</string>
     <string name="language_auto_title">自动</string>
     <string name="language_auto_subtitle">跟随系统 · %1$s</string>
     <string name="language_label_auto_fmt">%1$s · 自动</string>
@@ -300,7 +300,7 @@
     <string name="zrok_reset_environment">重置 Zrok 环境</string>
     <string name="zrok_reset_environment_desc">将移除环境和访问令牌。你需使用自己的访问令牌重新启用（会占用一个设备名额）。</string>
     <string name="reset_title">重置数据</string>
-    <string name="reset_subtitle">按类别清除积累的数据</string>
+    <string name="reset_subtitle">按类别清除历史数据</string>
     <string name="reset_warning">此操作无法撤销。录像、行程与电池历史记录将被永久删除。</string>
     <string name="reset_cat_trips">行程</string>
     <string name="reset_cat_trips_desc">行程历史、行车路线、每周/每月汇总统计</string>
@@ -343,7 +343,7 @@
     <string name="recording_lib_storage_filter_sd">SD 卡</string>
     <string name="recording_lib_storage_filter_usb">USB 存储</string>
     <string name="recording_lib_place_search_hint">搜索地点/事件…</string>
-    <string name="recording_lib_chip_type_normal">正常</string>
+    <string name="recording_lib_chip_type_normal">常规</string>
     <string name="recording_lib_chip_type_proximity">近距触发</string>
     <string name="recording_lib_date_today">今天</string>
     <string name="recording_lib_date_yesterday">昨天</string>
@@ -351,7 +351,7 @@
     <string name="recording_lib_clip_count_one">%1$d 条片段</string>
     <string name="recording_lib_pick_date">选择日期</string>
     <string name="recording_lib_date_all_days">所有日期</string>
-    <string name="cd_clear_date_filter">显示所有日子</string>
+    <string name="cd_clear_date_filter">显示全部日期</string>
     <string name="recording_lib_section_morning">早晨</string>
     <string name="recording_lib_section_afternoon">下午</string>
     <string name="recording_lib_section_evening">晚上</string>
@@ -380,15 +380,15 @@
     <string name="recording_lib_storage_internal">内置</string>
     <string name="toast_share_recordings">正在分享 %1$d 个录像</string>
     <string name="toast_share_failed">分享失败</string>
-    <string name="player_title_recording">录制</string>
+    <string name="player_title_recording">录像</string>
     <string name="player_time_zero">0:00</string>
     <string name="player_time_separator"> / </string>
     <string name="daemons_hero_title">守护进程</string>
     <string name="daemons_count_pending">正在加载服务…</string>
     <string name="daemons_count_fmt">%1$d / %2$d 运行中</string>
-    <string name="daemons_wifi_auto_enable_title">驻车时自动唤醒并开启 Wi‑Fi</string>
-    <string name="daemons_wifi_auto_enable_subtitle">OverDrive 会在车辆停放以及守护进程启动时自动恢复开启 Wi‑Fi。关闭此项可将 Wi‑Fi 状态完全交由原车系统管理。</string>
-    <string name="daemons_wifi_auto_enable_save_failed">无法保存 Wi‑Fi 自动开启设置。</string>
+    <string name="daemons_wifi_auto_enable_title">Wi‑Fi</string>
+    <string name="daemons_wifi_auto_enable_subtitle">立即开启或关闭车机 Wi‑Fi。关闭后，OverDrive 驻车哨兵守护进程不会再自动拉起 Wi‑Fi。</string>
+    <string name="daemons_wifi_auto_enable_save_failed">无法切换 Wi‑Fi 状态。</string>
     <string name="update_preparing">准备更新…</string>
     <string name="update_percent_zero">0%</string>
     <string name="battery_health_title">电池健康</string>
@@ -422,14 +422,14 @@
     <string name="toast_soh_observed_value_failed">无法更新电池包容量（%1$s）。</string>
     <string name="diagnostics_battery_needs_review">需要确认</string>
     <string name="dialog_ok">确定</string>
-    <string name="toast_updated_to">更新至%1$s</string>
+    <string name="toast_updated_to">已更新至 %1$s</string>
     <string name="toast_update_install_failed">更新安装失败：%1$s</string>
     <string name="toast_checking_for_updates">正在检查更新…</string>
     <string name="toast_app_up_to_date">已是最新版本（%1$s）</string>
     <string name="toast_update_check_failed">更新检查失败：%1$s</string>
     <string name="update_dialog_available_title">有可用的更新</string>
     <string name="update_dialog_subtitle">有新版本可供安装</string>
-    <string name="update_dialog_current">目前版本：v%1$s</string>
+    <string name="update_dialog_current">当前版本：v%1$s</string>
     <string name="update_dialog_new">新版本：v%1$s</string>
     <string name="update_dialog_current_label">已安装</string>
     <string name="update_dialog_new_label">新版本</string>
@@ -480,9 +480,9 @@
     <string name="toast_soh_reset_success">SOH 估算模型已重置，将在接收到有效充放电数据后重新计算</string>
     <string name="toast_soh_reset_failed_no_daemon">重置失败 — 守护进程未响应且文件不可写</string>
     <string name="toast_soh_reset_failed_with_message">重置失败：%1$s</string>
-    <string name="toast_select_at_least_one_category">选择至少一个类别</string>
+    <string name="toast_select_at_least_one_category">请至少选择一个类别</string>
     <string name="toast_reset_failed_with_error">重置失败：%1$s</string>
-    <string name="toast_traffic_monitor_changing">正在设置路况监测服务为 %1$s…</string>
+    <string name="toast_traffic_monitor_changing">正在%1$s比亚迪流量监控…</string>
     <string name="toast_traffic_monitor_persist_failed">已应用设置，但偏好未能持久化保存 — 固件升级后可能丢失。</string>
     <string name="dialog_close">关闭</string>
     <string name="dialog_reset">重置</string>
@@ -493,38 +493,22 @@
     <string name="dialog_keep_enabled">保持启用</string>
     <string name="dialog_keep_disabled">保持停用</string>
     <string name="dialog_regenerate">重新生成</string>
-    <string name="dialog_reset_selected">选择重置</string>
+    <string name="dialog_reset_selected">重置所选</string>
     <string name="dialog_reset_soh_title">重置 SOH 估算？</string>
     <string name="dialog_reset_soh_message">此操作将清除所有 SOH 数据，并强制从零重新估算。\n\n在以下情况使用：\n• 电池已更换\n• SOH 读数疑似不准确\n• 需要重新标定\n\n系统将重新从下一个可用数据源（OEM、充电标定或瞬时读数）取初始值。</string>
     <string name="dialog_reset_following_title">重置以下项目？</string>
-    <string name="dialog_reset_following_message">此操作无法撤销。
-
-%1$s</string>
+    <string name="dialog_reset_following_message">此操作无法撤销。\n\n%1$s</string>
     <string name="dialog_reset_complete_title">重置完成</string>
     <string name="dialog_traffic_cannot_check_title">无法检查状态</string>
     <string name="dialog_traffic_cannot_check_message">ADB 连接尚未就绪。\n\n应用需要 ADB 权限才能管理系统应用，请确保：\n\n• 已在开发者选项中启用 USB 调试\n• 已接受 ADB 授权提示\n\n连接成功后状态会自动更新。</string>
-    <string name="dialog_traffic_disable_title">停用比亚迪路况监测器？</string>
-    <string name="dialog_traffic_disable_message">比亚迪原厂路况监测服务 (com.byd.trafficmonitor) 是车机内置的系统应用，在后台持续监测道路交通状况。
-
-为何建议停用？
-
-• 持续消耗车联网流量（即使在锁车停放状态下）
-• 持续占用车机后台 CPU 算力与 12V 小蓄电池电量
-• 使用高德/百度等主流导航应用时无需此服务
-• 会阻断并干扰 OverDrive 行车记录仪的远程网络访问
-
-此项操作完全安全可逆 — 仅停用原厂简易地图自带的路况图层，车辆的导航、蓝牙及所有行车功能均不受任何影响。
-
-停用后需强制重启车机（长按中控台滚轮 5 秒）。</string>
-    <string name="dialog_traffic_enable_title">重新启用 BYD 路况监测服务？</string>
-    <string name="dialog_traffic_enable_message">目前比亚迪原厂路况监测服务（BYD Traffic Monitor）已被禁用。\n\n重新启用后将恢复导航地图内置的路况图层。请注意，它会在后台持续运行并消耗车机流量。\n\n启用后需强制重启车机（长按中控台按钮 5 秒）。</string>
-    <string name="dialog_traffic_status_title">路况监测服务已 %1$s</string>
-    <string name="dialog_traffic_reboot_message">设置已应用。
-
-请立即执行车机硬重启：
-按住中控台下方的音量滚轮/电源键 5 秒以上直至车机重启。</string>
-    <string name="traffic_monitor_loading">路况监测服务：正在检测…</string>
-    <string name="traffic_monitor_tap_to_check">路况监测服务（点击检测）</string>
+    <string name="dialog_traffic_disable_title">停用比亚迪流量监控？</string>
+    <string name="dialog_traffic_disable_message">比亚迪原厂流量监控服务（com.byd.trafficmonitor）是车机内置系统应用，会在后台管控车联网流量并限制第三方应用联网。\n\n为何建议停用？\n\n• 阻止 OverDrive 及其他第三方应用使用车机内置 SIM 卡流量\n• 在后台持续占用 CPU 与 12V 小蓄电池电量\n• 影响行车记录仪的远程访问与云端推送\n\n停用此项完全安全可逆，车辆的导航、蓝牙及其他所有行车功能均不受影响。\n\n停用后需强制重启车机（长按中控台音量滚轮/电源键 5 秒）。</string>
+    <string name="dialog_traffic_enable_title">重新启用比亚迪流量监控？</string>
+    <string name="dialog_traffic_enable_message">目前比亚迪原厂流量监控服务（BYD Traffic Monitor）已停用。\n\n重新启用后将恢复系统默认流量管控（可能会再次限制第三方应用使用车机流量）。\n\n启用后需强制重启车机（长按中控台音量滚轮/电源键 5 秒）。</string>
+    <string name="dialog_traffic_status_title">比亚迪流量监控已%1$s</string>
+    <string name="dialog_traffic_reboot_message">设置已应用。\n\n请立即执行车机硬重启：\n按住中控台下方的音量滚轮/电源键 5 秒以上直至车机重启。</string>
+    <string name="traffic_monitor_loading">流量监控：正在检测…</string>
+    <string name="traffic_monitor_tap_to_check">流量监控（点击检测）</string>
     <string name="reset_label_trips">行程</string>
     <string name="reset_label_soc_history">SoC + 12V 历史记录</string>
     <string name="reset_label_soh">SOH标定</string>
@@ -548,7 +532,7 @@
     <string name="dashboard_waiting_url">正在等待隧道 URL…</string>
     <string name="dashboard_tunnel_failed">内网穿透异常</string>
     <string name="dashboard_tunnel_stopping">正在停止内网穿透…</string>
-    <string name="dashboard_daemons_running">%1$d/%2$d 运行</string>
+    <string name="dashboard_daemons_running">%1$d/%2$d 运行中</string>
     <string name="tunnel_label_cloudflared">Cloudflared 穿透</string>
     <string name="tunnel_label_zrok">Zrok 穿透</string>
     <string name="tunnel_label_tailscale">Tailscale 组网</string>
@@ -571,27 +555,11 @@
     <string name="tailscale_failed_login_url">无法生成登录URL</string>
     <string name="tailscale_logged_in_relogin">已登录。点击可登录其他账户。</string>
     <string name="dialog_tailscale_adb_enable_title">允许远程 ADB 调试？</string>
-    <string name="dialog_tailscale_adb_enable_message">这将在你的 Tailnet 内部网络开放 ADB (端口 5555)，方便远程调试车机。
-
-开启须知：
-• ADB 提供系统最高 Shell 权限 — 拥有授权密钥的 Tailnet 设备可读取数据、安装软件及修改系统配置
-• 仅将 Tailnet 加入路由，绝不会向公网暴露 ADB
-• 车机原本就开放了本地局域网 ADB，关闭此项不会完全禁用本地 ADB
-• 连入的电脑仍必须经过车机屏幕弹出授权提示才能使用
-• 开启车载 Wi-Fi 热点会导致车机断开 Wi-Fi，此时远程访问将完全依赖车机流量卡
-
-请仅在你信任并掌控的 Tailnet 中开启。你可以随时将其关闭。</string>
+    <string name="dialog_tailscale_adb_enable_message">这将在你的 Tailnet 内部网络开放 ADB (端口 5555)，方便远程调试车机。\n\n开启须知：\n• ADB 提供系统最高 Shell 权限 — 拥有授权密钥的 Tailnet 设备可读取数据、安装软件及修改系统配置\n• 仅将 Tailnet 加入路由，绝不会向公网暴露 ADB\n• 车机原本就开放了本地局域网 ADB，关闭此项不会完全禁用本地 ADB\n• 连入的电脑仍必须经过车机屏幕弹出授权提示才能使用\n• 开启车载 Wi-Fi 热点会导致车机断开 Wi-Fi，此时远程访问将完全依赖车机流量卡\n\n请仅在你信任并掌控的 Tailnet 中开启。你可以随时将其关闭。</string>
     <string name="dialog_tailscale_proxy_enable_title">启用 Tailscale 代理？</string>
     <string name="dialog_tailscale_proxy_enable_message">此项将把 MQTT 流量经由 Tailscale 路由，无需端口转发即可访问你 tailnet 内的私有代理服务器（broker）。\n\n启用期间：\n• 连接 tailnet 内的 MQTT 代理服务器可正常工作（例如 tailnet 中某台设备上的 Mosquitto）\n• 连接公共代理服务器（HiveMQ、AWS IoT 等）的 MQTT 会失败 — Tailscale 只会路由到你的 tailnet\n• Tailscale 守护进程将重启以应用此更改\n• 其他应用流量及设备其余部分不受影响\n\n你可以随时关闭此项。</string>
     <string name="dialog_zrok_reset_title">重置Zrok环境</string>
-    <string name="dialog_zrok_reset_message">此操作将：
-• 停止当前正在运行的 Zrok 穿透隧道
-• 从本设备中移除 Zrok 环境配置
-• 清除已保存的访问令牌
-
-之后你需要重新输入令牌并重新启用。此操作会占用你在 zrok.io 上的 5 个设备名额之一。
-
-确定吗？</string>
+    <string name="dialog_zrok_reset_message">此操作将：\n• 停止当前正在运行的 Zrok 穿透隧道\n• 从本设备中移除 Zrok 环境配置\n• 清除已保存的访问令牌\n\n之后你需要重新输入令牌并重新启用。此操作会占用你在 zrok.io 上的 5 个设备名额之一。\n\n确定吗？</string>
     <string name="toast_resetting_zrok">正在重置 Zrok 环境…</string>
     <string name="toast_zrok_reset_success">Zrok 环境已重置。请输入新的访问令牌以重新配置。</string>
     <string name="toast_zrok_reset_partial">环境已重置（部分残留凭证文件可能需要手动清理）</string>
@@ -602,8 +570,8 @@
     <string name="toast_resetting_tailscale">正在重置 Tailscale 环境…</string>
     <string name="toast_tailscale_reset_success">Tailscale 环境已重置，请重新登录并完成设置。</string>
     <string name="toast_tailscale_reset_warnings">Tailscale 环境已重置（附警告：%1$s）</string>
-    <string name="toast_tailscale_proxy_enabled">启用Tailscale代理</string>
-    <string name="toast_tailscale_proxy_disabled">禁用Tailscale代理</string>
+    <string name="toast_tailscale_proxy_enabled">已启用 Tailscale 代理</string>
+    <string name="toast_tailscale_proxy_disabled">已停用 Tailscale 代理</string>
     <string name="toast_tailscale_proxy_save_failed">无法保存代理设置</string>
     <string name="toast_zrok_token_saved">访问令牌已保存</string>
     <string name="toast_zrok_token_save_failed">保存访问令牌失败</string>
@@ -623,7 +591,7 @@
     <string name="log_header_truncated">注意：日志已截断，仅保留最后 10000 行（总计：%1$d 行）</string>
     <string name="logs_send_title">发送 %1$s 日志</string>
     <string name="logs_send_title_plain">发送后台守护进程日志</string>
-    <string name="logs_send_subtitle">%1$s · 选择如何向我们发送它</string>
+    <string name="logs_send_subtitle">%1$s · 选择日志发送方式</string>
     <string name="logs_send_upload">上传并获取提取码</string>
     <string name="logs_send_upload_desc">将日志发送给我们并返回一个短提取码，这是最方便的求助方式。</string>
     <string name="logs_send_share">分享日志文件…</string>
@@ -631,9 +599,9 @@
     <string name="logs_uploading_title">正在上传日志…</string>
     <string name="logs_uploading_subtitle">正在隐藏机密信息并安全发送</string>
     <string name="logs_uploaded_title">日志已上传</string>
-    <string name="logs_uploaded_instructions">请与我们分享此代码，并附注发生问题时你正在进行的操作。将其发布到 Discord、GitHub Issues 或 WhatsApp — 链接位于“关于”页面。</string>
+    <string name="logs_uploaded_instructions">请将此提取码发给我们，并附上出问题时你正在进行的操作。可发至 Discord、GitHub Issues 或 WhatsApp — 相关链接见“关于”页面。</string>
     <string name="logs_uploaded_privacy">敏感信息已脱敏 · 日志将自动过期</string>
-    <string name="logs_copy_code">复制代码</string>
+    <string name="logs_copy_code">复制提取码</string>
     <string name="logs_done">完成</string>
     <string name="placeholder_dash">—</string>
     <string name="errors_network">网络错误</string>
@@ -647,16 +615,16 @@
     <string name="setup_version_banner">已更新至 %1$s — 请重新确认自启动权限，比亚迪车机每次安装后都会重置该选项</string>
     <string name="setup_overlay_already_granted">已授予</string>
     <string name="setup_tips_header">使用提示与故障排查</string>
-    <string name="setup_traffic_title">停用比亚迪路况监测服务</string>
-    <string name="setup_traffic_body">比亚迪原厂路况监测服务（BYD Traffic Monitor）会阻止第三方应用联网。禁用后，OverDrive 及你安装的其他应用才能真正使用车机网络。此后需强制重启车机。</string>
-    <string name="setup_traffic_button">打开路况监测设置</string>
+    <string name="setup_traffic_title">停用比亚迪流量监控</string>
+    <string name="setup_traffic_body">比亚迪原厂流量监控服务（BYD Traffic Monitor）会阻止第三方应用联网。停用后，OverDrive 及你安装的其他应用才能正常使用车机网络。操作后需强制重启车机。</string>
+    <string name="setup_traffic_button">打开流量监控设置</string>
     <string name="setup_camera_fix_title">摄像头画面黑屏或显示异常？</string>
     <string name="setup_camera_fix_body">进入摄像头探测，将摄像头 ID 设为 0 并点击保存，然后重启摄像头守护进程。若画面仍异常，请尝试设为 ID 1。下方映射列表无需改动。</string>
     <string name="camera_current_manual">当前：摄像头 %1$d（手动）</string>
     <string name="camera_current_auto_label">当前：自动检测</string>
     <string name="soh_estimation_active">估算已激活</string>
     <string name="soh_no_estimate_yet">尚未生成估算，等待数据中</string>
-    <string name="recording_lib_selected_count">已选 %1$d 部</string>
+    <string name="recording_lib_selected_count">已选 %1$d 条</string>
     <string name="video_player_playback_error">播放错误</string>
     <string name="video_player_no_events">暂无事件</string>
     <string name="daemon_configuration_required">需要配置</string>
@@ -705,7 +673,7 @@
     <string name="settings_section_privacy">隐私与数据</string>
     <string name="settings_section_overlay">状态悬浮层</string>
     <string name="settings_section_security">安全</string>
-    <string name="settings_overlay_subtitle">选择哪些浮动状态指示器保持可见。</string>
+    <string name="settings_overlay_subtitle">选择要在屏幕上常驻显示的状态悬浮图标。</string>
     <string name="settings_overlay_camera_title">摄像头状态指示</string>
     <string name="settings_overlay_camera_subtitle">录像进行中在屏幕角落显示 REC / PROX 状态指示。</string>
     <string name="settings_overlay_trip_title">行程指示器</string>
@@ -729,7 +697,7 @@
     <string name="settings_remote_listener_title" ns0:ignore="MissingTranslation">启用座舱车内收音监听</string>
     <string name="settings_remote_listener_subtitle" ns0:ignore="MissingTranslation">在车辆上电时，允许已授权的远程连接通过车内麦克风进行实时查看或对讲收音。</string>
     <string name="settings_remote_audio_channel_title" ns0:ignore="MissingTranslation">音频通道兼容性</string>
-    <string name="settings_remote_audio_channel_subtitle" ns0:ignore="MissingTranslation">媒体通道使用常规扬声器和麦克风通路。导航通道匹配 DiLink 混音通路与 8 kHz 麦克风录音采样。</string>
+    <string name="settings_remote_audio_channel_subtitle" ns0:ignore="MissingTranslation">媒体通道沿用常规扬声器和麦克风通路。导航通道匹配 Di+ 音频通路与 8 kHz 麦克风采样。</string>
     <string name="settings_remote_audio_channel_media" ns0:ignore="MissingTranslation">媒体通道</string>
     <string name="settings_remote_audio_channel_navigation" ns0:ignore="MissingTranslation">导航通道</string>
     <string name="settings_remote_output_override_title">自定义语音输出音量</string>
@@ -805,7 +773,7 @@
     <string name="settings_backup_settings_only">仅设置</string>
     <string name="settings_backup_with_trips">包括行程</string>
     <string name="settings_about_support_section">开源共建与支持</string>
-    <string name="settings_about_support_share_title">告诉另一位车主</string>
+    <string name="settings_about_support_share_title">推荐给其他车友</string>
     <string name="settings_about_support_share_value">每一次分享都能帮助另一位 BYD 车主发现 OverDrive。</string>
     <string name="settings_about_support_share_message">推荐体验 OverDrive 中文优化版 — 专为比亚迪车机打造的开源哨兵与行车记录仪：https://github.com/komes2018/Overdrive-release-cn</string>
     <string name="settings_about_support_share_chooser">分享 Overdrive</string>
@@ -853,7 +821,7 @@
     <string name="recordings_segment_replays">行车回放</string>
     <string name="recordings_segment_surveillance">驻车哨兵</string>
     <string name="recordings_action_settings">设置</string>
-    <string name="recordings_summary_format">今日 %1$d 部 · 共 %2$d 部 · %3$s</string>
+    <string name="recordings_summary_format">今日 %1$d 条 · 共 %2$d 条 · %3$s</string>
     <string name="recordings_summary_index_down">数量不可用 — 录像数据库离线</string>
     <string name="recordings_segment_dashcam_count">行车记录仪 · %d</string>
     <string name="recordings_segment_replays_count">行车回放 · %d</string>
@@ -874,18 +842,18 @@
     <string name="recording_preview_storage_sd">SD 卡</string>
     <string name="recording_preview_storage_usb">U 盘外置存储</string>
     <string name="recording_preview_storage_unknown">未知位置</string>
-    <string name="recording_headline_activity">检测到安全活动</string>
+    <string name="recording_headline_activity">检测到周边动态</string>
     <string name="recording_headline_motion">检测到画面变动</string>
     <string name="recording_headline_dashcam">行车记录仪录像</string>
     <string name="recording_headline_forward_camera">前视摄像头录像</string>
     <string name="recording_headline_replay">即时回放片段</string>
-    <string name="recording_distance_very_close">极近距离 (0–0.5m)</string>
-    <string name="recording_distance_close">近距离 (0–0.8m)</string>
+    <string name="recording_distance_very_close">极近距离</string>
+    <string name="recording_distance_close">近距离</string>
     <string name="recording_distance_mid">中等距离</string>
     <string name="recording_distance_far">远距离</string>
     <string name="cd_recording_more_actions">更多录像操作</string>
     <string name="diagnostics_section_adb_console">ADB 控制台</string>
-    <string name="diagnostics_section_traffic">路况监测服务</string>
+    <string name="diagnostics_section_traffic">流量监控</string>
     <string name="diagnostics_section_camera_probe">摄像头探测器</string>
     <string name="diagnostics_section_battery">电池健康</string>
     <string name="diagnostics_hero_title">系统诊断</string>
@@ -905,7 +873,7 @@
     <string name="diagnostics_network_mobile">移动数据</string>
     <string name="diagnostics_network_ethernet">以太网</string>
     <string name="diagnostics_network_offline">离线</string>
-    <string name="diagnostics_storage_used_line">已保存 %1$d 部片段 · %2$s</string>
+    <string name="diagnostics_storage_used_line">已保存 %1$d 条片段 · 已用 %2$s</string>
     <string name="diagnostics_storage_free_line">可用 %1$s</string>
     <string name="diagnostics_logs_card_title">实时日志</string>
     <string name="diagnostics_logs_card_subtitle">查看后台运行服务的实时日志输出。</string>
@@ -923,10 +891,10 @@
     <string name="integrations_telegram_desc">将行车摘要、移动检测警报与 SOS 紧急通知发送到你的私人 Telegram 机器人。</string>
     <string name="integrations_abrp_desc">将实时电量与路线数据推送至 A Better Routeplanner（ABRP），用于充电规划预测。</string>
     <string name="integrations_mqtt_desc">将车辆遥测数据（车速、挡位、门窗、电量等）实时推送至 Home Assistant 或任意 MQTT 代理服务器。</string>
-    <string name="integrations_byd_cloud_desc">连接你的BYD应用账户以启用远程命令，如车门锁定、闪灯和喇叭。</string>
+    <string name="integrations_byd_cloud_desc">绑定你的比亚迪 App 账号以启用远程控车，如锁车、闪灯和鸣笛。</string>
     <string name="integrations_configure_button">配置</string>
     <string name="settings_action_check_update">检查更新</string>
-    <string name="settings_action_reset_data">正在重置数据…</string>
+    <string name="settings_action_reset_data">重置数据…</string>
     <string name="cd_brand_logo">OverDrive</string>
     <string name="dashboard_hero_headline">守望中</string>
     <string name="dashboard_subtitle_all_systems">所有系统在线</string>
@@ -962,7 +930,7 @@
     <string name="vehicle_dialog_invalid_capacity">容量必须在 5 - 120 kWh 之间</string>
     <string name="vehicle_dialog_summary_effective">有效：%1$.1f kWh</string>
     <string name="vehicle_dialog_summary_calibration">上次标定：%1$.1f%%（%2$s）</string>
-    <string name="vehicle_dialog_soh_unavailable">无法使用</string>
+    <string name="vehicle_dialog_soh_unavailable">暂无数据</string>
     <string name="vehicle_dialog_value_pending">—</string>
     <string name="dashboard_metric_storage_chip">已用 %1$s · 可用 %2$s</string>
     <string name="dashboard_metric_storage_chip_pending">存储</string>
@@ -1004,7 +972,7 @@
     <string name="settings_privacy_overline_reset">数据重置</string>
     <string name="settings_privacy_storage_clips_label">磁盘存储片段</string>
     <string name="settings_privacy_storage_size_label">总占用空间</string>
-    <string name="settings_privacy_storage_unavailable">无法使用</string>
+    <string name="settings_privacy_storage_unavailable">无法获取</string>
     <string name="settings_privacy_storage_count_format">%1$d 条片段</string>
     <string name="settings_privacy_storage_count_format_plural">%1$d 条片段</string>
     <string name="settings_privacy_reset_subtitle">选择要清理的数据类别：录像片段、安全事件、守护进程配置、缓存的车况遥测数据…</string>
@@ -1012,7 +980,7 @@
     <string name="settings_privacy_log_level_label">日志记录详细级别</string>
     <string name="settings_privacy_log_level_debug">调试 (Debug)</string>
     <string name="settings_privacy_log_level_info">常规信息 (Info)</string>
-    <string name="settings_privacy_log_level_warn">仅警告</string>
+    <string name="settings_privacy_log_level_warn">警告 (Warn)</string>
     <string name="settings_privacy_log_level_error">仅错误 (Errors)</string>
     <string name="settings_privacy_log_level_debug_desc">记录每一条 ADB 命令交互与守护进程轮询。在排查故障时使用 — 日志增长极快，旧日志会被更快轮转覆盖。</string>
     <string name="settings_privacy_log_level_info_desc">日常正常运行模式。记录应用及后台守护进程的关键动作，不记录繁杂的单条指令细节。</string>
@@ -1029,7 +997,7 @@
     <string name="settings_security_stance_title">仅锁定界面</string>
     <string name="settings_security_stance_body">在界面锁定时，哨兵安防、录像、威慑、告警及守护进程仍会持续运行。PIN 码仅用于保护 OverDrive 设置界面。</string>
     <string name="settings_security_overline_lock">应用锁</string>
-    <string name="settings_security_overline_recovery">如果你忘记了你的 PIN</string>
+    <string name="settings_security_overline_recovery">忘记 PIN 码怎么办</string>
     <string name="settings_security_toggle_title">需要 PIN</string>
     <string name="settings_security_toggle_subtitle_off">关闭 — 任何人都可以打开 OverDrive。</string>
     <string name="settings_security_toggle_subtitle_on">开启 — 打开 OverDrive 需要输入 PIN 码。</string>
@@ -1040,7 +1008,7 @@
     <string name="settings_security_autolock_1min">1分钟后</string>
     <string name="settings_security_autolock_5min">5分钟后</string>
     <string name="settings_security_autolock_15min">15分钟后</string>
-    <string name="settings_security_autolock_never">从不按时间自动锁定</string>
+    <string name="settings_security_autolock_never">不定时自动锁定</string>
     <string name="settings_security_recovery_title">ADB 恢复</string>
     <string name="settings_security_recovery_body">遗忘 PIN 码时，可通过电脑连接 USB 调试清除，无需恢复出厂设置。运行此命令，然后重新打开应用。</string>
     <string name="settings_security_recovery_command" translatable="false">adb shell touch /data/local/tmp/.overdrive_pin_reset</string>
@@ -1071,15 +1039,15 @@
     <string name="pin_lock_subtitle_locked_out_countdown">已锁定，请在 %1$s 后重试。</string>
     <string name="pin_lock_lockout_seconds">%1$d秒</string>
     <string name="pin_lock_lockout_minutes">%1$d:%2$02d</string>
-    <string name="pin_lock_recovery_hint_prefix">忘记你的 PIN？从连接的计算机运行：\n%1$s</string>
+    <string name="pin_lock_recovery_hint_prefix">忘记 PIN 码了？请通过已连接的电脑执行：\n%1$s</string>
     <string name="pin_lock_backspace_cd">退格</string>
-    <string name="recording_unknown_location">没有位置</string>
+    <string name="recording_unknown_location">无位置信息</string>
     <string name="diagnostics_camera_value_camera_n">摄像头%1$d</string>
     <string name="diagnostics_camera_value_camera_n_manual">摄像头%1$d (手动)</string>
     <string name="diagnostics_camera_value_probing">探测...</string>
     <string name="diagnostics_camera_value_offline">离线</string>
     <string name="diagnostics_battery_value_soh">%1$.0f%%</string>
-    <string name="diagnostics_battery_value_pending">待定数据</string>
+    <string name="diagnostics_battery_value_pending">等待数据</string>
     <string name="dashboard_recordings_value_live">●%1$d</string>
     <string name="dashboard_insight_welcome">欢迎——Overdrive 现已成为你的第二双眼睛。</string>
     <string name="dashboard_insight_parked_charged_kwh">停车期间补充 %1$s（约 %2$s）</string>
@@ -1092,15 +1060,15 @@
     <string name="dashboard_insight_kwh_format">%1$.1f kWh</string>
     <string name="dashboard_insight_percent_format">%1$.1f%%</string>
     <string name="dashboard_insight_hours_minutes">%1$d 小时 %2$d 分钟</string>
-    <string name="rail_roadsense">RoadSense</string>
+    <string name="rail_roadsense">路况感知</string>
     <string name="rail_hazard_map">地图</string>
     <string name="roadsense_title">RoadSense 路况感知</string>
     <string name="roadsense_pill_scanning">正在扫描</string>
     <string name="roadsense_pill_idle">RoadSense 待机</string>
-    <string name="roadsense_status_idle">空闲的</string>
-    <string name="roadsense_cal_learning">学习你的车辆</string>
-    <string name="roadsense_cal_ready">车辆标定</string>
-    <string name="roadsense_cal_partial">标定改进</string>
+    <string name="roadsense_status_idle">待机</string>
+    <string name="roadsense_cal_learning">正在学习车辆特征</string>
+    <string name="roadsense_cal_ready">车辆已标定</string>
+    <string name="roadsense_cal_partial">标定优化中</string>
     <string name="roadsense_clear_ahead">前方道路通畅</string>
     <string name="roadsense_road_mapped">已记录路段 · 路况良好</string>
     <string name="roadsense_road_new">新路段 · 学习中</string>
@@ -1108,10 +1076,10 @@
     <string name="roadsense_dash_distance">—</string>
     <string name="roadsense_warn_label">警告</string>
     <string name="roadsense_toggle_audio">音频</string>
-    <string name="roadsense_toggle_visual">可视化</string>
-    <string name="roadsense_sev_minor">次要的</string>
+    <string name="roadsense_toggle_visual">画面</string>
+    <string name="roadsense_sev_minor">轻度</string>
     <string name="roadsense_sev_moderate">中度</string>
-    <string name="roadsense_sev_severe">严重的</string>
+    <string name="roadsense_sev_severe">重度</string>
     <string name="roadsense_type_breaker">减速带</string>
     <string name="roadsense_type_pothole">坑洼路面</string>
     <string name="roadsense_type_hazard">危险</string>
@@ -1119,26 +1087,26 @@
     <string name="roadsense_hazard_format">%1$s · %2$s</string>
     <string name="roadsense_zone_count">前方 %1$d 处颠簸</string>
     <string name="roadsense_zone_rough">颠簸路段 · %1$d 米</string>
-    <string name="roadsense_confirm_prompt">这是一种危险吗？</string>
-    <string name="roadsense_confirm_reject">不是危险</string>
+    <string name="roadsense_confirm_prompt">刚才经过的是异常路况吗？</string>
+    <string name="roadsense_confirm_reject">无异常</string>
     <string name="roadsense_confirm_accept">确认</string>
     <string name="roadsense_cd_cal_level">车辆标定等级</string>
     <string name="roadsense_cd_direction">下一个危险的方向</string>
     <string name="blindspot_overlay_left">左侧</string>
     <string name="blindspot_overlay_right">右侧</string>
     <string name="roadsense_map_title">地图</string>
-    <string name="roadsense_map_route_clear">清空</string>
-    <string name="roadsense_map_route_unmapped">尚未映射</string>
+    <string name="roadsense_map_route_clear">路况良好</string>
+    <string name="roadsense_map_route_unmapped">暂未采集</string>
     <string name="roadsense_map_back">返回</string>
     <string name="roadsense_map_recenter">回到当前位置</string>
     <string name="roadsense_map_severity_label">严重程度</string>
     <string name="roadsense_map_type_label">类型</string>
-    <string name="roadsense_map_type_unknown">未知的</string>
+    <string name="roadsense_map_type_unknown">未知</string>
     <string name="roadsense_map_confirm">确认</string>
     <string name="roadsense_map_delete">删除</string>
     <string name="roadsense_map_status_candidate">待确认</string>
-    <string name="roadsense_map_status_local">在设备上</string>
-    <string name="roadsense_map_status_cloud">共享的</string>
+    <string name="roadsense_map_status_local">本地记录</string>
+    <string name="roadsense_map_status_cloud">云端共享</string>
     <string name="roadsense_map_meta_format">%1$s · 识别可信度 %2$d%% · %3$s</string>
     <string name="roadsense_map_confirmed_toast">危险已确认</string>
     <string name="roadsense_map_deleted_toast">已移除危险</string>
@@ -1155,7 +1123,7 @@
     <string name="roadsense_map_need_key">请在 RoadSense 设置中添加路线规划密钥以使用导航。</string>
     <string name="roadsense_map_route_key_rejected">路线规划密钥无效，请在 RoadSense 设置中检查。</string>
     <string name="roadsense_map_route_network">网络较慢未能规划路线，请检查网络连接后重试。</string>
-    <string name="roadsense_map_route_http">路由服务错误 (%1$d)。请稍后再试。</string>
+    <string name="roadsense_map_route_http">路线规划服务错误 (%1$d)，请稍后再试。</string>
     <string name="roadsense_map_rerouting">偏离路线，正在重新规划…</string>
     <string name="roadsense_map_arrived">你已经抵达。</string>
     <string name="roadsense_map_nav_started">导航到 %1$s</string>
@@ -1163,10 +1131,10 @@
     <string name="roadsense_map_end_nav">结束导航</string>
     <string name="roadsense_map_zoom_in">放大</string>
     <string name="roadsense_map_zoom_out">缩小</string>
-    <string name="roadsense_map_hazards_filter">危险可见性</string>
+    <string name="roadsense_map_hazards_filter">隐患点显示</string>
     <string name="roadsense_map_hazards_all">显示所有危险</string>
-    <string name="roadsense_map_hazards_moderate">中度和严重度</string>
-    <string name="roadsense_map_hazards_severe">仅严重的</string>
+    <string name="roadsense_map_hazards_moderate">中度及重度</string>
+    <string name="roadsense_map_hazards_severe">仅重度</string>
     <string name="roadsense_map_hazards_hidden">隐藏危险</string>
     <string name="roadsense_map_poi_toggle">充电桩与加油站</string>
     <string name="roadsense_map_dimension_toggle">2D / 3D 建筑</string>
@@ -1188,17 +1156,17 @@
     <string name="roadsense_map_pill_severe">%1$d 处严重</string>
     <string name="roadsense_map_pill_moderate">%1$d 处中等</string>
     <string name="roadsense_map_pill_minor">%1$d 处轻微</string>
-    <string name="roadsense_map_offline">离线地图数据不可用</string>
+    <string name="roadsense_map_offline">无网络时无法加载地图数据</string>
     <string name="roadsense_map_clear_search">清除搜索</string>
     <string name="roadsense_map_routes_title">选择路线</string>
     <string name="roadsense_map_routes_to">前往 %1$s 的路线</string>
     <string name="roadsense_map_routes_cancel">取消</string>
     <string name="roadsense_map_route_option">路线 %1$d</string>
-    <string name="roadsense_map_fastest">最快的</string>
+    <string name="roadsense_map_fastest">最快</string>
     <string name="roadsense_map_start">开始</string>
     <string name="roadsense_map_your_location">你的位置</string>
     <string name="roadsense_map_add_stop">添加途经点</string>
-    <string name="roadsense_map_add_stop_hint">搜索一个站点以添加</string>
+    <string name="roadsense_map_add_stop_hint">搜索要添加的途经点</string>
     <string name="roadsense_map_stop_removed">已移除途经点</string>
     <string name="roadsense_map_remove_stop">移除此途经点</string>
     <string name="roadsense_map_move_stop_up">上移途经点</string>
@@ -1212,7 +1180,7 @@
     <string name="roadsense_map_saved_work">公司</string>
     <string name="roadsense_map_saved_set_home">设为家庭地址</string>
     <string name="roadsense_map_saved_set_work">设为公司地址</string>
-    <string name="roadsense_map_saved_favourite">最爱</string>
+    <string name="roadsense_map_saved_favourite">收藏</string>
     <string name="roadsense_map_save_place">收藏地点</string>
     <string name="roadsense_map_save_as_home">保存为家庭地址</string>
     <string name="roadsense_map_save_as_work">保存为公司地址</string>
@@ -1226,7 +1194,7 @@
     <string name="roadsense_map_custom_label_title">标记此地点</string>
     <string name="roadsense_map_save">保存</string>
     <string name="roadsense_map_cancel">取消</string>
-    <string name="roadsense_map_dropped_pin">已放置图钉</string>
+    <string name="roadsense_map_dropped_pin">地图选点</string>
     <string name="roadsense_map_navigate_here">导航至此</string>
     <string name="carnav_section_header">发送到原车车机导航</string>
     <string name="carnav_navigate">立即发起导航</string>
@@ -1243,13 +1211,13 @@
     <string name="carnav_failed">无法连接原车导航: %1$s</string>
     <string name="roadsense_map_search_to_save">搜索地点并设为 %1$s</string>
     <string name="roadsense_map_trip_restored">行程已恢复</string>
-    <string name="cloudflared_token_storage_note">令牌安全地存储并在应用程序和守护进程之间共享。</string>
+    <string name="cloudflared_token_storage_note">令牌将加密存储，并在应用与守护进程之间共享。</string>
     <string name="cloudflared_token_hint">输入 cloudflared 令牌</string>
-    <string name="cloudflare_paid_version">Cloudflare已付费版本</string>
+    <string name="cloudflare_paid_version">Cloudflare 付费版</string>
     <string name="dialog_cloudflared_settings_title">Cloudflared 设置</string>
     <string name="dialog_cloudflared_settings_message">请指定你使用的是付费版 Cloudflare 还是 trycloudflare。如果使用付费版 Cloudflare，请输入你的隧道令牌。</string>
     <string name="toast_cloudflared_token_cannot_be_empty">如果你设置为付费版本，令牌不能为空</string>
-    <string name="toast_cloudflared_token_invalid">无效的令牌：只使用字母、数字和 . _ - = 字符</string>
+    <string name="toast_cloudflared_token_invalid">无效的令牌：仅支持字母、数字及 . _ - = 字符</string>
     <string name="toast_cloudflared_saved_settings">Cloudflared 设置已保存</string>
     <string name="projection_hero_title">仪表投屏</string>
     <string name="projection_hero_subtitle">将应用投射到液晶仪表盘，并在中控大屏实时同步预览。</string>
@@ -1258,7 +1226,7 @@
     <string name="projection_stop">停止</string>
     <string name="projection_cast_failed">无法将该应用投射到液晶仪表盘。</string>
     <string name="projection_status_idle">未投射。</string>
-    <string name="projection_status_live">实时镜像 — 点击并滑动以控制。</string>
+    <string name="projection_status_live">实时镜像 — 可点击或滑动直接操作。</string>
     <string name="projection_status_preview">预览模式（本车已降低帧率）。</string>
     <string name="projection_status_none">尚未投屏 — 请选择应用开始投屏。</string>
     <string name="projection_status_unsupported">当前车型暂不支持实时双屏镜像预览，但应用仍会在液晶仪表盘上正常投屏显示。</string>
@@ -1269,14 +1237,14 @@
     <string name="projection_bounds_hint_idle">镜像区域</string>
     <string name="projection_status_adjust">拖动以移动 · 拖动一角以调整大小。</string>
     <string name="projection_window_title">仪表盘窗口</string>
-    <string name="projection_window_desc">调整投屏应用在液晶仪表盘上的显示位置。默认模式可吸附到常见布局；自定义缩放模式允许自由拖拽调整窗口。</string>
+    <string name="projection_window_desc">调整投屏应用在液晶仪表盘上的显示位置。快捷布局可快速吸附到常用位置；点击“调整区域”可自由拖拽调整窗口。</string>
     <string name="projection_preset_full">全屏</string>
     <string name="projection_preset_left">左侧</string>
     <string name="projection_preset_right">右侧</string>
     <string name="projection_preset_center">居中</string>
     <string name="projection_lock_aspect">锁定仪表盘纵横比</string>
-    <string name="projection_scale_title">缩放</string>
-    <string name="projection_scale_desc">投屏画面如何填充液晶仪表盘显示区域。</string>
+    <string name="projection_scale_title">镜像预览缩放</string>
+    <string name="projection_scale_desc">设置仪表镜像画面在中控屏预览区域中的填充方式。</string>
     <string name="projection_scale_fit">适应</string>
     <string name="projection_scale_fill">拉伸</string>
     <string name="projection_scale_zoom">缩放填充</string>
@@ -1308,7 +1276,7 @@
     <string name="network_saved_next_start">已保存 — 将在下次开启热点时生效</string>
     <string name="network_password_invalid">密码长度必须在 8 至 63 个字符之间。</string>
     <string name="network_ssid_invalid">热点名称长度不能超过 32 个字符。</string>
-    <string name="network_limit_invalid">请输入有效的正整数兆字节 (MB)。</string>
+    <string name="network_limit_invalid">请输入有效的整数（单位：MB）。</string>
     <string name="network_value_placeholder">--</string>
     <string name="network_session_section">本次开启统计</string>
     <string name="network_uptime_label">运行时长</string>
@@ -1327,22 +1295,14 @@
     <string name="network_behaviour_section">运行策略</string>
     <string name="network_keepalive_title">保持热点常开 (自动拉起)</string>
     <string name="network_keepalive_desc">如果车载热点意外被系统关闭，自动将其重新拉起开启。</string>
-    <string name="network_autostart_title">车辆上电通电时自动开启</string>
+    <string name="network_autostart_title">车辆上电时自动开启</string>
     <string name="network_autostart_desc">每次车辆启动上电时，自动开启车载热点。</string>
     <string name="network_proxy_section">本地网络代理</string>
     <string name="network_proxy_system_title">将本车网络流量经由本地代理路由</string>
     <string name="network_proxy_system_desc">配置车机系统全局 HTTP 代理，使车机应用能够经由加密隧道访问网络。需要代理服务处于运行状态。</string>
     <string name="network_proxy_clients_title">为热点连接设备提供互联网代理</string>
     <string name="network_proxy_clients_desc">允许连入车载热点的设备访问车机代理。连入设备需自行在 Wi-Fi 中配置代理 — 仅连接热点不会自动分流其流量。</string>
-    <string name="network_proxy_clients_desc_fmt">仅连接热点无法直接上网 — 原车系统限制热点设备直接通过车机 SIM 路由外网流量，因此每台设备需手动指向车机代理。
-
-手机/平板连入热点后的配置步骤：
-1. 打开设备的 Wi‑Fi 设置，编辑此热点网络
-2. 将代理设置为“手动”
-3. 主机名填写 %1$s，端口填写 %2$d
-4. 保存后即可正常浏览外网
-
-注意：部分设备即使联网成功仍可能提示“网络无互联网”，此乃系统未检测到直连网关所致，不影响代理使用；部分忽略系统代理的应用（某些游戏或流媒体）将无法走此代理。</string>
+    <string name="network_proxy_clients_desc_fmt">仅连接热点无法直接上网 — 原车系统限制热点设备直接通过车机 SIM 路由外网流量，因此每台设备需手动指向车机代理。\n\n手机/平板连入热点后的配置步骤：\n1. 打开设备的 Wi‑Fi 设置，编辑此热点网络\n2. 将代理设置为“手动”\n3. 主机名填写 %1$s，端口填写 %2$d\n4. 保存后即可正常浏览外网\n\n注意：代理生效时，手机仍可能提示“无互联网连接”并继续显示自身的移动数据图标（系统连通性检测不会经过代理），不影响正常使用；部分忽略系统代理的应用（某些游戏或流媒体）将无法走此代理。</string>
     <string name="network_client_tunnel_title">同时加密已连接设备的上网流量</string>
     <string name="network_client_tunnel_desc_fmt">使连入热点的设备流量在离开车机 SIM 卡前先经过加密隧道传输。设备需将代理端口指向 %1$d 而非 %2$d。因多一跳转发速率会略微降低。关闭此项将立即停止该端口监听。</string>
     <string name="network_warn_title">开启热点将断开车机的 Wi‑Fi 连接</string>
@@ -1456,7 +1416,7 @@
     <string name="camera_dilink5_mapping_hint">对调选项仅用于排查特定异常现象；应用前请先核验全部 4 路预览画面。保存后将自动重启摄像头守护进程。</string>
     <string name="camera_dilink5_mapping_unchanged">已是当前所选摄像头顺序。</string>
     <string name="camera_decoupled_lane_label">解耦编码通道 (倒车影像修复)</string>
-    <string name="camera_decoupled_lane_subtitle">在编码前复制每帧摄像头画面，防止录像卡顿影响原车倒车影像显示。仅适用于旧版摄像头模式；每帧多消耗约 60 MB GPU 显存并增加一次 GPU 渲染。在下次摄像头重启（ACC 开关或守护进程重启）时生效。</string>
+    <string name="camera_decoupled_lane_subtitle">在编码前复制每帧摄像头画面，防止录像卡顿影响原车倒车影像显示。仅适用于旧版摄像头模式；约多占用 60 MB GPU 显存，且每帧增加一次 GPU 渲染。下次重启摄像头后生效（车辆下电重上电或重启守护进程）。</string>
     <string name="recording_lib_chip_parking_session">本次停车</string>
     <string name="recording_lib_chip_parking_session_at">停车 %1$s</string>
     <string name="daemon_status_running">运行中</string>
@@ -1483,7 +1443,7 @@
     <string name="toast_evidence_pack_unavailable">此录像尚未建立索引</string>
     <string name="toast_evidence_pack_failed">创建存证报告包失败: %1$s</string>
     <string name="error_unknown">未知错误</string>
-    <string name="projection_dilink5_mode_required">请在“故障诊断”中将车辆模式设为 DiLink 5，然后重启摄像头服务。</string>
+    <string name="projection_dilink5_mode_required">请在“系统诊断”中将摄像头接入模式设为 DiLink 5，然后重启摄像头服务。</string>
     <string name="roi_tap_to_add_points">点击添加标定点 (%1$d-%2$d)</string>
 
     <!-- Notification channels and foreground service notifications -->
@@ -1504,7 +1464,7 @@
     <string name="notif_channel_daemon_keepalive_desc">保持后台守护进程持续运行</string>
     <string name="notif_channel_overdrive_status">OverDrive 运行状态</string>
     <string name="notif_channel_overdrive_status_desc">OverDrive 后台服务聚合状态栏</string>
-    <string name="notif_channel_proximity_collector">靠近感知采集服务</string>
+    <string name="notif_channel_proximity_collector">靠近自动解闭锁</string>
     <string name="notif_proximity_collector_title">靠近感知运行中</string>
     <string name="notif_proximity_collector_text">保持蓝牙信号监听以支持自动解锁与落锁</string>
     <string name="notif_channel_network_hotspot">网络与热点桥接</string>
@@ -1520,4 +1480,34 @@
     <string name="overlay_rec_label">录制</string>
     <string name="overlay_clip_label">片段</string>
     <string name="overlay_trip_label">行程</string>
+    <!-- Localized headunit labels -->
+    <string name="traffic_monitor_action_enabling">启用</string>
+    <string name="traffic_monitor_action_disabling">停用</string>
+    <string name="traffic_monitor_state_enabled">启用</string>
+    <string name="traffic_monitor_state_disabled">停用</string>
+    <string name="vehicle_model_seal">比亚迪海豹</string>
+    <string name="vehicle_model_atto3">比亚迪元 PLUS</string>
+    <string name="vehicle_model_atto3_evo">比亚迪元 PLUS Evo</string>
+    <string name="vehicle_model_atto2">比亚迪元 UP</string>
+    <string name="vehicle_model_atto1">比亚迪海鸥 (Atto 1)</string>
+    <string name="vehicle_model_han">比亚迪汉</string>
+    <string name="vehicle_model_tang">比亚迪唐</string>
+    <string name="vehicle_model_song">比亚迪宋</string>
+    <string name="vehicle_model_qin">比亚迪秦</string>
+    <string name="vehicle_model_dolphin">比亚迪海豚</string>
+    <string name="vehicle_model_sealion6">比亚迪海狮 06 / 宋 PLUS</string>
+    <string name="vehicle_model_sealion7">比亚迪海狮 07</string>
+    <string name="vehicle_model_shark">比亚迪 SHARK</string>
+    <string name="vehicle_model_sealu">比亚迪宋 PLUS (Seal U)</string>
+    <string name="camera_label_numbered">摄像头 %1$d</string>
+    <string name="soh_dialog_calib_format">标定 %1$.1f%%</string>
+    <string name="soh_dialog_source_oem">原车 BMS</string>
+    <string name="soh_dialog_source_live">实时采集</string>
+    <string name="soh_dialog_source_calibration">充电标定</string>
+    <string name="soh_dialog_method_vehicle_reported">车辆上报</string>
+    <string name="soh_dialog_method_estimated">算法估算</string>
+    <string name="reset_result_rows_deleted">（已删 %1$d 条记录）</string>
+    <string name="reset_result_files_deleted">（已删 %1$d 个文件）</string>
+    <string name="reset_result_failed">失败</string>
+    <string name="roi_points_count_format">%1$d/%2$d 个点</string>
 </resources>

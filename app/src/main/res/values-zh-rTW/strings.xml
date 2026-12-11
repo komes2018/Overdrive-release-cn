@@ -432,7 +432,7 @@
     <string name="toast_soh_reset_failed_with_message">重置失敗: %1$s</string>
     <string name="toast_select_at_least_one_category">選擇至少一個類別</string>
     <string name="toast_reset_failed_with_error">沒有重置: %1$s</string>
-    <string name="toast_traffic_monitor_changing">這裡是 %1$s 交通監測器.</string>
+    <string name="toast_traffic_monitor_changing">正在%1$s比亞迪流量監控…</string>
     <string name="dialog_close">關閉</string>
     <string name="dialog_reset">重設</string>
     <string name="dialog_delete">刪除</string>
@@ -454,7 +454,7 @@
     <string name="dialog_traffic_disable_message">BYD 交通監控器 (com.byd.trafficmonitor) 是一個內建系統應用程式,持續監控道路交通情況在背景下.\n\n️ 為什麼禁用它?\n\n• 使用移動數據 (即使停車時)\n• 使用CPU和電池在背景下\n• 不需要使用別的導航應用程式\n• 可以干擾Dashcam的網絡使用\n\n 這可以安全禁用.</string>
     <string name="dialog_traffic_enable_title">請重新啟動BYD交通監測器?</string>
     <string name="dialog_traffic_enable_message">BYD 交通監測器目前已禁用.\n\n重新啟動將恢復導航地圖內置的交通覆蓋.請注意,它將在背景中運行,並消耗移動數據.\n\n啟動後需要硬式重啟 (保持中盤控制台按 5 秒).</string>
-    <string name="dialog_traffic_status_title">交通監測器%1$s</string>
+    <string name="dialog_traffic_status_title">比亞迪流量監控已%1$s</string>
     <string name="dialog_traffic_reboot_message">請重新啟動: 按下中央控制台按5秒.</string>
     <string name="traffic_monitor_loading">交通監測:檢查...</string>
     <string name="traffic_monitor_tap_to_check">交通監測器 (點擊查詢)</string>
@@ -1385,4 +1385,34 @@
     <string name="overlay_rec_label">錄製</string>
     <string name="overlay_clip_label">片段</string>
     <string name="overlay_trip_label">行程</string>
+    <!-- Localized headunit labels -->
+    <string name="traffic_monitor_action_enabling">啟用</string>
+    <string name="traffic_monitor_action_disabling">停用</string>
+    <string name="traffic_monitor_state_enabled">啟用</string>
+    <string name="traffic_monitor_state_disabled">停用</string>
+    <string name="vehicle_model_seal">比亞迪海豹</string>
+    <string name="vehicle_model_atto3">比亞迪 Atto 3</string>
+    <string name="vehicle_model_atto3_evo">比亞迪 Atto 3 Evo</string>
+    <string name="vehicle_model_atto2">比亞迪元 UP</string>
+    <string name="vehicle_model_atto1">比亞迪 Atto 1</string>
+    <string name="vehicle_model_han">比亞迪漢</string>
+    <string name="vehicle_model_tang">比亞迪唐</string>
+    <string name="vehicle_model_song">比亞迪宋</string>
+    <string name="vehicle_model_qin">比亞迪秦</string>
+    <string name="vehicle_model_dolphin">比亞迪海豚</string>
+    <string name="vehicle_model_sealion6">比亞迪海獅 06</string>
+    <string name="vehicle_model_sealion7">比亞迪海獅 07</string>
+    <string name="vehicle_model_shark">比亞迪 SHARK</string>
+    <string name="vehicle_model_sealu">比亞迪 Seal U</string>
+    <string name="camera_label_numbered">鏡頭 %1$d</string>
+    <string name="soh_dialog_calib_format">校準 %1$.1f%%</string>
+    <string name="soh_dialog_source_oem">原廠 BMS</string>
+    <string name="soh_dialog_source_live">即時採集</string>
+    <string name="soh_dialog_source_calibration">充電校準</string>
+    <string name="soh_dialog_method_vehicle_reported">車輛上報</string>
+    <string name="soh_dialog_method_estimated">演算法估算</string>
+    <string name="reset_result_rows_deleted">（已刪 %1$d 筆記錄）</string>
+    <string name="reset_result_files_deleted">（已刪 %1$d 個檔案）</string>
+    <string name="reset_result_failed">失敗</string>
+    <string name="roi_points_count_format">%1$d/%2$d 個點</string>
 </resources>
