@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import org.junit.Test;
 
@@ -13,9 +14,11 @@ import org.junit.Test;
 public class CellPainterShaderTransformContractTest {
     @Test
     public void animatedHaloAndSurfaceUseCanvasTransforms() throws IOException {
-        String source = new String(Files.readAllBytes(Paths.get(
-                "app/src/main/java/com/overdrive/app/overlay/glass/CellPainter.kt")),
-                StandardCharsets.UTF_8);
+        Path p = Paths.get("app/src/main/java/com/overdrive/app/overlay/glass/CellPainter.kt");
+        if (!Files.exists(p)) {
+            p = Paths.get("src/main/java/com/overdrive/app/overlay/glass/CellPainter.kt");
+        }
+        String source = new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
 
         assertTrue(source.contains("c.translate(cell.cx, sy + hh / 2f)"));
         assertTrue(source.contains("c.drawCircle(0f, 0f, 1f, live)"));
