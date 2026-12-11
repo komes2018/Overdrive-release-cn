@@ -536,7 +536,10 @@ public class HttpServer {
             // All other requests still log.
             if (!(requestLine.contains("/api/stream/turn")
                     || requestLine.contains("/api/bs/status")
-                    || requestLine.startsWith("GET /status"))) {
+                    || requestLine.startsWith("GET /status")
+                    || requestLine.startsWith("GET /api/widgets/live")
+                    || requestLine.startsWith("GET /api/widgets/foreground")
+                    || requestLine.startsWith("GET /api/widgets/mqtt?"))) {
                 CameraDaemon.log("HTTP: " + redactQueryToken(requestLine));
             }
 
@@ -1303,7 +1306,7 @@ public class HttpServer {
 
         // Glass Widgets API (sync, foreground check, live telemetry, automations, arrange)
         if (path.startsWith("/api/widgets/")) {
-            return GlassWidgetsApiHandler.handle(out, method, path);
+            return GlassWidgetsApiHandler.handle(method, path, body, out);
         }
 
         // SafeKeep API (locks, clips, status, upload)

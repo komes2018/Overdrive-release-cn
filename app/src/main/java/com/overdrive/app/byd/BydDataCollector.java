@@ -131,6 +131,7 @@ public class BydDataCollector {
     // (matches speedHwFactor/hwUnitDetected, read on the same path).
     private volatile Object speedDevice;
     private Object engineDevice;
+    private volatile int drivePowerPath = 0;
     private Object statisticDevice;
     private Object energyDevice;
     private Object tyreDevice;
@@ -2843,6 +2844,42 @@ public class BydDataCollector {
         }
         BydVehicleData bridge = diLink5DynamicFallback();
         return bridge != null ? bridge.brakePercent : BydVehicleData.UNAVAILABLE;
+    }
+
+    /**
+     * Live drive/battery power in kW for the glass widgets, or NaN on a miss/sentinel.
+     * DiLink 5 reads {@code hvBatteryPowerKw} from the active snapshot; legacy BEV reads the
+     * OEM engine/bus power register directly.
+     */
+    public double readDrivePowerNowKw() {
+        if (isDiLink5Vehicle() || isDiLink5BridgeConsumer()) {
+            BydVehicleData vd = getData();
+            return vd != null ? vd.hvBatteryPowerKw : Double.NaN;
+        }
+        Object dev = engineDevice;
+        if (dev == null || !accIsOn || isPhevPublic()) return Double.NaN;
+        try {
+            if (drivePowerPath != 2) {
+                Object val = BydDeviceHelper.callGet(dev, BydFeatureIds.ENGINE_POWER, Double.class);
+                if (val != null) {
+                    double raw = BydDeviceHelper.getDoubleValue(val);
+                    double kw = scaleEnginePowerKw(raw);
+                    if (!Double.isNaN(raw) && raw >= -200.0 && raw <= 400.0 && !isEnginePowerSentinel(kw)) {
+                        drivePowerPath = 1;
+                        return kw;
+                    }
+                }
+            }
+            Object power = BydDeviceHelper.callGetter(dev, "getEnginePower");
+            if (power instanceof Number) {
+                double kw = ((Number) power).doubleValue();
+                if (kw >= -200.0 && kw <= 400.0 && !isEnginePowerSentinel(kw)) {
+                    if (drivePowerPath == 0) drivePowerPath = 2;
+                    return kw;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return Double.NaN;
     }
 
     /** Live signed steering angle in degrees (clamped ±780), or UNAVAILABLE on a

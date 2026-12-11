@@ -112,6 +112,7 @@ object PreferencesManager {
         appContextRef?.let { ctx ->
             try {
                 com.overdrive.app.overlay.StatusOverlayService.refreshTheme(ctx)
+                com.overdrive.app.overlay.GlassWidgetsOverlayService.refreshThemeIfRunning()
             } catch (e: Throwable) {
                 Log.w(TAG, "overlay theme refresh failed: ${e.message}")
             }

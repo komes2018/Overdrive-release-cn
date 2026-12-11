@@ -1145,6 +1145,79 @@ public class Automations {
         return arr;
     }
 
+    /** Sorted shortcut summary (id, name, mode, glyph) for the glass shortcuts widget. */
+    public static JSONArray listForShortcuts() {
+        java.util.List<JSONObject> rows = new java.util.ArrayList<>();
+        try {
+            for (Map.Entry<String, Automation> e : automations.entrySet()) {
+                Automation a = e.getValue();
+                String nm = a.getName();
+                if (nm.isEmpty()) {
+                    String k = e.getKey();
+                    nm = "Automation " + (k.length() > 8 ? k.substring(0, 8) : k);
+                }
+                rows.add(new JSONObject()
+                        .put("id", e.getKey())
+                        .put("name", nm)
+                        .put("mode", a.getMode())
+                        .put("glyph", glyphOrBolt(a.getActions())));
+            }
+        } catch (Exception ignored) {}
+        rows.sort((x, y) -> x.optString("name").compareToIgnoreCase(y.optString("name")));
+        JSONArray arr = new JSONArray();
+        for (JSONObject o : rows) arr.put(o);
+        return arr;
+    }
+
+    private static String glyphOrBolt(java.util.List<AutomationAction> actions) {
+        String g = glyphOf(actions);
+        return g != null ? g : "bolt";
+    }
+
+    private static String glyphOf(java.util.List<AutomationAction> actions) {
+        if (actions == null) return null;
+        for (AutomationAction a : actions) {
+            if (a == null) continue;
+            String t = a.getType() == null ? "" : a.getType();
+            if (t.equals("if") || t.equals("loop")) {
+                String inner = glyphOf(a.getChildActions());
+                if (inner == null && t.equals("if")) inner = glyphOf(a.getElseChildActions());
+                if (inner != null) return inner;
+                continue;
+            }
+            if (t.equals("pause") || t.startsWith("waitUntil") || t.endsWith("Variable")) continue;
+            String g = glyphForType(t);
+            return g != null ? g : "bolt";
+        }
+        return null;
+    }
+
+    private static String glyphForType(String t) {
+        switch (t) {
+            case "lock": case "unlock": case "child_lock": return "lock";
+            case "windows": case "windowsPreset": case "windowsAll": case "windowsVent": case "rainCloseWindows":
+            case "sunroof": case "sunshade": return "window";
+            case "tailgate": return "boot";
+            case "setAc": case "acAuto": case "acSync": case "acAutoOff": case "fanOnly": case "maxCool": case "airPurify":
+            case "setAcTemp": case "stepAcTemp": case "setAcFan": case "stepAcFan": case "recirculation": case "airflow": case "frontDefrost": case "rearDefrost":
+            case "steeringHeat": case "seat": case "remoteClimateSchedule": case "remoteClimateScheduleUpdate":
+            case "remoteClimateScheduleDelete": return "fan";
+            case "flash": case "findCar": case "drl": case "headlight_mode": case "headlightLevel": case "hazard":
+            case "welcomeLight": case "readingLight": case "turnSignalLeft": case "turnSignalRight":
+            case "setAmbient": case "ambientMusic": case "ambientBrightness": case "ambientPower": return "lamp";
+            case "powerOn": case "powerOff": return "power";
+            case "notification": case "showToast": case "showDialog": case "speak": return "bell";
+            case "api": case "mqttPublish": return "cloud";
+            case "shell": return "terminal";
+            case "radio": case "playAudio": case "stopAudio": case "mediaControl": case "mediaVolume": case "volumeStep": case "engineSound": return "music";
+            case "safeKeep": case "surveillance": return "shield";
+            case "genAiInsight": return "sparkle";
+            case "manualClip": case "recording": case "showCameraFeed": case "showCameraView": case "native_camera_view": return "camera";
+            case "automationControl": case "actionGroup": return "flow";
+            default: return null;
+        }
+    }
+
     /**
      * The schema containing allowed values and descriptions for an automation
      *

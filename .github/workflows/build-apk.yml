@@ -143,6 +143,8 @@ jobs:
           --tests "com.overdrive.app.services.KeyMapDispatcherNativeCameraGateTest"
           --tests "com.overdrive.app.server.AutomationPickerGroupingAssetTest"
           --tests "com.overdrive.app.byd.VehicleActuatorBridgeCommandResultTest"
+          --tests "com.overdrive.app.overlay.glass.CellPainterShaderTransformContractTest"
+          --tests "com.overdrive.app.overlay.GlassWidgetsPortContractTest"
           --stacktrace --no-daemon
 
       - name: Verify APK signature fingerprint
