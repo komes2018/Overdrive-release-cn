@@ -71,6 +71,7 @@ object ProxyConfiguration {
      * hop. The car's own `mixed-in` traffic keeps the plain outbound, so nothing
      * that depends on [PROXY_PORT] starts depending on the hotspot being up.
      */
+    @JvmStatic
     @JvmOverloads
     fun createConfig(
         listen: String = DEFAULT_LISTEN,
