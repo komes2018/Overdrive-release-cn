@@ -145,7 +145,47 @@ jobs:
           --tests "com.overdrive.app.byd.VehicleActuatorBridgeCommandResultTest"
           --tests "com.overdrive.app.overlay.glass.CellPainterShaderTransformContractTest"
           --tests "com.overdrive.app.overlay.GlassWidgetsPortContractTest"
+          --tests "com.overdrive.app.ai.YoloDetectorThreadCountTest"
+          --tests "com.overdrive.app.byd.TrafficMonitorPolicyTest"
+          --tests "com.overdrive.app.byd.cloud.BydCloudConfigLoadTest"
+          --tests "com.overdrive.app.camera.Byd100fParkedSentryGateTest"
+          --tests "com.overdrive.app.camera.DiLink100PlatformTest"
+          --tests "com.overdrive.app.daemon.GlobalProxyDaemonConfigTest"
+          --tests "com.overdrive.app.daemon.SentryDaemonLocationCheckTest"
+          --tests "com.overdrive.app.mqtt.MqttLoopbackBrokerTest"
+          --tests "com.overdrive.app.server.AacIngestHoldTest"
+          --tests "com.overdrive.app.server.LocalPortCallerCheckTest"
+          --tests "com.overdrive.app.server.NavigationWriteGuardTest"
+          --tests "com.overdrive.app.server.UnifiedConfigRedactionTest"
+          --tests "com.overdrive.app.server.UnifiedConfigWriteGuardTest"
+          --tests "com.overdrive.app.surveillance.HardwareEventRecorderGpuDrainPacingTest"
+          --tests "com.overdrive.app.remoteaccess.AcParkedProximityTest"
+          --tests "com.overdrive.app.remoteaccess.MultiPhoneProximityPolicyAbsentPhoneTest"
+          --tests "com.overdrive.app.remoteaccess.ProximityConnectionEvidenceTest"
+          --tests "com.overdrive.app.remoteaccess.RemoteAccessSettingsTest"
+          --tests "com.overdrive.app.automation.condition.BluetoothEventPollTest"
+          --tests "com.overdrive.app.automation.condition.PhoneLinkArbiterTest"
+          --tests "com.overdrive.app.automation.condition.RestartMemoryTest"
+          --tests "com.overdrive.app.automation.condition.WiperActivityHoldTest"
+          --tests "com.overdrive.app.monitor.PhoneLinkTest"
+          --tests "com.overdrive.app.proximity.ProximityRadarMonitorTest"
+          --tests "com.overdrive.app.launcher.DaemonLauncherLogArchiveGuardTest"
+          --tests "com.overdrive.app.logging.LogUploaderPreviousLogTest"
+          --tests "com.overdrive.app.byd.Pm25RefreshTest"
+          --tests "com.overdrive.app.battery.BatteryChemistryMetadataTest"
+          --tests "com.overdrive.app.abrp.SohModelCapacityTest"
+          --tests "com.overdrive.app.server.DualViewPairMatcherTest"
+          --tests "com.overdrive.app.server.RecordingsDualViewApiContractTest"
+          --tests "com.overdrive.app.ui.util.PlayerCameraSwitchTest"
           --stacktrace --no-daemon
+
+      - name: Run Web JS Asset & Harness Checks
+        run: |
+          node --check app/src/main/assets/web/shared/events.js
+          node --check app/src/main/assets/web/shared/remote-access.js
+          node --check app/src/main/assets/web/shared/vehicle-control.js
+          node --check app/src/main/assets/web/shared/send-logs.js
+          node app/src/test/js/events_delete_front_harness.js
 
       - name: Verify APK signature fingerprint
         run: |
@@ -185,27 +225,30 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.publish_release == 'true') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         with:
           tag_name: "${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}-cn-sec', env.APP_VERSION) }}"
-          name: "OverDrive v${{ env.APP_VERSION }} - 原生毛玻璃桌面微件实装、方向盘空调盲操模式及行车记录仪/外置存储关键修复"
+          name: "OverDrive v${{ env.APP_VERSION }} - 360°与前视行车记录双视角联动、驻车开空调靠近解锁与系统安全省电大更"
           body: |
-            ## OverDrive v${{ env.APP_VERSION }} 定制版（原生毛玻璃桌面微件 · 方向盘空调盲操 HUD · 记录仪/外置存储 P0 修复）
+            ## OverDrive v${{ env.APP_VERSION }} 定制版（双视角回放联动 · 靠近解锁体验升级 · 驻车省电与安全加固）
 
             ### 🚀 1. 本次重点更新（v${{ env.APP_VERSION }}）
-            - **原生毛玻璃桌面微件完整实装**：替换原有空壳服务，移植完整原生桌面微件引擎（`GlassWidgetsOverlayService` + `overlay/glass/*` 渲染与自由排布视图 + 8 套自定义模板），彻底修复桌面微件开启不显示的问题；支持电池与续航、充电状态、实时行程、驾驶能耗波形、动态性能仪表、输出功率与胎压、RoadSense、快捷车控（P 挡）、座椅记忆（P 挡）与自动化快捷面板；支持「仅在桌面显示 / 全局悬浮」、挂倒挡自动隐藏、车机长按或网页端自由拖拽缩放排布、日/夜主题与语言实时刷新，并补齐 142 项原生简繁中文化与功率/盲区/前台识别联动；
-            - **原厂行车记录仪与外置存储修复（P0）**：
-              - 驻车 `smart` 档增加 `accOn` 硬约束，熄火驻车期间不再误触发行车轴偷录前视 `dvr_*.mp4`；
-              - 哨兵轴连续前视 `dvr_*.mp4` 归入 `surveillance/` 目录与配额池，支持行车↔驻车无缝切段换盘，并统一纳入容量统计、循环清理、一键清空与录像扫描；
-              - 修复 App 首页存储卡片只读内部 `/data` 未同步外置 U 盘/TF 卡容量的问题（优先读取守护进程当前生效卷容量，离线回退 `StatFs`）；
-              - 补齐 ACC OFF 熄火瞬间 USB 外置存储异步强制重挂载（与 TF 卡对称）；
-            - **方向盘「空调盲操模式」与风量微调（P1）**：
-              - 新增空调风量相对步进（`step_fan` ±1 挡，1..7 挡钳位、关闭态 `-1` 静默，支持 DiLink 5 回读），方向盘按键映射预设新增「空调风量微调」；
-              - 新增方向盘「空调盲操模式」与非聚焦/非触控半透明悬浮 HUD：默认单击模式键进入/退出（支持切为双击，3–15s 无操作自动退出），激活期间音量 ± 调温、切歌 ± 调风，其余按键直通原车，Web 按键映射页提供独立配置与繁简英三语支持；
-            - **构建链路稳定性优化**：Gradle 仓库优先使用 Google Maven Central 镜像以规避依赖拉取限流。
+            - **360° 与原车前视行车记录双视角联动**：
+              - 车机端与网页端播放器自动将哨兵/行车 360° 画面与同时间段原车前视（`dvr_` / `dvr_p_`）录像智能配对，顶部新增「360° 环视 ⇄ 前视记录仪」一键同刻切换（保留播放/暂停、静音与跨上/下一条记忆），前视未起录前自动提示剩余等待秒数；
+              - 单独删除前视记录仪片段时，若该段跨入下一事件触发重叠丢帧风险提示，且提示文案精准区分「仅删除前视」与「仅删除 360°」；
+            - **靠近解锁与离车防护增强**：
+              - 支持**驻车开启空调时保留靠近解锁**，露营或短暂离车不开门锁车更顺手；
+              - 新增**海狮 07（Sealion 7）离车防误锁保护**：仅先离开车旁再彻底断开蓝牙连接，防止车旁绕行时提前落锁；
+              - 车控页面同步优化车窗摘要多端自适应文案（`winLabel_all`）；
+            - **安全加固、DiLink 5 流量与 BYD100F 驻车稳定优化**：
+              - 强化本地控制端口调用方 UID 校验（摄像头指令/音频注入），并收紧摄像头、哨兵与调试写接口鉴权边界；
+              - 适配 BYD100F（DiLink 100）驻车哨兵策略、DiLink 5 流量监测节流策略与 YOLO 线程收敛，降低驻车功耗与异常唤醒；
+              - 优化自动化重启记忆（bootId / powerEdge 防误触发）、蓝牙与雨刮抖动抑制（`PhoneLinkArbiter` / `WiperActivityHold`）及雷达丢帧重采（`ProximityRadarMonitor`）；
+              - 新增守护进程 `.log.gz` 分代归档与网页端本地日志脱敏下载、PM2.5 周期刷新、秦 L EV / 海豹 06 EV 与 King GS / 驱逐舰 05 车型档案支持；
+              - 全面校对并优化关于页、诊断页与录像管理界面的简体中文译文，并在关于页保留赞赏支持二维码入口。
 
-            ### 📦 2. 近期核心能力与安全基线继承（v49.9.50）
-            - 保留 DiLink 3 性能优化、实时图传防花屏/卡死自愈、驻车手机音频隔离、企微/Webhook 哨兵分级与冷却防刷屏、蓝牙靠近自动化修复，以及中国大陆版企业微信推送、安全加固与多语言本地化特性。
+            ### 📦 2. 近期核心能力继承（v49.9.51）
+            - 保留原生毛玻璃桌面微件（8 套模板）、方向盘空调盲操 HUD、原厂记录仪 `surveillance/dvr_*.mp4` 隔离与外置 U 盘/TF 卡大容量同步、DiLink 3 性能优化、实时图传防花屏自愈、企业微信推送及全面安全加固特性。
 
             ### 🔒 3. 签名与升级说明
-            - 沿用独立车机永久密钥签名（SHA-256 指纹锁死校验），`versionCode` 升级至 `49953`（高于正式版 `v49.9.50` 及 `beta1`/`beta2` 测试版），支持应用内检查更新直接覆盖，或通过两步法 `adb push` + `pm install -r` 无损升级（覆盖升级后请重新打开 App 放行一次「禁用自动启动限制」）。
+            - 沿用独立车机永久密钥签名（SHA-256 指纹锁死校验），`versionCode` 升级至 `50000`，支持应用内检查更新直接覆盖，或通过两步法 `adb push` + `pm install -r` 无损升级（覆盖升级后请重新打开 App 放行一次「禁用自动启动限制」）。
           files: release-assets/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
