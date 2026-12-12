@@ -9138,6 +9138,13 @@ public class CameraDaemon {
         }
     }
 
+    /** False while ACC is ON or not yet known; {@link #enableSurveillance()} arms nothing then. */
+    public static boolean isAccOffAdmitted() {
+        synchronized (parkTerminateLock) {
+            return Boolean.TRUE.equals(latestAccIsOff);
+        }
+    }
+
     /**
      * BYD100F (#1911): true while parked with Surveillance on but held off because the owner has
      * not opted in, so the UI shows "unavailable while parked" instead of armed. False elsewhere.
