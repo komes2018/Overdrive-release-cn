@@ -117,13 +117,15 @@ public final class RemoteAccessSettings {
      * drops media audio, so calls and music stay on the phone. Restored at power-on.
      */
     public static final String PARKED_PHONE_AUDIO_OFF_KEY = "parkedPhoneAudioOff";
+    public static final String SEALION7_REQUIRE_AWAY_BEFORE_DISCONNECT = "sealion7RequireAwayBeforeDisconnect";
     private static final String[] BOOLEAN_KEYS = {
             "enabled", "unlockEnabled", "lockEnabled", "dryRun", "keepBluetoothOn", "notifyPush", "notifyTelegram",
             "advancedMode", "keyFobEnabled", "keyFobLockEnabled",
             "restrictLockToOutsideSafeZones", "restrictUnlockToOutsideSafeZones", "parkedBluetoothSafeZoneEnabled", CLOUD_FALLBACK_KEY,
             DI5_LOCK_SETTINGS_EXPLICIT_KEY, CONFIRM_WITH_VEHICLE_KEY, TIMING_EXPLICIT_KEY,
             UNLOCK_TRIGGER_EXPLICIT_KEY, LOCK_WAITS_FOR_KEY_ABSENCE_KEY, KEY_FOB_LOCK_EXPLICIT_KEY,
-            PHONE_PRIORITY_KEY, LOCK_WITH_KEY_INSIDE_KEY, PARKED_PHONE_AUDIO_OFF_KEY
+            PHONE_PRIORITY_KEY, LOCK_WITH_KEY_INSIDE_KEY, PARKED_PHONE_AUDIO_OFF_KEY,
+            SEALION7_REQUIRE_AWAY_BEFORE_DISCONNECT
     };
     private static final String[] NUMBER_KEYS = {
             "nearThreshold", "awayThreshold", "windowMs", "dwellMs", "nearWindowMs", "nearDwellMs",
@@ -149,6 +151,7 @@ public final class RemoteAccessSettings {
                     .put(LOCK_WAITS_FOR_KEY_ABSENCE_KEY, LOCK_WAITS_FOR_KEY_ABSENCE_DEFAULT)
                     .put(PHONE_PRIORITY_KEY, false).put(LOCK_WITH_KEY_INSIDE_KEY, false)
                     .put(PARKED_PHONE_AUDIO_OFF_KEY, false)
+                    .put(SEALION7_REQUIRE_AWAY_BEFORE_DISCONNECT, false)
                     .put("nearThreshold", -12).put("awayThreshold", -24)
                     // 18 Oct snappy defaults: a 1 Hz collector delivers the two confirming readings
                     // (ProximityEvaluator.MIN_CONFIRMING_SAMPLES) inside these windows.

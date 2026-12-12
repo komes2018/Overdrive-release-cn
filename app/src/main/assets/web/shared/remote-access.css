@@ -179,7 +179,8 @@
 .ra-unlock-trigger > .ra-hint { margin: 9px 0 0; line-height: 1.6; }
 .ra-keyfob-rule { margin: 18px 24px 0; padding-top: 16px; border-top: 1px solid var(--outline-variant); }
 .ra-keyfob-lock-rule { margin: 14px 24px 0; }
-.ra-keyfob-lock-rule[hidden], .ra-keyfob-departure[hidden] { display: none; }
+.ra-sealion7-walk-away-rule { margin: 14px 24px 0; }
+.ra-keyfob-lock-rule[hidden], .ra-keyfob-departure[hidden], .ra-sealion7-walk-away-rule[hidden] { display: none; }
 .ra-keyfob-departure { display: flex; justify-content: space-between; gap: 12px; margin-top: 9px; font-size: 10px; color: var(--on-surface-variant); }
 .ra-keyfob-departure strong { font-weight: 500; }
 .ra-keyfob-status { margin: 12px 24px 0; padding: 13px 16px; border: 1px solid var(--outline-variant); border-radius: var(--radius-md); background: var(--surface-container-low); }

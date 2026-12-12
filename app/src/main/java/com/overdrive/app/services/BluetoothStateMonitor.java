@@ -2,6 +2,7 @@ package com.overdrive.app.services;
 
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothProfile;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -9,6 +10,8 @@ import android.content.IntentFilter;
 import android.os.SystemClock;
 import android.util.Log;
 
+import com.overdrive.app.monitor.PhoneLink;
+import com.overdrive.app.monitor.PhoneLinkReader;
 import com.overdrive.app.remoteaccess.BluetoothRadioRecoveryEvents;
 import com.overdrive.app.remoteaccess.BluetoothRssiReader;
 import com.overdrive.app.remoteaccess.ProximityEvaluator;
@@ -22,10 +25,13 @@ import java.io.OutputStream;
 import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -56,6 +62,7 @@ import java.util.concurrent.TimeUnit;
 public final class BluetoothStateMonitor {
 
     private static final String TAG = "BluetoothStateMonitor";
+    private static final String ALIAS_CHANGED = "android.bluetooth.device.action.ALIAS_CHANGED";
     private static BluetoothStateMonitor instance;
 
     private final Context appContext;
@@ -67,11 +74,18 @@ public final class BluetoothStateMonitor {
     private volatile String lastRssi;       // dBm integer string or "" (expired)
     private volatile String lastProximity;  // "near" / "transition" / "away" / "unknown"
     private volatile long lastRssiSentWallMs = 0L;
-    // Cached hidden Method handles (resolve once). null after a failed probe.
+    // Cached hidden Method handles (resolve once) for RSSI poll device lookup.
     private volatile Method getConnectDevices;
     private volatile boolean getConnectDevicesProbed;
     private volatile Method deviceIsConnected;
     private volatile boolean deviceIsConnectedProbed;
+    // The client profiles' proxies as they bind (main thread); read on the io thread.
+    private final Map<Integer, BluetoothProfile> proxies = new ConcurrentHashMap<>();
+    // The last answer logged, so the log says each change once.
+    private volatile String lastLogged = "";
+    private ScheduledFuture<?> settle;
+    private long ladderUntilMs;
+    private static final long SETTLE_MS = 1500L;
 
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "bt-state-relay");
@@ -215,7 +229,17 @@ public final class BluetoothStateMonitor {
             receiver = new BroadcastReceiver() {
                 @Override public void onReceive(Context c, Intent intent) {
                     if (intent == null) return;
-                    if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(intent.getAction())) {
+                    String action = intent.getAction();
+                    if (BluetoothDevice.ACTION_NAME_CHANGED.equals(action)
+                            || ALIAS_CHANGED.equals(action)) {
+                        try {
+                            BluetoothDevice d = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                            if (d == null || d.getBondState() != BluetoothDevice.BOND_BONDED) return;
+                        } catch (Throwable ignored) {
+                            // unreadable: read anyway
+                        }
+                    }
+                    if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(action)) {
                         try {
                             radioRecovery.onAdapterChanged();
                         } catch (RuntimeException unavailable) {
@@ -223,25 +247,14 @@ public final class BluetoothStateMonitor {
                                     + unavailable.getClass().getSimpleName());
                         }
                     }
-                    // Any BT edge — re-resolve ground truth and relay if it changed.
-                    //
-                    // Pass the device the broadcast CARRIES as a name hint. On a fresh connect
-                    // the hidden getConnectDevices() can still be empty and getName() can still
-                    // be null for seconds while the profile/SDP handshake finishes, so resolving
-                    // purely from the adapter reported "" (or the old name) and the real name only
-                    // landed on the 60s re-assert — the reported 5-10s+ device-name lag. The
-                    // EXTRA_DEVICE on an ACL_CONNECTED already identifies the device that just
-                    // connected, and its cached name is usually populated from bonding.
-                    BluetoothDevice hint = null;
-                    try {
-                        hint = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-                    } catch (Throwable ignored) { /* malformed extra — fall back to the adapter */ }
-                    String action = intent.getAction();
-                    boolean connectEdge = BluetoothDevice.ACTION_ACL_CONNECTED.equals(action);
-                    publish(false, connectEdge ? hint : null);
-                    // A connect whose name is still unresolved gets one short retry, so the name
-                    // lands in ~1s instead of waiting for the next periodic re-assert.
-                    if (connectEdge) scheduleNameRecheck();
+                    // Any edge: read the whole answer again and relay it if it changed.
+                    publish(false);
+                    scheduleSettle();
+                    if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(action)
+                            || intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
+                            == BluetoothProfile.STATE_CONNECTED) {
+                        scheduleNameRecheck();
+                    }
                     if (gateRssiInUse) {
                         rssiPoller.execute(() -> sampleRssiAndProximityIfActive(false));
                     }
@@ -251,19 +264,15 @@ public final class BluetoothStateMonitor {
             filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
             filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
             filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
-            // Profile-level connection edges. ACL is the raw link; a head unit's phone connect
-            // completes A2DP/HFP slightly later, and it is that moment the friendly name is
-            // reliably readable. Registering both means whichever arrives first publishes, and
-            // the later one corrects the name if it changed.
-            filter.addAction("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED");
-            filter.addAction("android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED");
-            // The name itself can arrive after the connect (fetched over SDP post-bond).
+            for (String action : PhoneLink.CONNECTION_ACTIONS) filter.addAction(action);
             filter.addAction(BluetoothDevice.ACTION_NAME_CHANGED);
+            filter.addAction(ALIAS_CHANGED);
             appContext.registerReceiver(receiver, filter);
         } catch (Throwable t) {
             Log.w(TAG, "registerReceiver failed: " + t.getMessage());
             return false;
         }
+        bindProxies();
         // Seed the daemon with the current state now (the receiver only fires on future
         // edges, so without this a phone already connected at start would never publish).
         // force=true so the initial seed always reaches the daemon even if a prior instance
@@ -309,68 +318,78 @@ public final class BluetoothStateMonitor {
      *     unchanged (used by the initial seed + the periodic re-assert so a wiped daemon
      *     state map is re-seeded); a broadcast-driven publish passes false to skip no-ops.
      */
-    private void publish(boolean force) {
-        publish(force, null);
-    }
-
-    /**
-     * @param hint the device carried by an ACL_CONNECTED broadcast, or null. Used only to answer
-     *     "connected, and what is it called" while the adapter's own view is still catching up:
-     *     a fresh connect can leave {@code getConnectDevices()} empty and {@code getName()} null
-     *     for several seconds. The hint is authoritative for the CONNECTED case only — a
-     *     disconnect must always be resolved from the adapter.
-     */
-    private void publish(boolean force, BluetoothDevice hint) {
-        boolean connected;
-        String name;
+    private void bindProxies() {
+        BluetoothAdapter adapter;
         try {
-            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-            if (adapter == null || !adapter.isEnabled()) {
-                connected = false;
-                name = "";
-            } else {
-                BluetoothDevice dev = firstConnectedDevice(adapter);
-                if (dev == null && hint != null) dev = hint;   // adapter lagging the edge
-                connected = dev != null;
-                name = connected ? deviceName(dev) : "";
-                // Adapter resolved the device but not yet its name, and the broadcast named it.
-                if (connected && name.isEmpty() && hint != null) name = deviceName(hint);
-            }
+            adapter = BluetoothAdapter.getDefaultAdapter();
         } catch (Throwable t) {
-            // Never let a stack hiccup crash the always-alive a11y process; skip this edge.
-            Log.w(TAG, "publish read failed: " + t.getMessage());
             return;
         }
-        // ORDER MATTERS on connect: relay the device NAME before the connection STATE.
-        // btState is the edge that triggers rule evaluation on the daemon; if it arrived
-        // first, a zero-delay "connects AND name == X" rule could evaluate the name against
-        // the stale/empty value in the gap before btDeviceName lands. Pushing the name first
-        // means it's already in the daemon state map when the state edge fires. (The two
-        // relays run on the single-threaded io executor, so this ordering is preserved.)
-        relay("btDeviceName", name, force);
-        relay("btState", connected ? "on" : "off", force);
+        if (adapter == null) return;
+        BluetoothProfile.ServiceListener listener = new BluetoothProfile.ServiceListener() {
+            @Override public void onServiceConnected(int profile, BluetoothProfile proxy) {
+                if (proxy != null) proxies.put(profile, proxy);
+                publish(false);
+            }
+
+            @Override public void onServiceDisconnected(int profile) {
+                proxies.remove(profile);
+                publish(false);
+            }
+        };
+        for (int profile : PhoneLink.PROFILES) {
+            try {
+                adapter.getProfileProxy(appContext, listener, profile);
+            } catch (Throwable unsupported) {
+                // A profile this firmware lacks: the adapter-level state still covers it.
+            }
+        }
     }
 
     /**
-     * A short ladder of re-resolves after a connect edge, for the case where the device was known
-     * but its friendly name was not yet readable (name fetched over SDP after the link comes up).
-     * Without it, a connect that published an empty/stale name had to wait for the 60s re-assert —
-     * the reported device-name lag.
-     *
-     * <p>Only scheduled on an ACL_CONNECTED edge (never on disconnect, adapter state or name
-     * changes), so this is a one-shot ladder per connect, not a background poll. Cheap and
-     * idempotent twice over: each tick returns immediately once a real friendly name has been
-     * accepted by the daemon, and relay() dedups anyway, so a slow phone costs at most four
-     * adapter reads and the common path costs one.
+     * Read the answer and relay it to the daemon, on the io thread.
+     * @param force when true, bypass the local dedup and re-send even if unchanged.
      */
-    private void scheduleNameRecheck() {
+    private void publish(boolean force) {
+        try {
+            io.execute(() -> {
+                PhoneLink.Snapshot link;
+                try {
+                    link = PhoneLinkReader.read(BluetoothAdapter.getDefaultAdapter(), proxies, false);
+                } catch (Throwable t) {
+                    link = PhoneLink.unknown(t.getClass().getSimpleName());
+                }
+                String line = link.describe();
+                if (!line.equals(lastLogged)) {
+                    lastLogged = line;
+                    Log.i(TAG, "Bluetooth: " + line);
+                }
+                if (!link.known) return;
+                relay("btDeviceName", link.publishedName(), force);
+                relay("btState", link.stateWord(), force);
+            });
+        } catch (Throwable shuttingDown) {
+            // Executor gone: nothing left to relay to.
+        }
+    }
+
+    /** One read SETTLE_MS after the last broadcast of a burst (a connect sends several). */
+    private synchronized void scheduleSettle() {
+        try {
+            if (settle != null) settle.cancel(false);
+            settle = reassert.schedule(() -> publish(false), SETTLE_MS, TimeUnit.MILLISECONDS);
+        } catch (Throwable ignored) {
+            // Executor shutting down
+        }
+    }
+
+    private synchronized void scheduleNameRecheck() {
+        long now = System.nanoTime() / 1_000_000L;
+        if (now < ladderUntilMs) return;
+        ladderUntilMs = now + NAME_RECHECK_MS[NAME_RECHECK_MS.length - 1];
         for (long delayMs : NAME_RECHECK_MS) {
             try {
                 reassert.schedule(() -> {
-                    // Already resolved and accepted by the daemon — nothing left to correct.
-                    // A disconnect in the meantime is handled by its own broadcast, and a
-                    // stale tick that does run only re-resolves ground truth (hint is null),
-                    // so it can never republish a device that has since gone away.
                     if (nameResolved()) return;
                     publish(false);
                 }, delayMs, TimeUnit.MILLISECONDS);

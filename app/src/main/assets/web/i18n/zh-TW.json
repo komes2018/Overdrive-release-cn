@@ -2042,6 +2042,10 @@
         "section_title": "診斷",
         "section_sub": "遇到錯誤？在此傳送守護程式日誌 — 您將會收到一個簡短代碼，然後在 Discord、GitHub Issues 或 WhatsApp 上與我們分享，並告知我們發生了什麼問題。",
         "send": "傳送",
+        "download": "下載到手機",
+        "downloading": "正在下載…",
+        "download_started": "已開始下載",
+        "download_failed": "下載失敗",
         "uploading": "正在上傳…",
         "upload_failed": "上傳失敗",
         "uploaded_title": "日誌已上傳",
@@ -3167,7 +3171,11 @@
         "safe_zones_choose_required": "開啟安全區域限制前，請至少選擇一個安全地點。",
         "parked_phone_audio_off": "停車時保持通話與音樂留在手機端",
         "parked_phone_audio_off_desc": "實驗性功能。車輛熄火停車時，用於近場感應的藍牙連線會拒接通話音訊並中斷媒體音訊，讓來電與音樂留在手機端播放。車輛通電後兩者皆會自動恢復。部分手機仍可能在車內響鈴。",
-        "parked_bluetooth_audio_warning": "開啟後，停車期間藍牙通話與媒體可能保持連線，無線手機互聯也可能維持運作。手機近場感應需要保持即時藍牙連線，音訊與互聯功能不會單獨暫停。"
+        "parked_bluetooth_audio_warning": "開啟後，停車期間藍牙通話與媒體可能保持連線，無線手機互聯也可能維持運作。手機近場感應需要保持即時藍牙連線，音訊與互聯功能不會單獨暫停。",
+        "sealion7_walk_away": "斷線鎖車前須先偵測到遠離訊號",
+        "sealion7_walk_away_desc": "海獅 07 實驗性選項：請在進階模式下校準靠近與遠離閾值。處於遠離狀態的時間與斷線確認時間會合併計入鎖車確認時長。強訊號下直接斷線不會觸發自動鎖車。",
+        "sealion7_walk_away_lock_detail": "每部活躍手機都必須有新鮮的「遠離」訊號。僅在偵測到遠離訊號後再中斷連線，方確認為離車。",
+        "phone_disconnection_without_away": "手機未偵測到連續遠離訊號即中斷，離車自動鎖車已暫停。"
     },
     "widgets": {
         "page_title": "桌面微件",

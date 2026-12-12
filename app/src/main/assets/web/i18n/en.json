@@ -3042,6 +3042,10 @@
         "section_title": "Diagnostics",
         "section_sub": "Hit a bug? Send a daemon's log here — you'll get a short code, then share it with us on Discord, GitHub Issues or WhatsApp and tell us what went wrong.",
         "send": "Send",
+        "download": "Download to phone",
+        "downloading": "Downloading…",
+        "download_started": "Download started",
+        "download_failed": "Download failed",
         "uploading": "Uploading…",
         "upload_failed": "Upload failed",
         "uploaded_title": "Log uploaded",
@@ -5025,7 +5029,11 @@
         "safe_zones_choose_required": "Choose at least one safe location before saving a restriction.",
         "parked_phone_audio_off": "Keep calls and music on the phone while parked",
         "parked_phone_audio_off_desc": "Experimental. While the car is off, the Bluetooth link kept for proximity refuses call audio and disconnects media audio, so calls and music stay on your phone. Both come back when the car powers on. Some phones may still ring in the car.",
-        "parked_bluetooth_audio_warning": "When enabled, Bluetooth calls and media may stay connected, and wireless phone projection may remain active while parked. Phone proximity requires a live Bluetooth connection; audio and projection are not suspended separately."
+        "parked_bluetooth_audio_warning": "When enabled, Bluetooth calls and media may stay connected, and wireless phone projection may remain active while parked. Phone proximity requires a live Bluetooth connection; audio and projection are not suspended separately.",
+        "sealion7_walk_away": "Require Away signal before locking on disconnect",
+        "sealion7_walk_away_desc": "Experimental on Sealion 7. Calibrate Near and Away in Advanced mode. Time at Away and time confirming the disconnect both count toward Lock confirmation. A strong-signal disconnect cannot trigger locking.",
+        "sealion7_walk_away_lock_detail": "Every active phone must be freshly Away. A disconnection can confirm departure only after an Away signal.",
+        "phone_disconnection_without_away": "Phone disconnected without repeated Away readings. Walk-away locking is paused."
     },
     "widgets": {
         "page_title": "Widgets",

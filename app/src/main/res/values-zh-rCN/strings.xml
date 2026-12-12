@@ -1499,6 +1499,8 @@
     <string name="vehicle_model_sealion7">比亚迪海狮 07</string>
     <string name="vehicle_model_shark">比亚迪 SHARK</string>
     <string name="vehicle_model_sealu">比亚迪宋 PLUS (Seal U)</string>
+    <string name="vehicle_model_seal6ev">比亚迪海豹 06 EV / 秦 L EV</string>
+    <string name="vehicle_model_destroyer">比亚迪驱逐舰 05 / King GS</string>
     <string name="camera_label_numbered">摄像头 %1$d</string>
     <string name="soh_dialog_calib_format">标定 %1$.1f%%</string>
     <string name="soh_dialog_source_oem">原车 BMS</string>
