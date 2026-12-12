@@ -7,6 +7,8 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Package policy for BYD's built-in traffic monitor ({@code com.byd.trafficmonitor}).
@@ -52,6 +54,9 @@ public final class TrafficMonitorPolicy {
     private static final String NOT_DISABLED = "NOT_DISABLED";
     private static final String NOT_INSTALLED = "NOT_INSTALLED";
 
+    /** First Android application UID ({@code android.os.Process.FIRST_APPLICATION_UID}). */
+    static final int FIRST_APP_UID = 10000;
+
     private TrafficMonitorPolicy() {}
 
     // ==================== Shell payloads (single source of truth) ====================
@@ -62,10 +67,48 @@ public final class TrafficMonitorPolicy {
                 + " || echo " + NOT_DISABLED;
     }
 
-    /** The pm verb for the requested state. */
+    public static String clearMeteredBlacklistCommand() {
+        return "for u in $(cmd netpolicy list restrict-background-blacklist 2>/dev/null); do "
+                + "case \"$u\" in ''|*[!0-9]*) ;; *) "
+                + "if [ \"$u\" -ge " + FIRST_APP_UID + " ] 2>/dev/null; then "
+                + "cmd netpolicy add restrict-background-whitelist \"$u\" >/dev/null 2>&1 && "
+                + "cmd netpolicy remove restrict-background-whitelist \"$u\" >/dev/null 2>&1; "
+                + "fi;; esac; done";
+    }
+
+    public static List<Integer> parseBlacklistedAppUids(String listOutput) {
+        List<Integer> uids = new ArrayList<>();
+        if (listOutput == null || listOutput.isEmpty()) {
+            return uids;
+        }
+        for (String token : listOutput.trim().split("\\s+")) {
+            if (token.isEmpty()) continue;
+            boolean allDigits = true;
+            for (int i = 0; i < token.length(); i++) {
+                char c = token.charAt(i);
+                if (c < '0' || c > '9') {
+                    allDigits = false;
+                    break;
+                }
+            }
+            if (!allDigits) continue;
+            try {
+                int uid = Integer.parseInt(token);
+                if (uid >= FIRST_APP_UID && !uids.contains(uid)) {
+                    uids.add(uid);
+                }
+            } catch (NumberFormatException ignored) {
+                // Overflowing digit string — not a valid UID.
+            }
+        }
+        return uids;
+    }
+
+    /** The pm verb for the requested state, plus metered-blacklist cleanup when disabling. */
     public static String applyCommand(boolean disable) {
         return disable
-                ? "pm disable-user --user 0 " + PACKAGE + " 2>&1"
+                ? "pm disable-user --user 0 " + PACKAGE + " 2>&1; "
+                        + clearMeteredBlacklistCommand()
                 : "pm enable " + PACKAGE + " 2>&1";
     }
 
@@ -164,21 +207,43 @@ public final class TrafficMonitorPolicy {
                 return;
             }
             String state = currentState();
-            if (!STATE_ENABLED.equals(state)) {
-                return; // already disabled, or not on this firmware
+            if (STATE_NOT_INSTALLED.equals(state)) {
+                return; // package isn't on this firmware
             }
-            String result = execShell(applyCommand(true));
-            // Re-probe rather than trusting pm's exit — this log line is how we
-            // confirm the OTA re-apply actually worked on a user's unit.
-            if (STATE_DISABLED.equals(currentState())) {
-                logger.info("Traffic monitor disable re-applied after OTA / factory reset / "
-                        + "external `pm enable` — pm output: " + result);
-            } else {
-                logger.warn("Traffic monitor disable re-apply DID NOT take effect; "
-                        + "package is still enabled — pm output: " + result);
+            if (STATE_ENABLED.equals(state)) {
+                String result = execShell(applyCommand(true));
+                // Re-probe rather than trusting pm's exit — this log line is how we
+                // confirm the OTA re-apply actually worked on a user's unit.
+                if (STATE_DISABLED.equals(currentState())) {
+                    logger.info("Traffic monitor disable re-applied after OTA / factory reset / "
+                            + "external `pm enable` — pm output: " + result);
+                } else {
+                    logger.warn("Traffic monitor disable re-apply DID NOT take effect; "
+                            + "package is still enabled — pm output: " + result);
+                    return;
+                }
             }
+            clearMeteredBlacklistFromDaemon();
         } catch (Throwable t) {
             logger.warn("Traffic monitor sticky-disable check failed: " + t.getMessage());
+        }
+    }
+
+    private static void clearMeteredBlacklistFromDaemon() {
+        List<Integer> before = parseBlacklistedAppUids(
+                execShell("cmd netpolicy list restrict-background-blacklist 2>/dev/null"));
+        if (before.isEmpty()) {
+            return;
+        }
+        execShell(clearMeteredBlacklistCommand());
+        List<Integer> after = parseBlacklistedAppUids(
+                execShell("cmd netpolicy list restrict-background-blacklist 2>/dev/null"));
+        int cleared = Math.max(0, before.size() - after.size());
+        if (after.isEmpty()) {
+            logger.info("Cleared metered-network blacklist for " + cleared + " app UID(s)");
+        } else {
+            logger.warn("Cleared " + cleared + " metered-network blacklisted UID(s); "
+                    + after.size() + " still present: " + after);
         }
     }
 

@@ -5144,6 +5144,10 @@ public class CameraDaemon {
                     + ") — master preference is disabled");
                 return false;
             }
+            if (com.overdrive.app.camera.Byd100fParkedSentryGate.blocksParkedSurveillance()) {
+                logByd100fParkedSentryBlocked(lease.generation, source);
+                return false;
+            }
             com.overdrive.app.surveillance.GpuSurveillancePipeline pipeline =
                 gpuPipeline;
             if (pipeline == null) {
@@ -8533,6 +8537,10 @@ public class CameraDaemon {
                     log("Surveillance NOT enabled in config — skipping auto-start on ACC OFF");
                     return;  // SD card is mounted + watchdog running
                 }
+                if (com.overdrive.app.camera.Byd100fParkedSentryGate.blocksParkedSurveillance()) {
+                    logByd100fParkedSentryBlocked(transitionGeneration, "ACC OFF");
+                    return;  // SD card is mounted + watchdog running
+                }
 
                 // Safe zone check — don't start surveillance if parked at home/work
                 com.overdrive.app.surveillance.SafeLocationManager safeMgr =
@@ -9122,6 +9130,28 @@ public class CameraDaemon {
         return surveillanceEnabled;
     }
 
+    /** Logs the BYD100F parked-surveillance block once per ACC OFF generation (#1911). */
+    private static void logByd100fParkedSentryBlocked(long accOffGeneration, String source) {
+        if (com.overdrive.app.camera.Byd100fParkedSentryGate.shouldLogBlock(accOffGeneration)) {
+            log(com.overdrive.app.camera.Byd100fParkedSentryGate.BLOCKED_LOG
+                + " [" + source + "]");
+        }
+    }
+
+    /**
+     * BYD100F (#1911): true while parked with Surveillance on but held off because the owner has
+     * not opted in, so the UI shows "unavailable while parked" instead of armed. False elsewhere.
+     */
+    public static boolean isByd100fParkedSentryBlocked() {
+        try {
+            return isAccOffAdmitted()
+                && com.overdrive.app.config.UnifiedConfigManager.isSurveillanceEnabled()
+                && com.overdrive.app.camera.Byd100fParkedSentryGate.blocksParkedSurveillance();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** True if surveillance was requested but suppressed because car is in a safe zone. */
     public static boolean isSafeZoneSuppressed() {
         return safeZoneSuppressed;
@@ -9652,6 +9682,9 @@ public class CameraDaemon {
             status.put("totalEventsToday", 0);
             status.put("events", new java.util.ArrayList<>());
         }
+
+        // BYD100F (#1911): Surveillance on, parked, camera held closed (no opt-in).
+        status.put("byd100fParkedSentryBlocked", isByd100fParkedSentryBlocked());
 
         // SOTA: Safe Location status
         com.overdrive.app.surveillance.SafeLocationManager safeMgr =

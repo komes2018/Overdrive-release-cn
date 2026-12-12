@@ -183,12 +183,14 @@ object ProxyConfiguration {
         }
       }
     },
-    { "type": "${Enc.OUTBOUND_DIRECT}", "tag": "${Enc.OUTBOUND_DIRECT}" }$clientOutbounds
+    { "type": "${Enc.OUTBOUND_DIRECT}", "tag": "${Enc.OUTBOUND_DIRECT}" },
+    { "type": "block", "tag": "block" }$clientOutbounds
   ],
   "route": {
     "auto_detect_interface": true,
     "override_android_vpn": true,
     "rules": [
+      { "ip_cidr": ["127.0.0.0/8", "::1/128"], "outbound": "block" },
       { "inbound": ["mixed-in"], "protocol": "dns", "outbound": "${Enc.OUTBOUND_PROXY}" }$clientRule
     ]
   }

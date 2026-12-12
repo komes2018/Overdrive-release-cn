@@ -111,6 +111,10 @@ BYD.surveillance = {
         // QCarCam camera stack, so the row is never tied to the camera-mode
         // selection (unlike di5CloudKeepAlive above).
         di5ParkedKeepAlive: false,
+        // BYD100F only (#1911): experimental opt-in for parked Surveillance opening
+        // the camera (default off).
+        byd100fParkedSentry: false,
+        byd100fParkedSentrySupported: false,
         // Low-power-while-parked master toggle (mirrors camera.surveillanceIdleThrottle
         // + oemDashcam.idleThrottleWhenParked, which are driven together). Default
         // false = today's behaviour (full idle frame rate). Hydrated from
@@ -1996,7 +2000,7 @@ BYD.surveillance = {
             if (h) { h.style.opacity = inert ? '0.45' : ''; }
         };
         // Post-OFF surveillance controls (all inert when onOnly).
-        ['survEnabled', 'survKeepUsbPower', 'survMobileDataKeepAlive', 'survDi5CloudKeepAlive', 'survDi5ParkedKeepAlive', 'survLowPowerMode', 'lowSocCutoffSlider']
+        ['survEnabled', 'survKeepUsbPower', 'survMobileDataKeepAlive', 'survDi5CloudKeepAlive', 'survDi5ParkedKeepAlive', 'survByd100fParkedSentry', 'survLowPowerMode', 'lowSocCutoffSlider']
             .forEach(dimRow);
         dimHint('lowSocCutoffHint');
         // Arm-mode + ACC-off-mode are btn-groups (no single input id) — dim by their
@@ -2016,7 +2020,7 @@ BYD.surveillance = {
         dimHint('armModeHint');
         dimHint('accOffModeHint');
         // Disable the underlying inputs too (defensive — not touch-only).
-        ['survEnabled', 'survKeepUsbPower', 'survMobileDataKeepAlive', 'survDi5CloudKeepAlive', 'survDi5ParkedKeepAlive', 'survLowPowerMode', 'lowSocCutoffSlider']
+        ['survEnabled', 'survKeepUsbPower', 'survMobileDataKeepAlive', 'survDi5CloudKeepAlive', 'survDi5ParkedKeepAlive', 'survByd100fParkedSentry', 'survLowPowerMode', 'lowSocCutoffSlider']
             .forEach(function (id) {
                 const el = document.getElementById(id);
                 if (el) el.disabled = inert
@@ -2024,6 +2028,7 @@ BYD.surveillance = {
             });
         this.applyDi5CloudKeepAliveUI();
         this.applyDi5ParkedKeepAliveUI();
+        this.applyByd100fParkedSentryUI();
         this.applyDi5QnxNetworkKeepAliveUI();
         // Explanatory note (shown only when inert).
         const note = document.getElementById('postOffDisabledNotice');
@@ -2658,6 +2663,110 @@ BYD.surveillance = {
             toggle.checked = enabled;
             toggle.disabled = inert;
         }
+    },
+
+    /**
+     * BYD100F only (#1911): experimental opt-in for parked Surveillance opening the camera.
+     */
+    toggleByd100fParkedSentry() {
+        var el = document.getElementById('survByd100fParkedSentry');
+        if (!el) return;
+        if (el.disabled) {
+            el.checked = (this.config.byd100fParkedSentry === true);
+            return;
+        }
+        var on = el.checked;
+        var previous = this.config.byd100fParkedSentry === true;
+        var self = this;
+        var t = function (k, fb) {
+            return (BYD.i18n && BYD.i18n.t) ? (BYD.i18n.t(k) || fb) : fb;
+        };
+
+        if (!on) {
+            this._persistByd100fParkedSentry(false, el, previous);
+            return;
+        }
+        if (!BYD.utils || !BYD.utils.confirmDialog) {
+            el.checked = previous;
+            self.config.byd100fParkedSentry = previous;
+            if (BYD.utils && BYD.utils.toast) {
+                BYD.utils.toast(t('surveillance.byd100f_parked_sentry_confirm_unavailable',
+                    '确认弹窗不可用，未开启驻车哨兵'), 'error');
+            }
+            return;
+        }
+        var proceed = BYD.utils.confirmDialog({
+            title: t('surveillance.byd100f_parked_sentry_confirm_title', '驻车时调用摄像头？'),
+            body: t('surveillance.byd100f_parked_sentry_confirm_body',
+                '实验性功能。在 BYD100F 车机上，驻车推流可能导致原车 360 及倒车影像黑屏卡死直到重启车机。仅在了解风险后开启。'),
+            confirmText: t('surveillance.byd100f_parked_sentry_confirm_ok', '仍然开启'),
+            confirmStyle: 'danger'
+        });
+        Promise.resolve(proceed).then(function (ok) {
+            if (!ok) {
+                if (el) el.checked = previous;
+                self.config.byd100fParkedSentry = previous;
+                return;
+            }
+            self._persistByd100fParkedSentry(true, el, previous);
+        }).catch(function () {
+            if (el) el.checked = previous;
+            self.config.byd100fParkedSentry = previous;
+            if (BYD.utils && BYD.utils.toast) {
+                BYD.utils.toast(t('surveillance.byd100f_parked_sentry_save_failed',
+                    '保存 BYD100F 驻车哨兵设置失败'), 'error');
+            }
+        });
+    },
+
+    _persistByd100fParkedSentry(on, el, previous) {
+        var self = this;
+        var t = function (k, fb) {
+            return (BYD.i18n && BYD.i18n.t) ? (BYD.i18n.t(k) || fb) : fb;
+        };
+        var writeVersion = this._nextImmediateWrite('byd100fParkedSentry');
+        this.config.byd100fParkedSentry = on;
+        this.applyByd100fParkedSentryUI();
+        this._writeJson('/api/surveillance/config', { byd100fParkedSentry: on })
+            .then(function () {
+                if (self.savedConfig) self.savedConfig.byd100fParkedSentry = on;
+                if (!self._isLatestImmediateWrite('byd100fParkedSentry', writeVersion)) return;
+                self.config.byd100fParkedSentry = on;
+                self.applyByd100fParkedSentryUI();
+                if (BYD.utils && BYD.utils.toast) {
+                    var msg = on
+                        ? t('surveillance.byd100f_parked_sentry_saved_on',
+                            '已开启驻车哨兵 (将在下次熄火时生效)')
+                        : t('surveillance.byd100f_parked_sentry_saved_off',
+                            '已关闭驻车哨兵 (将在下次熄火时生效)');
+                    BYD.utils.toast(msg, 'success');
+                }
+            }).catch(function (error) {
+                if (!self._isLatestImmediateWrite('byd100fParkedSentry', writeVersion)) return;
+                var persisted = self.savedConfig && typeof self.savedConfig.byd100fParkedSentry === 'boolean'
+                    ? self.savedConfig.byd100fParkedSentry : previous;
+                self.config.byd100fParkedSentry = persisted;
+                if (el) el.checked = persisted;
+                self.applyByd100fParkedSentryUI();
+                if (BYD.utils && BYD.utils.toast) {
+                    var fallback = error && error.message ? error.message : '保存 BYD100F 驻车哨兵设置失败';
+                    BYD.utils.toast(t('surveillance.byd100f_parked_sentry_save_failed', fallback), 'error');
+                }
+            });
+    },
+
+    applyByd100fParkedSentryUI() {
+        var supported = this.config.byd100fParkedSentrySupported === true;
+        var enabled = this.config.byd100fParkedSentry === true;
+        var row = document.getElementById('survByd100fParkedSentryRow');
+        if (row) row.style.display = supported ? '' : 'none';
+        var toggle = document.getElementById('survByd100fParkedSentry');
+        if (toggle) {
+            toggle.checked = enabled;
+            toggle.disabled = !supported || (this.config.operatingMode || 'onAndOff') === 'onOnly';
+        }
+        var note = document.getElementById('byd100fParkedSentryNotice');
+        if (note) note.style.display = (supported && !enabled) ? '' : 'none';
     },
 
     /**
@@ -3458,6 +3567,7 @@ BYD.surveillance = {
                 (this.config.di5ParkedKeepAlive === true);
         }
         this.applyDi5ParkedKeepAliveUI();
+        this.applyByd100fParkedSentryUI();
 
         // Low-battery (HV SoC) cutoff slider. 0 renders as "Off".
         const socCutoff = document.getElementById('lowSocCutoffSlider');
@@ -3851,63 +3961,73 @@ BYD.surveillance = {
                 const survKeys = ['preRecordSeconds', 'postRecordSeconds'];
                 const committed = {};
                 let firstError = null;
-
-                try {
-                    const qData = await this._fetchJson('/api/settings/quality', {
-                        // ACC-off surveillance knobs — server persists to
-                        // recording.surveillanceQuality / camera.surveillanceTargetFps
-                        // and live-applies to a running parked recording.
-                        surveillanceQuality: this.config.surveillanceQuality,
-                        surveillanceCameraFps: this.config.surveillanceCameraFps,
-                        // Shared with the dashcam page (device-compat + clip length).
-                        recordingCodec: this.config.recordingCodec,
-                        segmentDurationMinutes: this.config.segmentDurationMinutes
-                    });
-                    const rejected = (qData.rejected || []).map(r => r.field);
-                    qualityKeys.forEach(k => {
-                        if (rejected.indexOf(k) === -1) committed[k] = true;
-                    });
-                    if (rejected.length) {
-                        throw new Error('Quality fields rejected: ' + rejected.join(', '));
+                var selfRef = this;
+                var isKeyChanged = function (k) {
+                    return !selfRef.savedConfig
+                        || JSON.stringify(selfRef.config[k]) !== JSON.stringify(selfRef.savedConfig[k]);
+                };
+                var pickChanged = function (keys) {
+                    var body = {};
+                    for (var idx = 0; idx < keys.length; idx++) {
+                        var keyName = keys[idx];
+                        if (isKeyChanged(keyName)) {
+                            body[keyName] = selfRef.config[keyName];
+                        }
                     }
-                } catch (e) {
-                    firstError = e;
+                    return body;
+                };
+                var qBody = pickChanged(qualityKeys);
+                var sBody = pickChanged(survKeys);
+
+                if (Object.keys(qBody).length) {
+                    try {
+                        const qData = await this._fetchJson('/api/settings/quality', qBody);
+                        const rejected = (qData.rejected || []).map(r => r.field);
+                        Object.keys(qBody).forEach(k => {
+                            if (rejected.indexOf(k) === -1) committed[k] = true;
+                        });
+                        if (rejected.length) {
+                            throw new Error('Quality fields rejected: ' + rejected.join(', '));
+                        }
+                    } catch (e) {
+                        firstError = e;
+                    }
                 }
-                try {
-                    await this._fetchJson('/api/surveillance/config', {
-                        preRecordSeconds: this.config.preRecordSeconds,
-                        postRecordSeconds: this.config.postRecordSeconds
-                    });
-                    survKeys.forEach(k => { committed[k] = true; });
-                } catch (e) {
-                    if (firstError == null) firstError = e;
+                if (Object.keys(sBody).length) {
+                    try {
+                        await this._fetchJson('/api/surveillance/config', sBody);
+                        Object.keys(sBody).forEach(k => { committed[k] = true; });
+                    } catch (e) {
+                        if (firstError == null) firstError = e;
+                    }
                 }
                 // rectifyStrength lives in unified-config recording.* (shared
                 // with the dashcam page slider). Persist via /api/settings/unified
                 // so the live listener fires and any reload of the recording
                 // page reads the same value.
-                try {
-                    var rs = (typeof this.config.rectifyStrength === 'number')
-                        ? this.config.rectifyStrength : 0;
-                    if (rs < 0) rs = 0; if (rs > 100) rs = 100;
-                    await this._fetchJson('/api/settings/unified', {
-                        section: 'recording',
-                        data: { rectifyStrength: rs }
-                    });
-                    committed['rectifyStrength'] = true;
-                } catch (e) {
-                    if (firstError == null) firstError = e;
+                var rs = this.config.rectifyStrength;
+                if (isKeyChanged('rectifyStrength')) {
+                    try {
+                        rs = (typeof this.config.rectifyStrength === 'number')
+                            ? this.config.rectifyStrength : 0;
+                        if (rs < 0) rs = 0; if (rs > 100) rs = 100;
+                        await this._fetchJson('/api/settings/unified', {
+                            section: 'recording',
+                            data: { rectifyStrength: rs }
+                        });
+                        committed['rectifyStrength'] = true;
+                    } catch (e) {
+                        if (firstError == null) firstError = e;
+                    }
                 }
 
                 // Promote only the keys whose POST succeeded. Stamp the
                 // saved baseline directly so subsequent _tabDirty() runs
-                // see the failed-half still dirty. The blanket
-                // `savedConfig = JSON.parse(JSON.stringify(config))` below
-                // would clobber the dirty signal — skip it for this branch
-                // and short-circuit by re-throwing if we had any failure.
+                // see the failed-half still dirty.
                 if (!this.savedConfig) this.savedConfig = {};
+                var sentValues = Object.assign({ rectifyStrength: rs }, qBody, sBody);
                 Object.keys(committed).forEach(k => {
-                    this.savedConfig[k] = this.config[k];
+                    this.savedConfig[k] = sentValues[k];
                 });
                 if (qualityKeys.some(k => committed[k])) this.refetchQualityOptions();
                 if (firstError) throw firstError;
@@ -4100,7 +4220,10 @@ BYD.surveillance = {
     updateFromStatus(status) {
         const survState = document.getElementById('survState');
         if (survState) {
-            if (status.safeZoneSuppressed || status.inSafeZone) {
+            if (status.byd100fParkedSentryBlocked === true) {
+                survState.textContent = BYD.i18n.t('surveillance.state_byd100f_parked_unavailable');
+                survState.style.color = 'var(--brand-secondary)';
+            } else if (status.safeZoneSuppressed || status.inSafeZone) {
                 survState.textContent = status.safeZoneName
                     ? BYD.i18n.t('surveillance.state_safe_zone_named', {name: status.safeZoneName})
                     : BYD.i18n.t('surveillance.state_safe_zone');

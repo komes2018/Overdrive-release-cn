@@ -42,6 +42,7 @@
         "models_nothing_to_update": "Nothing to update",
         "models_persist_failed": "Failed to persist",
         "models_id_required": "id is required",
+        "post_required": "This action needs a POST request.",
         "mqtt_invalid_connection_id": "Invalid connection id",
         "ipc_communication_failed": "Failed to communicate with daemon",
         "invalid_request_body_with_detail": "Invalid request body: {0}",

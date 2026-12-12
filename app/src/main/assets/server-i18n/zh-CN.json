@@ -42,6 +42,7 @@
         "models_nothing_to_update": "没有需要更新的内容",
         "models_persist_failed": "持久化保存失败",
         "models_id_required": "缺少必需的参数 id",
+        "post_required": "此操作需使用 POST 请求。",
         "tyres_empty_body": "请求体为空",
         "tyres_invalid_json": "无效的 JSON",
         "tyres_not_integer": "{0} 的值必须为整数 (单位 kPa)",

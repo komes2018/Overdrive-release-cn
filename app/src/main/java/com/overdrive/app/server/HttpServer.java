@@ -810,6 +810,12 @@ public class HttpServer {
                 client.close();
                 return;
             }
+            if (isNavigableWrite(method, pathOnly, authHeader)) {
+                HttpResponse.sendJson(out, 405, new JSONObject().put("success", false)
+                        .put("error", Messages.get("errors.post_required")).toString());
+                client.close();
+                return;
+            }
 
             boolean socketLoopback = !hasProxyProtocol
                     && client.getInetAddress() != null
@@ -1047,6 +1053,29 @@ public class HttpServer {
 
     static boolean isAutomationRequest() {
         return AUTOMATION_REQUEST_DEPTH.get() > 0;
+    }
+
+    /**
+     * A GET or HEAD without a bearer token on a route that changes state whatever the method.
+     * Such writes need POST or the token; in-process automations never get here.
+     */
+    static boolean isNavigableWrite(String method, String pathOnly, String authHeader) {
+        if (!"GET".equals(method) && !"HEAD".equals(method)) return false;
+        if (authHeader != null && authHeader.startsWith("Bearer ")) return false;
+        return pathOnly.equals("/api/surveillance/enable")
+                || pathOnly.equals("/api/surveillance/disable")
+                || (pathOnly.startsWith("/api/positions/") && !pathOnly.equals("/api/positions/current"))
+                || pathOnly.equals("/api/stopall")
+                || pathOnly.startsWith("/api/stop/")
+                || pathOnly.startsWith("/api/start/")
+                || pathOnly.startsWith("/api/view/")
+                || pathOnly.equals("/api/debug/light/fire")
+                || pathOnly.equals("/api/debug/light/fire-all")
+                || pathOnly.equals("/api/debug/light/cabin")
+                || pathOnly.equals("/api/debug/car-property/set")
+                || pathOnly.equals("/api/debug/autoservice/remote-control")
+                || pathOnly.equals("/api/debug/autoservice/sdk-remote-control")
+                || pathOnly.equals("/api/debug/seat/write");
     }
 
     /** Whether an automation-originated request path is inside the allowlist above. */
@@ -1650,6 +1679,8 @@ public class HttpServer {
             com.overdrive.app.surveillance.SafeLocationManager.getInstance();
         status.put("safeZoneSuppressed", CameraDaemon.isSafeZoneSuppressed());
         status.put("inSafeZone", safeMgr.isInSafeZone());
+        // BYD100F (#1911): parked Surveillance held off (no opt-in) — shown as unavailable.
+        status.put("byd100fParkedSentryBlocked", CameraDaemon.isByd100fParkedSentryBlocked());
         if (safeMgr.getCurrentZoneName() != null) {
             status.put("safeZoneName", safeMgr.getCurrentZoneName());
         }

@@ -154,7 +154,8 @@ public class MqttPublisherService implements MqttCallback {
         // permanently refuse a directly-reachable broker: after the grace window we fall through and
         // try a direct dial as a last resort.
         String brokerHost = config.getHost();
-        if (ProxyHelper.isProxyExpected() && !ProxyHelper.isProxyAvailable(brokerHost)) {
+        boolean loopbackBroker = isLoopbackBroker(brokerUri);
+        if (!loopbackBroker && ProxyHelper.isProxyExpected() && !ProxyHelper.isProxyAvailable(brokerHost)) {
             long now = System.currentTimeMillis();
             if (proxyWaitStartMs == 0L) proxyWaitStartMs = now;
             long waitedMs = now - proxyWaitStartMs;
@@ -222,8 +223,9 @@ public class MqttPublisherService implements MqttCallback {
             // lock's javadoc). Factory-proxied paths ignore the props and skip the lock.
             boolean setSocksProps = false;
             boolean clearSocksProps = false;
+            boolean useProxy = !loopbackBroker && ProxyHelper.isProxyAvailable(brokerHost);
 
-            if (ProxyHelper.isProxyAvailable(brokerHost)) {
+            if (useProxy) {
                 if (isWebSocket && isSsl) {
                     // WSS + Proxy: Paho 1.2.0+ has a bug (eclipse/paho.mqtt.java#573) where
                     // WebSocketSecureNetworkModule bypasses the SocketFactory and calls
@@ -278,7 +280,7 @@ public class MqttPublisherService implements MqttCallback {
             options.setWill(lwtTopic, lwtPayload, 1, true);
 
             logger.info("Connecting to " + brokerUri + " as " + effectiveClientId
-                    + " (proxy=" + ProxyHelper.isProxyAvailable(brokerHost)
+                    + " (proxy=" + useProxy
                     + ", ssl=" + isSsl
                     + ", ws=" + isWebSocket
                     + ", trustAll=" + config.trustAllCerts + ")");
@@ -758,6 +760,15 @@ public class MqttPublisherService implements MqttCallback {
             return new String[]{CHARGE_CAP_PERCENT_KEY, CHARGE_CAP_ENABLED_KEY};
         }
         return chargeCapTombstoneKeys(percentPublished, enabledPublished, hasVerifiedCapState);
+    }
+
+    /** A broker on the head unit itself is dialled directly, never through a local SOCKS proxy. */
+    static boolean isLoopbackBroker(String brokerUri) {
+        try {
+            return ProxyHelper.isLoopbackHost(java.net.URI.create(brokerUri).getHost());
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     static boolean chargeCapDiscoveryNeedsRefresh(boolean discoveryAnnounced,

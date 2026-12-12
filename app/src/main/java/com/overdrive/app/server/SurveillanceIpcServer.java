@@ -294,6 +294,10 @@ public class SurveillanceIpcServer implements Runnable {
                 if (line.trim().isEmpty()) {
                     continue;
                 }
+                if (looksLikeHttpRequest(line)) {
+                    logger.warn("IPC: closed an HTTP request");
+                    break;
+                }
                 // A SINGLE malformed command must not tear down the whole
                 // (now persistent) connection or spam the log — catch per-line,
                 // reply with an error, and keep serving the next command.
@@ -347,6 +351,16 @@ public class SurveillanceIpcServer implements Runnable {
             logger.error("Error handling client", e);
             try { client.close(); } catch (Exception ignored) {}
         }
+    }
+
+    static boolean looksLikeHttpRequest(String line) {
+        int space = line.indexOf(' ');
+        if (space <= 0 || space > 10) return false;
+        for (int i = 0; i < space; i++) {
+            char c = line.charAt(i);
+            if (c < 'A' || c > 'Z') return false;
+        }
+        return line.indexOf(" HTTP/", space) > space;
     }
 
     /**

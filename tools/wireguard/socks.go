@@ -33,6 +33,7 @@ const (
 
 	repSuccess          = 0
 	repGeneralFailure   = 1
+	repNotAllowed       = 2
 	repNetUnreachable   = 3
 	repHostUnreachable  = 4
 	repConnRefused      = 5
@@ -44,6 +45,10 @@ const (
 // the SOCKS request. Resolution is left to the dialer because the right
 // resolver depends on the route (tunnel DNS, sing-box, system).
 type dialFunc func(ctx context.Context, host string, port uint16) (net.Conn, error)
+
+// errNotAllowed is returned by a dialFunc for a refused destination; the
+// client gets reply 2 (connection not allowed by ruleset).
+var errNotAllowed = errors.New("destination not allowed")
 
 type socksServer struct {
 	dial dialFunc
@@ -190,6 +195,8 @@ func errToReply(err error) byte {
 	switch {
 	case err == nil:
 		return repSuccess
+	case errors.Is(err, errNotAllowed):
+		return repNotAllowed
 	case errors.Is(err, syscall.ECONNREFUSED), strings.Contains(err.Error(), "connection refused"):
 		return repConnRefused
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &dnsErr):

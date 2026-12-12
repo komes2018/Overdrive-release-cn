@@ -271,6 +271,20 @@
                             </div>
                         </div>
 
+                        <!-- BYD100F only (#1911): experimental opt-in for parked Surveillance opening the camera. -->
+                        <div class="setting-row" id="survByd100fParkedSentryRow" style="display:none;">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="surveillance.byd100f_parked_sentry">实验性：BYD100F 车机驻车哨兵</div>
+                                <div class="setting-desc" data-i18n="surveillance.byd100f_parked_sentry_desc">默认关闭。开启后允许在车辆驻车熄火期间使用摄像头运行哨兵。警告：BYD100F 车机在锁车数分钟后会切断底层摄像头供电，OverDrive 若继续驻车推流可能导致原车 360 环视及倒车影像黑屏卡死，需重启车机方能恢复。将于下次熄火锁车时生效。</div>
+                            </div>
+                            <div class="setting-control">
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="survByd100fParkedSentry" disabled onchange="SurvSettings.toggleByd100fParkedSentry()">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+
                         <!-- Shown only while USB power is OFF: SD card is unpowered while
                              parked, so surveillance records to Internal. Visibility driven
                              by SurvSettings.updateUsbPowerStorageNotice(). Belongs to the
@@ -323,6 +337,10 @@
                         </div>
                         <div class="setting-hint" id="lowSocCutoffHint" data-i18n="surveillance.low_soc_cutoff_hint">数值越高对电池保护越好，但监控结束得越早。关闭后将持续监控，直到电池电量降至极低。</div>
 
+                        <div class="info-box-note" id="byd100fParkedSentryNotice" style="display:none;margin-bottom:8px;">
+                            <svg class="info-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                            <div class="info-note" data-i18n="surveillance.byd100f_parked_sentry_off_note">在当前车机（DiLink 100，BYD100F）上，驻车期间默认不调用摄像头运行哨兵，以免导致原车 360 及倒车影像黑屏卡死；行车记录不受影响。如需尝试请开启上方「实验性：BYD100F 车机驻车哨兵」。</div>
+                        </div>
                         <div class="info-box">
                             <div class="info-row"><span class="label" data-i18n="surveillance.status_label">状态</span><span class="value" id="survState" data-i18n="common.idle">空闲</span></div>
                             <div class="info-row">
@@ -1739,7 +1757,7 @@
     <script src="../shared/update-flow.js"></script>
     <script src="../shared/storage-budget.js?v=8"></script>
     <script src="../shared/settings-hydration.js?v=1"></script>
-    <script src="../shared/surveillance.js?v=survtoggle10"></script>
+    <script src="../shared/surveillance.js?v=survtoggle11"></script>
     <script src="../shared/safe-locations.js?v=4"></script>
     <script src="../shared/roi-schedule.js?v=5"></script>
     <script src="../shared/parking-settings.js?v=3"></script>

@@ -42,6 +42,7 @@
         "models_nothing_to_update": "沒有任何更新.",
         "models_persist_failed": "沒有堅持",
         "models_id_required": "必須提供ID",
+        "post_required": "此操作需使用 POST 請求。",
         "tyres_empty_body": "請求內容為空",
         "tyres_invalid_json": "無效的 JSON",
         "tyres_not_integer": "{0} 的值必須是以 kPa 為單位的整數",

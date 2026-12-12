@@ -535,6 +535,7 @@ public class QualitySettingsApiHandler {
                 reader.close();
                 
                 JSONObject config = new JSONObject(sb.toString());
+                redactSecrets(config);
                 response.put("config", config);
                 response.put("lastModified", unifiedFile.lastModified());
             } else {
@@ -575,6 +576,113 @@ public class QualitySettingsApiHandler {
         
         HttpResponse.sendJson(out, response.toString());
     }
+
+    /*
+     * Secrets never cross GET/POST /api/settings/unified. Any session (including remote
+     * tunnel callers) reaches it, and the backing file is world-readable, so secrets must
+     * not travel in the response or be overwritten via the generic section writer.
+     */
+
+    /** Sections only their own API reads or writes: dropped from GET, refused by POST. */
+    private static final java.util.Set<String> OWN_API_SECTIONS = java.util.Set.of(
+            "pinLock",
+            "safeKeep",
+            "safeKeepCredentials");
+
+    private static final String[] NO_KEYS = new String[0];
+
+    /** Secret values per section. Named keys also catch legacy plaintext values. */
+    private static String[] secretKeys(String section) {
+        switch (section) {
+            case "auth": return new String[]{"deviceSecret"};
+            case "bydCloud": return new String[]{"loginKey", "signPassword", "commandPwd", "rawPassword"};
+            case "telegram": return new String[]{"botToken", "pairPin", "pairPinExpiry"};
+            case "wecom": return new String[]{"url", "webhookUrl", "key"};
+            case "navMap": return new String[]{"routingApiKey", "googleApiKey"};
+            case "genAi": return new String[]{"apiKey", "customHeaders"};
+            case "cloudflared": return new String[]{"token"};
+            case "hotspot": return new String[]{"password"};
+            case "hotspotState": return new String[]{"activePassword"};
+            case "community": return new String[]{"publisherId"};
+            case "roadSense": return new String[]{"deviceId"};
+            default: return NO_KEYS;
+        }
+    }
+
+    /**
+     * Keys that decide where a stored secret is sent, or who gets the bot's messages.
+     * Readable, but not written here.
+     */
+    private static String[] secretDestinationKeys(String section) {
+        switch (section) {
+            case "telegram": return new String[]{"ownerChatId"};
+            case "navMap": return new String[]{"routingEndpoint"};
+            case "genAi": return new String[]{"provider", "baseUrl"};
+            case "community": return new String[]{"workerUrl"};
+            default: return NO_KEYS;
+        }
+    }
+
+    /** Recursively removes CredentialCipher ENC: strings from nested JSONObjects/JSONArrays. */
+    static void stripEncrypted(Object node) {
+        if (node instanceof JSONObject) {
+            JSONObject obj = (JSONObject) node;
+            java.util.List<String> keysToRemove = new java.util.ArrayList<>();
+            java.util.Iterator<String> it = obj.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                Object v = obj.opt(k);
+                if (v instanceof String && ((String) v).startsWith("ENC:")) {
+                    keysToRemove.add(k);
+                } else {
+                    stripEncrypted(v);
+                }
+            }
+            for (String k : keysToRemove) {
+                obj.remove(k);
+            }
+        } else if (node instanceof org.json.JSONArray) {
+            org.json.JSONArray arr = (org.json.JSONArray) node;
+            for (int i = arr.length() - 1; i >= 0; i--) {
+                Object v = arr.opt(i);
+                if (v instanceof String && ((String) v).startsWith("ENC:")) {
+                    arr.remove(i);
+                } else {
+                    stripEncrypted(v);
+                }
+            }
+        }
+    }
+
+    /** Strip secrets before the unified config leaves the daemon over HTTP. */
+    static void redactSecrets(JSONObject config) {
+        if (config == null) return;
+        for (String section : OWN_API_SECTIONS) config.remove(section);
+        java.util.Iterator<String> sections = config.keys();
+        while (sections.hasNext()) {
+            String section = sections.next();
+            removeKeys(config.optJSONObject(section), secretKeys(section));
+        }
+        stripEncrypted(config);
+    }
+
+    /** False for a section the generic writer must refuse. Package-private for tests. */
+    static boolean isWritableSection(String section) {
+        return !OWN_API_SECTIONS.contains(section);
+    }
+
+    /** Drops what the generic writer must not write from one section's data. Package-private for tests. */
+    static void stripUnwritableKeys(String section, JSONObject data) {
+        if (section == null || data == null) return;
+        removeKeys(data, secretKeys(section));
+        removeKeys(data, secretDestinationKeys(section));
+        stripEncrypted(data);
+    }
+
+    private static void removeKeys(JSONObject section, String... keys) {
+        if (section == null) return;
+        for (String k : keys) section.remove(k);
+    }
     
     /**
      * Handle unified config POST - updates a specific section.
@@ -590,6 +698,19 @@ public class QualitySettingsApiHandler {
                 HttpResponse.sendJsonError(out, Messages.get("errors.quality_missing_section_or_data"));
                 return;
             }
+            // Secrets and their servers go through each feature's own API (see OWN_API_SECTIONS).
+            if (!isWritableSection(section)) {
+                HttpResponse.sendJson(out, 403, new JSONObject()
+                        .put("success", false)
+                        .put("error", "This setting must be changed through its own page.")
+                        .toString());
+                return;
+            }
+            if ("auth".equals(section)) {
+                data.remove("deviceSecret");
+                data.remove("handedOff");
+            }
+            stripUnwritableKeys(section, data);
 
             // Blind-spot speed bounds: REJECT out-of-range / non-numeric input rather
             // than persisting it. The daemon gate clamps defensively too, but silently
@@ -1556,6 +1677,12 @@ public class QualitySettingsApiHandler {
                     } catch (Exception e) {
                         CameraDaemon.log("Surveillance profile re-assert failed: " + e.getMessage());
                     }
+                }
+                try {
+                    com.overdrive.app.camera.OemDashcamPipeline oem = CameraDaemon.getOemDashcamPipeline();
+                    if (oem != null) oem.reapplyAxisProfileFromUcm();
+                } catch (Exception e) {
+                    CameraDaemon.log("OEM parked profile reapply failed: " + e.getMessage());
                 }
             }
 
