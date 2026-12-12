@@ -1925,6 +1925,31 @@ public final class RecordingsIndex {
         });
     }
 
+    /** Bounded time-window query around a page for in-place 360° + front dashcam pairing. */
+    public synchronized List<JSONObject> queryWindow(long fromTsMs, long toTsMs) {
+        long lo = Math.min(fromTsMs, toTsMs);
+        long hi = Math.max(fromTsMs, toTsMs);
+        String sql = "SELECT recordings.*, EXISTS (SELECT 1 FROM recordings_watched w"
+                + " WHERE w.recording_id = recordings.recording_id"
+                + " AND w.size_bytes = recordings.size_bytes"
+                + " AND w.mp4_mtime = recordings.mp4_mtime) AS watched"
+                + " FROM recordings"
+                + " WHERE ts_ms >= ? AND ts_ms <= ?"
+                + " ORDER BY ts_ms ASC, root_rank ASC"
+                + " LIMIT 400";
+        return withRetry("queryWindow", new ArrayList<JSONObject>(), () -> {
+            List<JSONObject> out = new ArrayList<>();
+            try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                ps.setLong(1, lo);
+                ps.setLong(2, hi);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) out.add(rowToJson(rs));
+                }
+            }
+            return out;
+        });
+    }
+
     /**
      * Record completed playback for the exact physical file revision the
      * client displayed. A replacement at the same stable path id must not

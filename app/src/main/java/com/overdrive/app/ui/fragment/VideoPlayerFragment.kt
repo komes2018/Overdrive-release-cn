@@ -16,6 +16,7 @@ import android.widget.TextView
 import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import com.overdrive.app.R
+import com.overdrive.app.ui.util.PlayerCameraSwitch
 import com.overdrive.app.ui.view.EventTimelineView
 import com.overdrive.app.ui.view.ZoomableVideoView
 import com.google.android.material.button.MaterialButton
@@ -55,6 +56,29 @@ class VideoPlayerFragment : Fragment() {
         const val ARG_PLAYLIST_PATHS = "playlist_paths"
         const val ARG_PLAYLIST_TITLES = "playlist_titles"
         const val ARG_PLAYLIST_INDEX = "playlist_index"
+        /** Per playlist entry: its dashcam front video ("" when none) and how much later it starts. */
+        const val ARG_PLAYLIST_FRONT_PATHS = "playlist_front_paths"
+        const val ARG_PLAYLIST_FRONT_OFFSETS = "playlist_front_offsets"
+        /** Advanced options: the meta line names the file playing. */
+        const val ARG_SHOW_FILE_NAME = "show_file_name"
+        private const val FRONT_HINT_MS = 2_000L
+
+        /** The 360° ⇄ dashcam front switch for [ordered] (the playlist, same order). */
+        fun putCameraSources(
+            args: Bundle,
+            ordered: List<com.overdrive.app.ui.model.RecordingFile>,
+            showFileName: Boolean = false
+        ) {
+            args.putStringArray(
+                ARG_PLAYLIST_FRONT_PATHS,
+                ordered.map { it.partners.firstOrNull()?.playbackSource.orEmpty() }.toTypedArray()
+            )
+            args.putLongArray(
+                ARG_PLAYLIST_FRONT_OFFSETS,
+                ordered.map { it.partners.firstOrNull()?.offsetMs ?: 0L }.toLongArray()
+            )
+            args.putBoolean(ARG_SHOW_FILE_NAME, showFileName)
+        }
         private const val SEEK_UPDATE_MS = 250L
         // SharedPreferences-backed persistence for the mute toggle.
         private const val PREFS_PLAYER = "video_player_prefs"
@@ -75,6 +99,14 @@ class VideoPlayerFragment : Fragment() {
     private var playlistPaths: Array<String> = emptyArray()
     private var playlistTitles: Array<String> = emptyArray()
     private var playlistIndex: Int = -1
+    // Events (#1656): the dashcam front video of each entry, and the camera chosen (kept across Prev/Next).
+    private var frontPaths: Array<String> = emptyArray()
+    private var frontOffsets: LongArray = LongArray(0)
+    private var showFileName = false
+    private var wantFront = false
+    private var btnCameraSource: TextView? = null
+    private var tvFrontHint: TextView? = null
+    private val hideFrontHint = Runnable { tvFrontHint?.visibility = View.GONE }
 
     private lateinit var videoView: ZoomableVideoView
     private lateinit var seekBar: SeekBar
@@ -259,6 +291,12 @@ class VideoPlayerFragment : Fragment() {
         playlistPaths = arguments?.getStringArray(ARG_PLAYLIST_PATHS) ?: emptyArray()
         playlistTitles = arguments?.getStringArray(ARG_PLAYLIST_TITLES) ?: emptyArray()
         playlistIndex = arguments?.getInt(ARG_PLAYLIST_INDEX, -1) ?: -1
+        frontPaths = arguments?.getStringArray(ARG_PLAYLIST_FRONT_PATHS) ?: emptyArray()
+        frontOffsets = arguments?.getLongArray(ARG_PLAYLIST_FRONT_OFFSETS) ?: LongArray(0)
+        showFileName = arguments?.getBoolean(ARG_SHOW_FILE_NAME, false) ?: false
+        btnCameraSource = view.findViewById(R.id.btnCameraSource)
+        tvFrontHint = view.findViewById(R.id.tvFrontHint)
+        btnCameraSource?.setOnClickListener { toggleCamera() }
 
         // A landscape inline player can be restored before its portrait host
         // removes it. The portrait layout provides a zero-size container only
@@ -310,6 +348,7 @@ class VideoPlayerFragment : Fragment() {
 
         updatePrevNextVisibility()
         refreshFullscreenButton()
+        renderCameraSource()
     }
 
     private fun loadVideo(path: String, title: String) {
@@ -318,14 +357,57 @@ class VideoPlayerFragment : Fragment() {
         tvTitle.text = title
         // File size meta
         val file = File(path)
-        if (file.exists()) {
-            tvMeta.text = formatSize(file.length())
-        } else {
-            tvMeta.text = ""
-        }
+        val size = if (file.exists()) formatSize(file.length()) else null
+        val name = if (showFileName) Uri.parse(path).lastPathSegment ?: file.name else null
+        tvMeta.text = listOfNotNull(size, name).joinToString(" · ")
 
         setupVideoPlayer(path)
         loadEventTimeline(path)
+    }
+
+    private fun frontFor(index: Int): String? = frontPaths.getOrNull(index)?.takeIf { it.isNotEmpty() }
+
+    private val playingFront: Boolean get() = wantFront && frontFor(playlistIndex) != null
+
+    /** The chip shows the camera on screen; the quadrant bar only means something on the 360° mosaic. */
+    private fun renderCameraSource() {
+        val chip = btnCameraSource ?: return
+        val front = playingFront
+        chip.visibility = if (frontFor(playlistIndex) != null) View.VISIBLE else View.GONE
+        chip.setText(if (front) R.string.player_source_front else R.string.player_source_360)
+        if (front) quadrantBar?.visibility = View.GONE
+        else if (overlayVisible) quadrantBar?.visibility = View.VISIBLE
+        videoView.setQuadrant(if (front) ZoomableVideoView.Quadrant.ALL else currentQuadrant, animate = false)
+    }
+
+    /** Same moment on the other camera, keeping play/pause; before the dashcam front video starts, a 2 s hint. */
+    private fun toggleCamera() {
+        val front = frontFor(playlistIndex) ?: return
+        val toFront = !playingFront
+        val target = PlayerCameraSwitch.target(
+            toFront,
+            videoView.currentPosition.toLong(),
+            frontOffsets.getOrElse(playlistIndex) { 0L }
+        )
+        val playing = videoView.isPlaying
+        wantFront = toFront
+        handler.removeCallbacks(updateRunnable)
+        loadVideo(if (toFront) front else playlistPaths[playlistIndex], currentTitle)
+        // Paused, the player paints no frame without a seek, and 0 skips it: 1 ms paints the first frame.
+        videoView.primeResume(target.positionMs.toInt().coerceAtLeast(if (playing) 0 else 1), playing)
+        // Paused, updateRunnable does not run: show the new position now.
+        seekBar.progress = target.positionMs.toInt()
+        tvCurrentTime.text = formatTime(target.positionMs.toInt())
+        renderCameraSource()
+        handler.removeCallbacks(hideFrontHint)
+        tvFrontHint?.let { hint ->
+            hint.visibility = if (target.hintSec > 0) View.VISIBLE else View.GONE
+            if (target.hintSec > 0) {
+                hint.text = getString(R.string.player_front_starts_later, target.hintSec)
+                handler.postDelayed(hideFrontHint, FRONT_HINT_MS)
+            }
+        }
+        scheduleOverlayHide()
     }
 
     /**
@@ -371,7 +453,8 @@ class VideoPlayerFragment : Fragment() {
 
         val path = playlistPaths[newIndex]
         val title = playlistTitles.getOrNull(newIndex) ?: File(path).name
-        loadVideo(path, title)
+        loadVideo(if (wantFront) frontFor(newIndex) ?: path else path, title)
+        renderCameraSource()
         onPlaylistItemChanged?.invoke(path)
         // Keep the host's index in sync so its onPlay-from-list also tracks.
         // Update arguments so config-change (rotation) restores the right
@@ -539,7 +622,7 @@ class VideoPlayerFragment : Fragment() {
             val duration = videoView.duration
             seekBar.max = duration
             tvDuration.text = formatTime(duration)
-            eventTimeline.setPlayhead(0)
+            eventTimeline.setPlayhead(seekBar.progress.toLong())
             if (duration > 0) onDurationResolved?.invoke(path, duration.toLong())
 
             mp.isLooping = false
@@ -722,7 +805,7 @@ class VideoPlayerFragment : Fragment() {
         // bottom controls. quadrantBar joining this group is intentional:
         // the user shouldn't see "switch camera" handles floating over a
         // playing-but-controls-hidden video.
-        val chrome = listOfNotNull(topBar, quadrantBar, bottomControls)
+        val chrome = listOfNotNull(topBar, quadrantBar.takeIf { !playingFront }, bottomControls)
         if (visible) {
             for (v in chrome) {
                 v.animate().cancel()
@@ -944,6 +1027,7 @@ class VideoPlayerFragment : Fragment() {
         timelineExecutor = null
         handler.removeCallbacks(updateRunnable)
         handler.removeCallbacks(hideOverlayRunnable)
+        handler.removeCallbacks(hideFrontHint)
         if (playbackInitialized) videoView.stopPlayback()
         playbackInitialized = false
         super.onDestroyView()

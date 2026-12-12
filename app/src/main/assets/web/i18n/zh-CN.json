@@ -1709,7 +1709,19 @@
         "evidence_pack_create_failed": "无法创建事故取证包",
         "evidence_pack_invalid_id": "守护进程返回了无效的取证包 ID",
         "watched_clip": "已观看",
-        "unwatched_clip": "未观看"
+        "unwatched_clip": "未观看",
+        "source_360": "360° 环视",
+        "source_front": "前视记录仪",
+        "source_switch": "切换摄像头视角",
+        "front_starts_later": "前视记录仪晚 {seconds} 秒开始",
+        "delete_this_video_only": "仅删除当前视角视频",
+        "delete_360_only_title": "仅删除 360° 视频？",
+        "delete_360_only_body": "前视记录仪视频将保留并单独显示，此操作不可撤销。",
+        "delete_front_only_title": "仅删除前视记录仪视频？",
+        "delete_front_only_body": "360° 环视视频将保留，此操作不可撤销。",
+        "delete_front_only_body_overlap": "360° 环视视频将保留，但下一个事件会丢失前几秒前视画面，此操作不可撤销。",
+        "delete_video_confirm": "删除视频",
+        "toast_front_deleted": "已删除前视行车记录视频"
     },
     "surveillance": {
         "tab_general": "常规",

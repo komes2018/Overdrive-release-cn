@@ -1950,7 +1950,19 @@
         "evidence_pack_create_failed": "Could not create evidence pack",
         "evidence_pack_invalid_id": "The daemon returned an invalid pack id",
         "watched_clip": "Watched",
-        "unwatched_clip": "Unwatched"
+        "unwatched_clip": "Unwatched",
+        "source_360": "360°",
+        "source_front": "Dashcam front",
+        "source_switch": "Switch camera source",
+        "front_starts_later": "Dashcam front starts {seconds} s later",
+        "delete_this_video_only": "Delete this video only",
+        "delete_360_only_title": "Delete only the 360° video?",
+        "delete_360_only_body": "The dashcam front video stays and shows on its own. This can't be undone.",
+        "delete_front_only_title": "Delete only the dashcam front video?",
+        "delete_front_only_body": "The 360° video stays. This can't be undone.",
+        "delete_front_only_body_overlap": "The 360° video stays. The next event loses its first few seconds of dashcam front. This can't be undone.",
+        "delete_video_confirm": "Delete video",
+        "toast_front_deleted": "Dashcam front video deleted"
     },
     "surveillance": {
         "tab_general": "General",

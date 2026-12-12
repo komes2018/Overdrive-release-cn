@@ -108,6 +108,18 @@ object RecordingScanner {
         return ok
     }
 
+    /** Delete a paired factory-dashcam partner clip via API with direct file fallback. */
+    fun deletePartner(partner: RecordingFile.Partner): Boolean {
+        if (RecordingsApiClient.deletePartner(partner)) {
+            invalidateCache()
+            return true
+        }
+        val f = if (partner.path.isNotEmpty()) File(partner.path) else null
+        val ok = f != null && (!f.exists() || f.delete())
+        if (ok) invalidateCache()
+        return ok
+    }
+
     // ==================== Directory Getters ====================
 
     /**

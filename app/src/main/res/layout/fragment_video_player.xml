@@ -172,6 +172,26 @@
             android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
             android:textColor="#B3FFFFFF" />
 
+        <!-- Events: 360° ⇄ Dashcam front, gone without a dashcam front video; fades with the top bar. -->
+        <TextView
+            android:id="@+id/btnCameraSource"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_quadrant_bar"
+            android:clickable="true"
+            android:contentDescription="@string/player_source_switch_cd"
+            android:drawablePadding="6dp"
+            android:drawableStart="@drawable/ic_swap_horiz"
+            android:drawableTint="#FFFFFF"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="12dp"
+            android:text="@string/player_source_360"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
         <!--
           Fullscreen toggle. Hidden by default; VideoPlayerFragment shows it
           only when the host registers an onFullscreenToggle callback (i.e.
@@ -206,6 +226,20 @@
             android:tint="#FFFFFF"
             android:visibility="gone" />
     </LinearLayout>
+
+    <!-- "Dashcam front starts N s later", for 2 s after switching before it starts. -->
+    <TextView
+        android:id="@+id/tvFrontHint"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="72dp"
+        android:background="@drawable/bg_quadrant_bar"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="16dp"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp"
+        android:visibility="gone" />
 
     <!-- ==================== QUADRANT SELECTOR ====================
          Floats above the bottom controls so it stays out of the timeline

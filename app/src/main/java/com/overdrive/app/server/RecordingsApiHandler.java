@@ -161,10 +161,11 @@ public class RecordingsApiHandler {
             String parkingSessionId = params.get("parkingSessionId");
             String camera = params.get("camera");
             String minConfidence = params.get("minConfidence");
+            String group = params.get("group");
             listRecordings(out, type, date, page, pageSize,
                     classes, severities, proximities, place,
                     placeContains, country, storage,
-                    parkingSessionId, camera, minConfidence);
+                    parkingSessionId, camera, minConfidence, group);
             return true;
         }
 
@@ -916,10 +917,10 @@ public class RecordingsApiHandler {
                                        String storageFilter) throws Exception {
         listRecordings(out, typeFilter, dateFilter, page, pageSize, classFilter, severityFilter,
                 proximityFilter, placeFilter, placeContainsFilter, countryFilter, storageFilter,
-                null, null, null);
+                null, null, null, null);
     }
 
-    /** Full variant including the Parking Intelligence narrowing params. */
+    /** Full variant including the Parking Intelligence and event-pairing params. */
     private static void listRecordings(OutputStream out, String typeFilter, String dateFilter,
                                        int page, int pageSize,
                                        String classFilter, String severityFilter,
@@ -930,7 +931,8 @@ public class RecordingsApiHandler {
                                        String storageFilter,
                                        String parkingSessionIdFilter,
                                        String cameraFilter,
-                                       String minConfidenceFilter) throws Exception {
+                                       String minConfidenceFilter,
+                                       String groupFilter) throws Exception {
         RecordingsIndex idx = RecordingsIndex.getInstance();
 
         // Index down (H2 closed the store and it could not be re-opened).
@@ -973,6 +975,23 @@ public class RecordingsApiHandler {
 
         int offset = (page - 1) * pageSize;
         List<JSONObject> rows = idx.queryRecordings(f, pageSize, offset);
+
+        boolean eventGroup = "event".equalsIgnoreCase(groupFilter);
+        if (!rows.isEmpty()) {
+            long minTs = Long.MAX_VALUE;
+            long maxTs = Long.MIN_VALUE;
+            for (JSONObject r : rows) {
+                long ts = r.optLong("timestamp", -1L);
+                if (ts > 0L) {
+                    if (ts < minTs) minTs = ts;
+                    if (ts > maxTs) maxTs = ts;
+                }
+            }
+            List<JSONObject> windowRows = minTs <= maxTs
+                    ? idx.queryWindow(minTs - 600_000L, maxTs + 600_000L)
+                    : rows;
+            DualViewPairMatcher.enrichPage(rows, windowRows, eventGroup);
+        }
 
         // Repair-on-read: if a request expected at least one row but the
         // index is empty AND the filesystem actually has files, kick a
@@ -1022,6 +1041,9 @@ public class RecordingsApiHandler {
         response.put("totalPages", totalPages);
         response.put("page", page);
         response.put("pageSize", pageSize);
+        if ("event".equalsIgnoreCase(groupFilter)) {
+            response.put("group", "event");
+        }
         // Hint to the client that the index is being rebuilt RIGHT NOW
         // (storage hot-plug, fresh boot, type-switch). Clients that see
         // this should retry the same request after ~1.5s — by then the

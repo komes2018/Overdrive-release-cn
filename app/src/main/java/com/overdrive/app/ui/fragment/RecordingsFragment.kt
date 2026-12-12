@@ -594,6 +594,7 @@ class RecordingsFragment : Fragment() {
                     VideoPlayerFragment.ARG_PLAYLIST_INDEX,
                     playerIndex.coerceAtLeast(0)
                 )
+                VideoPlayerFragment.putCameraSources(this, ordered)
             }
             isFullscreen = playerFullscreen
             onFullscreenToggle = { wantFullscreen ->
