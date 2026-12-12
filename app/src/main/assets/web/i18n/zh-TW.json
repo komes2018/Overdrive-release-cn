@@ -1182,7 +1182,19 @@
         "storage_internal": "內部儲存",
         "storage_usb": "USB",
         "filter_storage": "儲存空間：",
-        "storage_sd_card": "SD 卡"
+        "storage_sd_card": "SD 卡",
+        "source_360": "360° 環視",
+        "source_front": "前視行車記錄",
+        "source_switch": "切換鏡頭視角",
+        "front_starts_later": "前視行車記錄晚 {seconds} 秒開始",
+        "delete_this_video_only": "僅刪除目前視角影片",
+        "delete_360_only_title": "僅刪除 360° 影片？",
+        "delete_360_only_body": "前視行車記錄影片將保留並單獨顯示，此操作無法復原。",
+        "delete_front_only_title": "僅刪除前視行車記錄影片？",
+        "delete_front_only_body": "360° 環視影片將保留，此操作無法復原。",
+        "delete_front_only_body_overlap": "360° 環視影片將保留，但下一個事件會遺失前幾秒前視畫面，此操作無法復原。",
+        "delete_video_confirm": "刪除影片",
+        "toast_front_deleted": "已刪除前視行車記錄影片"
     },
     "surveillance": {
         "tab_general": "總統",

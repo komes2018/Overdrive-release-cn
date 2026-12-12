@@ -1765,6 +1765,7 @@ class RecordingLibraryFragment : Fragment() {
                     putStringArray(VideoPlayerFragment.ARG_PLAYLIST_PATHS, paths)
                     putStringArray(VideoPlayerFragment.ARG_PLAYLIST_TITLES, titles)
                     putInt(VideoPlayerFragment.ARG_PLAYLIST_INDEX, idx.coerceAtLeast(0))
+                    VideoPlayerFragment.putCameraSources(this, ordered)
                 }
             }
             androidx.navigation.fragment.NavHostFragment.findNavController(this)
@@ -1936,15 +1937,107 @@ class RecordingLibraryFragment : Fragment() {
     }
 
     private fun confirmDelete(recording: RecordingFile) {
+        if (recording.partners.isNotEmpty()) {
+            val options = arrayOf(
+                getString(R.string.dialog_delete_both_videos),
+                getString(R.string.dialog_delete_360_only),
+                getString(R.string.dialog_delete_front_only)
+            )
+            MaterialAlertDialogBuilder(requireContext(), R.style.Theme_Overdrive_M3_Dialog)
+                .setIcon(R.drawable.ic_delete)
+                .setTitle(getString(R.string.dialog_delete_event_title))
+                .setItems(options) { _, which ->
+                    when (which) {
+                        0 -> confirmSimpleDelete(
+                            getString(R.string.dialog_delete_recording_title),
+                            getString(R.string.dialog_delete_recording_message, recording.name),
+                            getString(R.string.dialog_delete)
+                        ) { deleteEventAndPartners(recording) }
+                        1 -> confirmSimpleDelete(
+                            getString(R.string.dialog_delete_360_only),
+                            getString(R.string.dialog_delete_360_only_body),
+                            getString(R.string.dialog_delete_video_confirm)
+                        ) { deleteRecording(recording) }
+                        2 -> confirmSimpleDelete(
+                            getString(R.string.dialog_delete_front_only_title),
+                            getString(
+                                if (recording.overlapsNext) R.string.dialog_delete_front_only_body_overlap
+                                else R.string.dialog_delete_front_only_body
+                            ),
+                            getString(R.string.dialog_delete_video_confirm)
+                        ) { deleteFrontPartnersOnly(recording) }
+                    }
+                }
+                .setNegativeButton(getString(R.string.action_cancel), null)
+                .show()
+            return
+        }
+        confirmSimpleDelete(
+            getString(R.string.dialog_delete_recording_title),
+            getString(R.string.dialog_delete_recording_message, recording.name),
+            getString(R.string.dialog_delete)
+        ) { deleteRecording(recording) }
+    }
+
+    private fun confirmSimpleDelete(
+        title: String,
+        message: String,
+        positiveLabel: String,
+        onConfirm: () -> Unit
+    ) {
         MaterialAlertDialogBuilder(requireContext(), R.style.Theme_Overdrive_M3_Dialog)
             .setIcon(R.drawable.ic_delete)
-            .setTitle(getString(R.string.dialog_delete_recording_title))
-            .setMessage(getString(R.string.dialog_delete_recording_message, recording.name))
+            .setTitle(title)
+            .setMessage(message)
             .setNegativeButton(getString(R.string.action_cancel), null)
-            .setPositiveButton(getString(R.string.dialog_delete)) { _, _ ->
-                deleteRecording(recording)
-            }
+            .setPositiveButton(positiveLabel) { _, _ -> onConfirm() }
             .show()
+    }
+
+    private fun deleteEventAndPartners(recording: RecordingFile) {
+        if (scanExecutor.isShutdown) return
+        scanExecutor.submit {
+            val mainOk = RecordingScanner.deleteRecording(recording)
+            var partnersOk = true
+            for (partner in recording.partners) {
+                if (!RecordingScanner.deletePartner(partner)) partnersOk = false
+            }
+            val ok = mainOk && partnersOk
+            activity?.runOnUiThread {
+                if (!isAdded || view == null) return@runOnUiThread
+                if (ok) {
+                    appToast?.show(
+                        getString(R.string.toast_recording_deleted), AppToast.Kind.SUCCESS)
+                    loadRecordingsForSelectedDate()
+                    onContentChanged?.invoke()
+                } else {
+                    appToast?.show(
+                        getString(R.string.toast_recording_delete_failed), AppToast.Kind.ERROR)
+                }
+            }
+        }
+    }
+
+    private fun deleteFrontPartnersOnly(recording: RecordingFile) {
+        if (scanExecutor.isShutdown) return
+        scanExecutor.submit {
+            var allOk = true
+            for (partner in recording.partners) {
+                if (!RecordingScanner.deletePartner(partner)) allOk = false
+            }
+            activity?.runOnUiThread {
+                if (!isAdded || view == null) return@runOnUiThread
+                if (allOk) {
+                    appToast?.show(
+                        getString(R.string.toast_front_video_deleted), AppToast.Kind.SUCCESS)
+                    loadRecordingsForSelectedDate()
+                    onContentChanged?.invoke()
+                } else {
+                    appToast?.show(
+                        getString(R.string.toast_recording_delete_failed), AppToast.Kind.ERROR)
+                }
+            }
+        }
     }
 
     private fun deleteRecording(recording: RecordingFile) {

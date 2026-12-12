@@ -93,6 +93,10 @@ BYD.events = {
     // fingerprints the file so a new clip at the same path stays unwatched.
     _WATCHED_AFTER_MS: 2500,
     _watchActiveKey: null,
+    _activeRecordingKey: null,
+    _activeRecording: null,
+    _srcFront: false,
+    _sourceHintTimer: null,
     _watchTimer: null,
     _watchListenersReady: false,
     _watchRevision: 0,
@@ -1964,18 +1968,141 @@ BYD.events = {
         return false;
     },
 
+    _eventPartners(rec) {
+        return rec && Array.isArray(rec.partners) ? rec.partners : [];
+    },
+
+    _sourceFile(rec) {
+        if (!rec || !this._srcFront) return rec;
+        const partner = this._eventPartners(rec)[0];
+        return partner || rec;
+    },
+
+    _paintSource(rec) {
+        const partner = this._eventPartners(rec)[0] || null;
+        const wrap = document.getElementById('videoPlayerWrap');
+        if (wrap) wrap.classList.toggle('vp-front', !!(partner && this._srcFront));
+        const btn = document.getElementById('videoSourceBtn');
+        if (btn) btn.hidden = !partner;
+        const label = document.getElementById('videoSourceLabel');
+        if (label) {
+            label.textContent = BYD.i18n.t(
+                partner && this._srcFront ? 'events.source_front' : 'events.source_360'
+            );
+        }
+        const delOne = document.getElementById('videoDeleteOneBtn');
+        if (delOne) delOne.hidden = !partner;
+    },
+
+    toggleSource() {
+        const rec = this._activeRecording;
+        const partner = rec && this._eventPartners(rec)[0];
+        if (!partner) return;
+        const player = document.getElementById('videoPlayer');
+        const offset = typeof partner.offsetSeconds === 'number'
+            ? partner.offsetSeconds
+            : ((partner.offsetMs || 0) / 1000);
+        const now = (player && player.currentTime) || 0;
+        const playing = player ? !player.paused : false;
+        this._srcFront = !this._srcFront;
+        const at = this._srcFront ? Math.max(0, now - offset) : Math.max(0, now + offset);
+        const file = this._sourceFile(rec);
+        const downloadBtn = document.getElementById('downloadBtn');
+        if (downloadBtn) {
+            downloadBtn.href = file.videoUrl;
+            downloadBtn.download = file.filename;
+        }
+        this._paintSource(rec);
+        if (player) {
+            player.addEventListener('loadedmetadata', () => {
+                player.currentTime = Math.min(at, player.duration || at);
+                if (playing) Promise.resolve(player.play()).catch(function() {});
+            }, { once: true });
+            player.src = file.videoUrl;
+            player.load();
+            this.loadTimeline(file, player);
+        }
+        const hint = document.getElementById('videoSourceHint');
+        clearTimeout(this._sourceHintTimer);
+        if (hint) hint.hidden = true;
+        if (hint && this._srcFront && now < offset && Math.round(offset - now) >= 1) {
+            hint.textContent = BYD.i18n.t(
+                'events.front_starts_later',
+                { seconds: Math.round(offset - now) }
+            );
+            hint.hidden = false;
+            this._sourceHintTimer = setTimeout(() => { hint.hidden = true; }, 2000);
+        }
+        this.showQuadrantBar();
+    },
+
+    async deleteVideoOnScreen() {
+        const rec = this._activeRecording;
+        if (!rec || !this._eventPartners(rec).length) return;
+        const file = this._sourceFile(rec);
+        const front = file !== rec;
+        // Only this front video is deleted; if it runs into the next event, that event loses its first seconds.
+        const overlap = front && !!file.overlapsNext;
+        const t = function(key) { return BYD.i18n.t(key); };
+        const ok = (BYD.utils && BYD.utils.confirmDialog)
+            ? await BYD.utils.confirmDialog({
+                title: t(front ? 'events.delete_front_only_title' : 'events.delete_360_only_title'),
+                body: t(front
+                    ? (overlap ? 'events.delete_front_only_body_overlap' : 'events.delete_front_only_body')
+                    : 'events.delete_360_only_body'),
+                confirmLabel: t('events.delete_video_confirm'),
+                cancelLabel: t('common.cancel'),
+                danger: true
+            })
+            : confirm(
+                t(front ? 'events.delete_front_only_title' : 'events.delete_360_only_title')
+                + '\n\n'
+                + t(front
+                    ? (overlap ? 'events.delete_front_only_body_overlap' : 'events.delete_front_only_body')
+                    : 'events.delete_360_only_body')
+            );
+        if (!ok) return;
+        this.closeVideo();
+        const toastFn = BYD.core && (BYD.core.toast || BYD.core.showToast);
+        try {
+            const res = await fetch(
+                file.deleteUrl || ('/api/recordings/' + encodeURIComponent(file.filename)),
+                { method: 'DELETE' }
+            );
+            const data = await res.json();
+            if (toastFn) {
+                toastFn.call(
+                    BYD.core,
+                    t(!data.success
+                        ? 'events.alert_delete_failed_generic'
+                        : (front ? 'events.toast_front_deleted' : 'events.toast_deleted')),
+                    data.success ? 'success' : 'error'
+                );
+            }
+        } catch (e) {
+            if (toastFn) toastFn.call(BYD.core, t('events.alert_delete_failed_generic'), 'error');
+        }
+        this._invalidatePlaceMemo();
+        await this.loadDatesWithRecordings();
+        await this.loadStorageStats();
+        await this.loadRecordings();
+    },
+
     playVideo(recordingKey) {
         const rec = this.findRecording(recordingKey);
         if (!rec) return;
+        this._activeRecordingKey = this.recordingKey(rec);
+        this._activeRecording = rec;
         
         document.getElementById('videoTitle').textContent = rec.filename;
         document.getElementById('videoDate').innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> ' + rec.dateFormatted;
         document.getElementById('videoTime').innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> ' + rec.timeFormatted;
         document.getElementById('videoSize').innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> ' + rec.sizeFormatted;
         
+        const file = this._sourceFile(rec);
         const downloadBtn = document.getElementById('downloadBtn');
-        downloadBtn.href = rec.videoUrl;
-        downloadBtn.download = rec.filename;
+        downloadBtn.href = file.videoUrl;
+        downloadBtn.download = file.filename;
         
         const player = document.getElementById('videoPlayer');
         this._cancelWatchedTimer();
@@ -1983,7 +2110,8 @@ BYD.events = {
         this._bindWatchedTracking(player);
         player.setAttribute('playsinline', '');
         player.setAttribute('webkit-playsinline', '');
-        player.src = rec.videoUrl;
+        player.src = file.videoUrl;
+        this._paintSource(rec);
         document.getElementById('videoModal').classList.add('active');
         player.load();
 
@@ -2033,14 +2161,26 @@ BYD.events = {
             player.oncanplay = null;
         };
 
-        // Load event-timeline marker overlay for this recording (the
+        // Load event-timeline marker overlay for the active video (the
         // scrubber itself stays visible even with no markers).
-        this.loadTimeline(rec, player);
+        this.loadTimeline(file, player);
     },
     
     closeVideo() {
         this._cancelWatchedTimer();
         this._watchActiveKey = null;
+        this._activeRecordingKey = null;
+        this._activeRecording = null;
+        this._srcFront = false;
+        clearTimeout(this._sourceHintTimer);
+        const sourceHint = document.getElementById('videoSourceHint');
+        if (sourceHint) sourceHint.hidden = true;
+        const sourceWrap = document.getElementById('videoPlayerWrap');
+        if (sourceWrap) sourceWrap.classList.remove('vp-front');
+        const sourceBtn = document.getElementById('videoSourceBtn');
+        if (sourceBtn) sourceBtn.hidden = true;
+        const delOneBtn = document.getElementById('videoDeleteOneBtn');
+        if (delOneBtn) delOneBtn.hidden = true;
         const player = document.getElementById('videoPlayer');
         player.pause();
         player.src = '';
@@ -2381,7 +2521,7 @@ BYD.events = {
             }
         } catch (e) {
             // Best-effort marker overlay; no events file is fine.
-            console.debug('No timeline data for', filename);
+            console.debug('No timeline data for', recording && recording.filename);
         }
     },
 

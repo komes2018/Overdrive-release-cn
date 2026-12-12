@@ -446,6 +446,16 @@ object RecordingsApiClient {
         return deleteRecording(recording.file.name, recording.file.absolutePath)
     }
 
+    /** Delete a single paired front dashcam partner clip without removing the 360° file. */
+    fun deletePartner(partner: RecordingFile.Partner): Boolean {
+        val delUrl = partner.deleteUrl?.takeIf { it.isNotEmpty() }
+            ?: partner.recordingId?.takeIf { it.isNotEmpty() }?.let { "/api/recordings/id/${enc(it)}" }
+        if (!delUrl.isNullOrEmpty()) {
+            return deleteRecordingUrl(absoluteUrl(delUrl), partner.filename)
+        }
+        return deleteRecording(partner.filename, partner.path.takeIf { it.isNotEmpty() })
+    }
+
     private fun deleteRecordingUrl(url: String, label: String): Boolean {
         return try {
             if (label.isEmpty() || label.contains("..") || label.contains("/")) {
@@ -752,6 +762,38 @@ object RecordingsApiClient {
         // adapter omits the badge.
         val storageType = rec.optString("storage").takeIf { it.isNotEmpty() }
 
+        val partnersArr = rec.optJSONArray("partners")
+        val partners = if (partnersArr != null && partnersArr.length() > 0) {
+            val list = ArrayList<RecordingFile.Partner>(partnersArr.length())
+            for (i in 0 until partnersArr.length()) {
+                val p = partnersArr.optJSONObject(i) ?: continue
+                val pName = p.optString("filename").takeIf { it.isNotEmpty() } ?: continue
+                val pPath = p.optString("path").ifEmpty { pName }
+                val pOffsetSec = p.optDouble("offsetSeconds", Double.NaN)
+                val pOffsetMs = if (p.has("offsetMs")) {
+                    p.optLong("offsetMs", 0L)
+                } else if (pOffsetSec.isFinite()) {
+                    kotlin.math.round(pOffsetSec * 1000.0).toLong()
+                } else {
+                    0L
+                }
+                list.add(
+                    RecordingFile.Partner(
+                        recordingId = p.optString("id").takeIf { it.isNotEmpty() },
+                        filename = pName,
+                        path = pPath,
+                        videoUrl = p.optString("videoUrl").takeIf { it.isNotEmpty() }?.let(::absoluteUrl),
+                        deleteUrl = p.optString("deleteUrl").takeIf { it.isNotEmpty() }?.let(::absoluteUrl),
+                        offsetMs = pOffsetMs,
+                        offsetSeconds = if (pOffsetSec.isFinite()) pOffsetSec else pOffsetMs / 1000.0,
+                        overlapsNext = p.optBoolean("overlapsNext", false)
+                    )
+                )
+            }
+            list
+        } else emptyList()
+        val overlapsNext = rec.optBoolean("overlapsNext", partners.any { it.overlapsNext })
+
         return RecordingFile(
             file = File(absPath),
             cameraId = cameraId,
@@ -781,7 +823,9 @@ object RecordingsApiClient {
             thumbnailUrl = thumbnailUrl?.let(::absoluteUrl),
             deleteUrl = rec.optString("deleteUrl").takeIf { it.isNotEmpty() }?.let(::absoluteUrl),
             eventUrl = rec.optString("eventUrl").takeIf { it.isNotEmpty() }?.let(::absoluteUrl),
-            available = rec.optBoolean("available", true)
+            available = rec.optBoolean("available", true),
+            partners = partners,
+            overlapsNext = overlapsNext
         )
     }
 

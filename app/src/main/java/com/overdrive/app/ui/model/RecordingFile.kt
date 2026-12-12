@@ -57,8 +57,24 @@ data class RecordingFile(
     val thumbnailUrl: String? = null,
     val deleteUrl: String? = null,
     val eventUrl: String? = null,
-    val available: Boolean = true
+    val available: Boolean = true,
+    // Dual-view 360° + dashcam front partners (#1656). Empty for standalone clips.
+    val partners: List<Partner> = emptyList(),
+    val overlapsNext: Boolean = false
 ) {
+    /** Factory-dashcam front partner aligned to this 360° event clip. */
+    data class Partner(
+        val recordingId: String? = null,
+        val filename: String,
+        val path: String,
+        val videoUrl: String? = null,
+        val deleteUrl: String? = null,
+        val offsetMs: Long = 0L,
+        val offsetSeconds: Double = 0.0,
+        val overlapsNext: Boolean = false
+    ) {
+        val playbackSource: String get() = videoUrl ?: path
+    }
     // Secondary constructor for MediaStore results
     constructor(
         file: File,
