@@ -1319,6 +1319,8 @@ public class HardwareEventRecorderGpu {
     static final long DRAINER_DEQUEUE_TIMEOUT_US = 50_000L;
     // Synchronous final drain in closeEventRecording keeps its short wait.
     static final long SYNC_DRAIN_DEQUEUE_TIMEOUT_US = 10_000L;
+    // Idle disk writer backstop only; stops interrupt the poll. Keep under WRITER_JOIN_MS.
+    static final long DISK_WRITER_IDLE_POLL_MS = 1_000L;
     // Set by each drainEncoderInternal pass, read by its caller (same thread).
     private boolean lastDrainPassWaitedInCodec;
     // Set by release() before its final stopDrainerThread() so any nested
@@ -5205,7 +5207,7 @@ public class HardwareEventRecorderGpu {
             final long maxIdleEmptySleepMs = 250L;
             while (drainerRunning) {
                 try {
-                    int drained = drainEncoderInternal(DRAINER_DEQUEUE_TIMEOUT_US);
+                    int drained = drainEncoderInternal(DRAINER_DEQUEUE_TIMEOUT_US, true);
                     if (drained > 0) {
                         // Real work flowed — reset backoff and skip sleep.
                         // Next iteration's blocking dequeue paces us.
@@ -5510,15 +5512,13 @@ public class HardwareEventRecorderGpu {
                     + " (continuing at default)");
             }
             logger.info("Disk writer thread started");
-            // SOTA: take(50ms) instead of poll()+sleep(4ms). The blocking take
-            // wakes the writer the instant the drainer pushes a packet, so the
-            // queue stays shallow and the encoder's input surface never fills.
-            // The 50 ms timeout is just a periodic liveness check so the loop
-            // can observe diskWriterRunning=false during teardown.
+            // Blocking poll: an offer wakes the writer at once. Stops clear
+            // diskWriterRunning then interrupt (stopDiskWriterThread), so the
+            // idle timeout is only a backstop; new stop paths must go through it.
             while (diskWriterRunning || !muxerWriteQueue.isEmpty()) {
                 MuxerPacket packet = null;
                 try {
-                    long pollTimeoutMs = (isWritingToFile || recording) ? 50L : 500L;
+                    long pollTimeoutMs = (isWritingToFile || recording) ? 50L : DISK_WRITER_IDLE_POLL_MS;
                     packet = muxerWriteQueue.pollFirst(pollTimeoutMs,
                             java.util.concurrent.TimeUnit.MILLISECONDS);
                     if (packet == null) continue;
@@ -5896,7 +5896,7 @@ public class HardwareEventRecorderGpu {
      *         not new frames produced by the encoder this tick).
      */
     private int drainEncoderInternal() {
-        return drainEncoderInternal(SYNC_DRAIN_DEQUEUE_TIMEOUT_US);
+        return drainEncoderInternal(SYNC_DRAIN_DEQUEUE_TIMEOUT_US, false);
     }
 
     /**
@@ -5911,7 +5911,7 @@ public class HardwareEventRecorderGpu {
             && waitedNs >= timeoutUs * 1000L / 2L;
     }
 
-    private int drainEncoderInternal(long firstDequeueTimeoutUs) {
+    private int drainEncoderInternal(long firstDequeueTimeoutUs, boolean oneFramePerPass) {
         lastDrainPassWaitedInCodec = false;
         if (encoder == null) {
             return 0;
@@ -6303,6 +6303,9 @@ public class HardwareEventRecorderGpu {
                     }
                 }
             }
+            // Drainer pass: one coded frame, then return; the next blocking dequeue
+            // returns at once if another is ready. Saves the empty dequeue each pass ended with.
+            if (oneFramePerPass && framesDrained > 0) break;
         }
         return framesDrained;
     }

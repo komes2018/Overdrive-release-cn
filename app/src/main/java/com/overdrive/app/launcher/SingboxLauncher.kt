@@ -143,66 +143,19 @@ class SingboxLauncher(
     
     private fun createConfigAndLaunch(callback: SingboxCallback) {
         callback.onLog("Creating sing-box config...")
-        
-        // VLESS Reality config for HTTP proxy on port 8119
-        // Updated for sing-box 1.12.0+ (removed deprecated geoip rules and legacy DNS format)
-        val config = """
-{
-  "log": { "level": "warn", "timestamp": true, "output": "$SINGBOX_LOG" },
-  "dns": {
-    "servers": [
-      { "tag": "google", "address": "tcp://8.8.8.8", "detour": "proxy" }
-    ],
-    "final": "google",
-    "strategy": "ipv4_only"
-  },
-  "inbounds": [
-    {
-      "type": "mixed",
-      "tag": "mixed-in",
-      "listen": "127.0.0.1",
-      "listen_port": $PROXY_PORT,
-      "sniff": true
-    }
-  ],
-  "outbounds": [
-    {
-      "type": "vless",
-      "tag": "proxy",
-      "server": "80.225.224.92",
-      "server_port": 443,
-      "uuid": "ce8591be-9fa8-4361-90f3-427e9b5e8b85",
-      "flow": "xtls-rprx-vision",
-      "tls": {
-        "enabled": true,
-        "server_name": "google.com",
-        "utls": { "enabled": true, "fingerprint": "chrome" },
-        "reality": {
-          "enabled": true,
-          "public_key": "fxNUGiLzVwAk89RgogDrMq2u4pzyWAe_wx8D2frOPAQ",
-          "short_id": "3ca47a3f8fb71e13"
-        }
-      }
-    },
-    { "type": "direct", "tag": "direct" }
-  ],
-  "route": {
-    "rules": [
-      { "protocol": "dns", "outbound": "proxy" }
-    ]
-  }
-}
-""".trimIndent()
-        
-        // Write config via shell
-        val escapedConfig = config.replace("\"", "\\\"").replace("\n", "\\n")
-        adbShellExecutor.execute(
+
+        // The main proxy's own config, avoiding hardcoded plaintext credentials.
+        val config = com.overdrive.app.daemon.GlobalProxyDaemon.buildConfig()
+
+        // The command carries proxy details, so it must not reach the log.
+        adbShellExecutor.executeSensitive(
             command = "echo '$config' > $SINGBOX_CONFIG_PATH",
+            description = "write sing-box config",
             callback = object : AdbShellExecutor.ShellCallback {
                 override fun onSuccess(output: String) {
                     launchSingboxInternal(callback)
                 }
-                
+
                 override fun onError(error: String) {
                     logManager.error(TAG, "Failed to write config: $error")
                     callback.onError("Failed to write config: $error")

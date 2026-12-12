@@ -303,6 +303,30 @@ public class ProxyHelper {
         return "true".equalsIgnoreCase(v) || "1".equals(v);
     }
 
+    static boolean isLoopbackHost(String host) {
+        if (host == null || host.isEmpty()) return false;
+        String h = host.toLowerCase(java.util.Locale.ROOT);
+        if (h.startsWith("[") && h.endsWith("]")) h = h.substring(1, h.length() - 1);
+        if (h.equals("localhost")) return true;
+        byte[] a = hostLiteral(h);
+        try {
+            return a != null && java.net.InetAddress.getByAddress(a).isLoopbackAddress();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static byte[] hostLiteral(String h) {
+        boolean v4 = h.matches("\\d{1,3}(\\.\\d{1,3}){3}");
+        boolean v6 = h.indexOf(':') >= 0 && h.matches("[0-9a-f:.]+");
+        if (!v4 && !v6) return null;
+        try {
+            return java.net.InetAddress.getByName(h).getAddress();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /**
      * Get a Java Proxy object for HTTP clients (OkHttp).
      * Returns Proxy.NO_PROXY if proxy is not available.

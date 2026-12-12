@@ -68,6 +68,9 @@ public class Safe {
             
             // Decode Base64 and decrypt
             byte[] decoded = Base64.decode(encrypted, Base64.NO_WRAP);
+            if (decoded == null) {
+                decoded = java.util.Base64.getDecoder().decode(encrypted);
+            }
             byte[] decrypted = cipher.doFinal(decoded);
             
             return new String(decrypted, "UTF-8");

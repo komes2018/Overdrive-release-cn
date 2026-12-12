@@ -738,6 +738,12 @@ public class SurveillanceApiHandler {
         // the user's own platform declaration.
         config.put("di5ParkedKeepAlive",
                 survConfig.optBoolean("di5ParkedKeepAlive", false));
+        // BYD100F (#1911): parked Surveillance opens the camera only with this experimental
+        // opt-in (default off). The row is shown only where the gate applies.
+        config.put("byd100fParkedSentrySupported",
+                com.overdrive.app.camera.DiLink100Platform.isByd100f());
+        config.put("byd100fParkedSentry", survConfig.optBoolean(
+                com.overdrive.app.camera.Byd100fParkedSentryGate.KEY_OPT_IN, false));
         // DiLink 5 QNX common-network keep-alive (Experimental). Shown only when
         // the firmware exposes the QnxMessage service.
         config.put("di5QnxNetworkKeepAlive",
@@ -1717,6 +1723,34 @@ public class SurveillanceApiHandler {
                 CameraDaemon.log("DI5 parked keep-alive (Experimental) set to: "
                         + parkedKeepAlive
                         + " (acc_sentry_daemon applies it on its next parked tick)");
+            }
+
+            // BYD100F parked Surveillance opt-in (#1911, Experimental).
+            if (configJson.has(com.overdrive.app.camera.Byd100fParkedSentryGate.KEY_OPT_IN)) {
+                Object raw = configJson.opt(
+                        com.overdrive.app.camera.Byd100fParkedSentryGate.KEY_OPT_IN);
+                if (!(raw instanceof Boolean)) {
+                    HttpResponse.sendJsonError(out,
+                            "BYD100F parked surveillance setting must be a boolean");
+                    return;
+                }
+                boolean optIn = (Boolean) raw;
+                boolean persisted =
+                        com.overdrive.app.config.UnifiedConfigManager.updateValues(
+                                "surveillance",
+                                java.util.Collections.singletonMap(
+                                        com.overdrive.app.camera.Byd100fParkedSentryGate.KEY_OPT_IN,
+                                        optIn));
+                if (!persisted) {
+                    CameraDaemon.log("Failed to persist "
+                            + com.overdrive.app.camera.Byd100fParkedSentryGate.KEY_OPT_IN
+                            + "=" + optIn);
+                    HttpResponse.sendJsonError(out,
+                            "Failed to save BYD100F parked surveillance setting");
+                    return;
+                }
+                CameraDaemon.log("BYD100F parked surveillance opt-in (Experimental, #1911) set to: "
+                        + optIn + " (applies from the next switch-off)");
             }
 
             // HV-battery SoC surveillance cutoff (%). Routed to the "power"
