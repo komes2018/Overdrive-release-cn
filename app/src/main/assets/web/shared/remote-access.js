@@ -22,7 +22,7 @@ var RemoteAccess = (function () {
     var fields = [
         'raDeviceSelect', 'raNearThreshold', 'raAwayThreshold', 'raMedianSeconds',
         'raDwellSeconds', 'raCooldownSeconds', 'raNearWindowSeconds', 'raNearDwellSeconds', 'raLearningMode',
-        'raUnlockOnArrival', 'raLockOnDeparture', 'raKeepBluetoothOn',
+        'raUnlockOnArrival', 'raLockOnDeparture', 'raSealion7RequireAwayBeforeDisconnect', 'raKeepBluetoothOn',
         'raNotifyPush', 'raNotifyTelegram', 'raAdvancedMode', 'raUnlockTrigger', 'raKeyFobEnabled', 'raKeyFobLockEnabled',
         'raRestrictLockSafeZones', 'raRestrictUnlockSafeZones', 'raParkedBluetoothSafeZones', 'raParkedPhoneAudioOff'
     ];
@@ -136,6 +136,7 @@ var RemoteAccess = (function () {
         el('raKeyFobEnabled').checked = config.keyFobEnabled === true;
         el('raKeyFobLockEnabled').checked = config.keyFobEnabled === true && config.keyFobLockEnabled === true;
         el('raLockOnDeparture').checked = !!config.lockEnabled;
+        el('raSealion7RequireAwayBeforeDisconnect').checked = config.sealion7RequireAwayBeforeDisconnect === true;
         el('raRestrictLockSafeZones').checked = config.restrictLockToOutsideSafeZones === true;
         el('raRestrictUnlockSafeZones').checked = config.restrictUnlockToOutsideSafeZones === true;
         el('raParkedBluetoothSafeZones').checked = config.parkedBluetoothSafeZoneEnabled === true;
@@ -507,6 +508,9 @@ var RemoteAccess = (function () {
         config.notifyPush = el('raNotifyPush').checked;
         config.notifyTelegram = el('raNotifyTelegram').checked;
         config.advancedMode = el('raAdvancedMode').checked;
+        if (sealion7WalkAwayOffered()) {
+            config.sealion7RequireAwayBeforeDisconnect = el('raSealion7RequireAwayBeforeDisconnect').checked;
+        }
         config.phones = state.phones.map(copy);
         if (!config.advancedMode) {
             // Basic mode runs server defaults while retaining the user's
@@ -581,6 +585,9 @@ var RemoteAccess = (function () {
             !el('raUnlockOnArrival').checked && !el('raRestrictUnlockSafeZones').checked;
         el('raParkedBluetoothSafeZones').disabled = !state.ready || state.saving;
         el('raParkedPhoneAudioOff').disabled = !state.ready || state.saving;
+        var sealion7WalkAway = sealion7WalkAwayOffered();
+        el('raSealion7WalkAwayRule').hidden = !sealion7WalkAway;
+        el('raSealion7RequireAwayBeforeDisconnect').disabled = !state.ready || state.saving || !sealion7WalkAway;
         text('raKeyFobLockDetail', !supports('keyFob') || !supports('keyFobLock') ?
             tr('keyfob_lock_unsupported', '当前车型不支持钥匙远离落锁检测。可关闭已保存的规则。') :
             !fobDraft ? tr('keyfob_lock_requires_detection', '请先在上方启用“车钥匙靠近感知”以使用离车落锁功能。且必须同时开启“离车自动落锁”。') :
@@ -601,12 +608,17 @@ var RemoteAccess = (function () {
             (fob ? tr('phone_trigger_prefix', '手机：') + ' ' : '') + hint + (fob ? ' ' + fobHint : ''));
         text('raLockRuleDetail', lockRuleDetail(phones, fobLock));
     }
+    function sealion7WalkAwayOffered() {
+        return !!(state.status && state.status.capabilities && state.status.capabilities.sealion7WalkAwaySupported === true);
+    }
     function lockRuleDetail(phones, fobLock) {
         if (fobLock) return phones ?
             tr('lock_phone_fob_detail', '所有启用的手机必须全部处于远离状态且确认钥匙已远离。周围有信号或状态未知将阻止落锁。执行前会自动校验电源与车门闭合状态。') :
             tr('lock_fob_detail', '确认车钥匙远离后落锁。未知信号将阻止落锁。执行前会自动校验电源与车门闭合状态。');
-        return phones ?
-            tr('lock_phone_detail', '所有启用的手机必须全部处于远离状态。靠近、未知或断开连接将阻止落锁。注意：蓝牙无法检测车内是否遗留乘客或钥匙。') :
+        var requireAway = sealion7WalkAwayOffered() && el('raSealion7RequireAwayBeforeDisconnect').checked;
+        return phones ? (requireAway ?
+            tr('sealion7_walk_away_lock_detail', '每部活跃手机都必须有新鲜的“远离”信号。仅在检测到远离信号后再断开连接，方确认为离车。') :
+            tr('lock_phone_detail', '所有启用的手机必须全部处于远离状态。靠近、未知或断开连接将阻止落锁。注意：蓝牙无法检测车内是否遗留乘客或钥匙。')) :
             tr('lock_no_sources', '离车落锁未激活。请启用已授权手机或开启钥匙远离落锁。');
     }
     function toggleKeyFob() {
@@ -691,6 +703,7 @@ var RemoteAccess = (function () {
             profile_unavailable: tr('reason_profile_unavailable', '当前车型不支持蓝牙回连'),
             connected: tr('reason_connected', '手机已恢复连接 · 等待最新信号'),
             stopped: tr('reason_stopped', '手机重连已停止'),
+            disconnected_without_recent_away_signal: tr('phone_disconnection_without_away', '手机未检测到连续远离信号即断开，离车自动落锁已暂停。'),
             unexpected_profile: tr('reason_unexpected_profile', '手机重连服务异常不可用')
         };
         return reasons[reason] || String(reason || tr('reason_waiting_fresh', '等待最新读数')).replace(/_/g, ' ');
@@ -1428,6 +1441,9 @@ var RemoteAccess = (function () {
             changes.restrictUnlockToOutsideSafeZones = pending.restrictUnlockToOutsideSafeZones;
             changes.parkedBluetoothSafeZoneEnabled = pending.parkedBluetoothSafeZoneEnabled;
             changes.parkedPhoneAudioOff = pending.parkedPhoneAudioOff;
+            if (sealion7WalkAwayOffered()) {
+                changes.sealion7RequireAwayBeforeDisconnect = pending.sealion7RequireAwayBeforeDisconnect;
+            }
             changes.proximitySafeZoneIds = pending.proximitySafeZoneIds;
             changes.phones = pending.phones;
             changes.nearThreshold = pending.nearThreshold; changes.awayThreshold = pending.awayThreshold;

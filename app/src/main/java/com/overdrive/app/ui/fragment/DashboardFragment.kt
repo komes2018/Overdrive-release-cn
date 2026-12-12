@@ -2045,6 +2045,9 @@ class DashboardFragment : Fragment() {
             "sealion7" -> getString(R.string.vehicle_model_sealion7)
             "shark" -> getString(R.string.vehicle_model_shark)
             "sealu", "seal-u" -> getString(R.string.vehicle_model_sealu)
+            "seal6ev", "seal6-ev", "seal-6-ev" -> getString(R.string.vehicle_model_seal6ev)
+            "destroyer", "destroyer05", "king", "kinggs", "king-gs" ->
+                getString(R.string.vehicle_model_destroyer)
             else -> modelId.replaceFirstChar { it.uppercase() }
         }
     }

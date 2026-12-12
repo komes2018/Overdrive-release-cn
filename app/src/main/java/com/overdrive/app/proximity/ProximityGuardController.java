@@ -73,20 +73,20 @@ public class ProximityGuardController implements ProximityRadarMonitor.TriggerCa
         
         // Load config
         this.config = loadConfig();
-        
-        // Create components
-        this.radarMonitor = new ProximityRadarMonitor(context, config.getTriggerLevel());
-        this.radarMonitor.setCallback(this);
-        
-        this.recordingHandler = new ProximityRecordingHandler(pipeline);
-        
-        // Create scheduler for post-record timer
+
+        // Create scheduler for post-record timer and off-SDK-thread radar trigger callbacks
         this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "ProximityPostRecordTimer");
             t.setDaemon(true);
             return t;
         });
-        
+
+        // Create components
+        this.radarMonitor = new ProximityRadarMonitor(context, config.getTriggerLevel(), scheduler);
+        this.radarMonitor.setCallback(this);
+
+        this.recordingHandler = new ProximityRecordingHandler(pipeline);
+
         logger.info("ProximityGuardController initialized: " + config.toString());
     }
     
@@ -241,7 +241,12 @@ public class ProximityGuardController implements ProximityRadarMonitor.TriggerCa
     // ==================== TRIGGER CALLBACKS ====================
     
     @Override
-    public synchronized void onProximityTrigger(int area, int state, String level) {
+    public synchronized void onProximityTrigger(long session, int area, int state, String level) {
+        // Edges are queued in order; one queued before stop()/start() belongs to the old session.
+        if (!radarMonitor.isSession(session)) {
+            logger.debug("Ignoring stale proximity trigger: area=" + area);
+            return;
+        }
         logger.info("onProximityTrigger: state=" + currentState + " area=" + area + " level=" + level);
 
         // Sticky escalation flag — once RED is seen during a recording, it
@@ -282,7 +287,12 @@ public class ProximityGuardController implements ProximityRadarMonitor.TriggerCa
     }
     
     @Override
-    public synchronized void onProximitySafe() {
+    public synchronized void onProximitySafe(long session) {
+        // Edges arrive in order: a trigger queued after this one cancels the countdown it starts.
+        if (!radarMonitor.isSession(session)) {
+            logger.debug("Ignoring stale proximity safe");
+            return;
+        }
         logger.info("onProximitySafe: state=" + currentState);
         
         if (currentState == State.RECORDING) {

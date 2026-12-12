@@ -17,6 +17,14 @@ import java.util.Locale;
 public final class BatteryChemistryMetadata {
     private static final double NOMINAL_KWH_TOLERANCE = 0.11;
 
+    /**
+     * BYD's appointed national distributors, by exact host: their brochures are BYD's own
+     * specification sheets for markets byd.com does not publish (#2095: the Malaysian Seal 6).
+     * Exact hosts only, never a suffix: a distributor's other subdomains are not covered.
+     */
+    private static final java.util.Set<String> DISTRIBUTOR_HOSTS =
+            java.util.Collections.singleton("byd.simemotors.my");
+
     private BatteryChemistryMetadata() {}
 
     public static String resolve(JSONObject manifest, JSONObject model) {
@@ -65,7 +73,8 @@ public final class BatteryChemistryMetadata {
             URL url = new URL(raw);
             if (!"https".equalsIgnoreCase(url.getProtocol())) return false;
             String host = url.getHost().toLowerCase(Locale.US);
-            return "byd.com".equals(host) || host.endsWith(".byd.com");
+            return "byd.com".equals(host) || host.endsWith(".byd.com")
+                    || DISTRIBUTOR_HOSTS.contains(host);
         } catch (Exception ignored) {
             return false;
         }

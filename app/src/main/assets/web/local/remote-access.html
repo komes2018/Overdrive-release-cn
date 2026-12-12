@@ -8,7 +8,7 @@
     <script src="../shared/theme.js?v=9"></script>
     <script src="../shared/app-shell.js?v=13"></script>
     <link rel="stylesheet" href="../shared/styles.css?v=36">
-    <link rel="stylesheet" href="../shared/remote-access.css?v=9">
+    <link rel="stylesheet" href="../shared/remote-access.css?v=10">
 </head>
 <body>
     <div class="app-layout">
@@ -186,6 +186,11 @@
                                 <span class="ra-switch"><input type="checkbox" id="raLockOnDeparture"><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
                             </label>
                         </div>
+                        <label class="ra-rule ra-sealion7-walk-away-rule" id="raSealion7WalkAwayRule" hidden>
+                            <span class="ra-rule-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 19h2m2-4h2m2-4h2m2-4h2M4 5l15 15"/></svg></span>
+                            <span class="ra-rule-copy"><strong id="raSealion7WalkAwayTitle" data-i18n="remote_access.sealion7_walk_away">断连落锁前需先检测到远离信号</strong><span id="raSealion7WalkAwayDetail" data-i18n="remote_access.sealion7_walk_away_desc">海狮 07 实验性选项：请在高级模式下校准靠近/远离阈值。处于远离状态的时间与断连确认时间会合并计入落锁确认时长。强信号下直接断连不会触发自动落锁。</span></span>
+                            <span class="ra-switch"><input type="checkbox" id="raSealion7RequireAwayBeforeDisconnect" aria-labelledby="raSealion7WalkAwayTitle" aria-describedby="raSealion7WalkAwayDetail" disabled><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                        </label>
                         <div class="ra-unlock-trigger">
                             <label class="ra-field"><span data-i18n="remote_access.unlock_trigger">解锁触发条件</span>
                                 <select id="raUnlockTrigger" aria-describedby="raUnlockTriggerHint" disabled>
@@ -284,7 +289,7 @@
     <div id="toastContainer" class="toast-container"></div>
     <script src="../shared/auth.js"></script>
     <script src="../shared/core.js?v=23"></script>
-    <script src="../shared/remote-access.js?v=16"></script>
+    <script src="../shared/remote-access.js?v=17"></script>
     <script>
         function toggleSidebar() {
             var sidebar = document.getElementById('sidebar');

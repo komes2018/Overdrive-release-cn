@@ -139,6 +139,8 @@ public class Automations {
         runIsolatedStartupStep("time poller", () -> TimeEvent.refresh());
         runIsolatedStartupStep("network poller",
                 () -> com.overdrive.app.automation.condition.NetworkEvent.refresh());
+        runIsolatedStartupStep("bluetooth poller",
+                () -> com.overdrive.app.automation.condition.BluetoothEvent.refresh());
         runIsolatedStartupStep("turn-signal poller",
                 () -> com.overdrive.app.automation.condition.TurnSignalEvent.refresh());
         runIsolatedStartupStep("drive-mode poller",
@@ -551,6 +553,45 @@ public class Automations {
     /** True while the current thread is executing inside {@link #runSilentSeed(Runnable)}. */
     public static boolean isSilentSeedActive() {
         return Boolean.TRUE.equals(SILENT_SEED.get());
+    }
+
+    private static final ThreadLocal<java.util.ArrayDeque<Object[]>> DEFERRED_DELIVERY =
+            new ThreadLocal<>();
+
+    /**
+     * Publish several keys as ONE observation: every store (and its delivered mark) commits
+     * first, trigger evaluation runs afterwards.
+     */
+    public static void publishTogether(Runnable publishes) {
+        if (publishes == null) return;
+        if (DEFERRED_DELIVERY.get() != null) {
+            publishes.run();
+            return;
+        }
+        java.util.ArrayDeque<Object[]> pending = new java.util.ArrayDeque<>();
+        DEFERRED_DELIVERY.set(pending);
+        try {
+            publishes.run();
+        } finally {
+            DEFERRED_DELIVERY.remove();
+            for (Object[] delivery : pending) {
+                EventData key = (EventData) delivery[0];
+                try {
+                    stateChanged(key, (Value) delivery[1]);
+                } catch (Throwable t) {
+                    logger.error("Deferred trigger delivery failed for " + key + ": " + t);
+                }
+            }
+        }
+    }
+
+    private static void deliver(EventData key, Value oldForEdge) {
+        java.util.ArrayDeque<Object[]> pending = DEFERRED_DELIVERY.get();
+        if (pending != null) {
+            pending.add(new Object[] {key, oldForEdge});
+        } else {
+            stateChanged(key, oldForEdge);
+        }
     }
 
     /**
@@ -1861,7 +1902,7 @@ public class Automations {
             oldForEdge = previous[0] != null ? previous[0] : value;
         }
         if (fire) {
-            stateChanged(key, oldForEdge);
+            deliver(key, oldForEdge);
         }
     }
 
@@ -1927,18 +1968,15 @@ public class Automations {
                 // and survives a daemon-only restart (the relay won't re-send otherwise).
                 if ("on".equals(value) || "off".equals(value)) {
                     update(com.overdrive.app.automation.condition.BydEvent.BT_STATE, value, true);
+                    com.overdrive.app.automation.condition.BluetoothEvent.noteAppRelay(event, value);
                     return true;
                 }
                 return false;
             case "btDeviceName":
-                // Connected-device friendly name from the same relay ("" when nothing is
-                // connected). Free-text (bounded) — a name can be any string, so the only
-                // validation is a length cap; null is coerced to "" so a name-match
-                // condition sees a stable value rather than "unseen". forceStore: same
-                // rationale as btState.
                 if (value == null) value = "";
                 if (value.length() > 64) value = value.substring(0, 64);
                 update(com.overdrive.app.automation.condition.BydEvent.BT_DEVICE_NAME, value, true);
+                com.overdrive.app.automation.condition.BluetoothEvent.noteAppRelay(event, value);
                 return true;
             case "btRssi":
                 // Connected Bluetooth RSSI from BluetoothStateMonitor. Empty value expires the
@@ -2491,11 +2529,10 @@ public class Automations {
         runIsolatedStartupStep("saved automation load", Automations::loadFromFile);
         runIsolatedStartupStep("action-group load", ActionGroups::loadFromFile);
 
-        // NOTE: btState / btDeviceName are NOT polled here. Bluetooth can't be read
-        // reliably from the daemon (UID 2000) — Bluetooth is only readable from a normal
-        // app process, not the shell-UID daemon. The app-process BluetoothStateMonitor
-        // watches ACL connect/disconnect and relays those events to the daemon via
-        // Automations.publishExternalEvent, exactly like callState.
+        // btState / btDeviceName come first from the app-process BluetoothStateMonitor
+        // (broadcasts and profile proxies, which the shell-UID daemon can't have), relayed via
+        // publishExternalEvent like callState. BluetoothEvent's conditional poll reads
+        // adapter-level client-profile states as backup when the app process is not running.
 
         // Door callbacks are event-driven and stay subscribed. Every periodic source below is
         // configuration-driven: no enabled reference means no scheduled task and no parked

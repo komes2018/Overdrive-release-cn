@@ -1997,6 +1997,8 @@
     <string name="vehicle_model_sealion7">BYD Sealion 7</string>
     <string name="vehicle_model_shark">BYD Shark</string>
     <string name="vehicle_model_sealu">BYD Seal U</string>
+    <string name="vehicle_model_seal6ev">BYD Seal 6 EV / Qin L EV</string>
+    <string name="vehicle_model_destroyer">BYD King GS / Destroyer 05</string>
     <string name="camera_label_numbered">Camera %1$d</string>
     <string name="soh_dialog_calib_format">calib %1$.1f%%</string>
     <string name="soh_dialog_source_oem">OEM</string>

@@ -1,11 +1,11 @@
 /**
  * Diagnostics — per-daemon log send (braveheart only).
  *
- * On the About page, queries /api/logs/available. If the backend reports log
- * upload is configured (braveheart build with a Cloudflare Worker URL baked
- * in), reveals the #diagSection and renders one row per daemon. Tapping a row
+ * On the About page, queries /api/logs/available. When upload and/or download
+ * is available, reveals the #diagSection and renders one row per daemon. Send
  * POSTs /api/logs/upload?daemon=<key>, which uploads the (redacted) log to the
- * Worker and returns a short code shown for the user to share.
+ * Worker and returns a short code shown for the user to share. Each row also
+ * offers GET /api/logs/download?daemon=<key> to save the same redacted bundle.
  *
  * ES5-only (Chrome 58 head unit): var + string concat + fetch(). POST uses
  * fetch (the WebView eats XHR write bodies). No flex `gap`.
@@ -31,11 +31,14 @@
         if (STYLE_INJECTED) return;
         STYLE_INJECTED = true;
         var css =
-            '.diag-row{display:flex;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border-subtle);cursor:pointer;color:var(--text-primary);}' +
+            '.diag-row{display:flex;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border-subtle);color:var(--text-primary);}' +
             '.diag-row:last-child{border-bottom:0;}' +
             '.diag-row:hover{background:var(--bg-hover);}' +
             '.diag-row .diag-name{flex:1;font-size:15px;}' +
-            '.diag-row .diag-act{font-size:13px;color:var(--text-secondary);}' +
+            '.diag-row .diag-actions{flex-shrink:0;display:flex;align-items:center;margin-left:12px;}' +
+            '.diag-btn{display:inline-block;padding:7px 12px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--text-primary);font-size:13px;font-weight:600;font-family:inherit;cursor:pointer;white-space:nowrap;}' +
+            '.diag-btn + .diag-btn{margin-left:8px;}' +
+            '.diag-btn.busy{opacity:0.6;pointer-events:none;}' +
             '.diag-row.busy{opacity:0.6;pointer-events:none;}' +
             '.diag-code{font-family:ui-monospace,monospace;font-size:18px;font-weight:700;letter-spacing:1px;color:var(--brand-primary);}';
         var s = document.createElement('style');
@@ -53,29 +56,79 @@
         return names[key] || key;
     }
 
-    function uploadDaemon(rowEl, key) {
+    function filenameFromDisposition(header, fallback) {
+        if (!header) return fallback;
+        var m = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(header);
+        if (!m || !m[1]) return fallback;
+        try { return decodeURIComponent(m[1].replace(/"/g, '')); } catch (e) { return m[1]; }
+    }
+
+    function downloadDaemon(btn, key) {
+        if (btn.className.indexOf('busy') >= 0) return;
+        var oldLabel = btn.textContent;
+        btn.className = 'diag-btn busy';
+        btn.textContent = t('logs.downloading', 'Downloading…');
+        var url = '/api/logs/download?daemon=' + encodeURIComponent(key);
+        fetch(url, { method: 'GET', credentials: 'same-origin' })
+            .then(function (r) {
+                return r.text().then(function (txt) {
+                    if (!r.ok) {
+                        var res = null;
+                        try { res = txt ? JSON.parse(txt) : null; } catch (e) {}
+                        throw new Error((res && res.error) || ('HTTP ' + r.status));
+                    }
+                    var disp = r.headers && r.headers.get ? r.headers.get('Content-Disposition') : null;
+                    var name = filenameFromDisposition(disp, 'overdrive-' + key + '-log.txt');
+                    var blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+                    var objUrl = URL.createObjectURL(blob);
+                    var a = document.createElement('a');
+                    a.href = objUrl;
+                    a.download = name;
+                    a.style.display = 'none';
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(objUrl);
+                });
+            })
+            .then(function () {
+                btn.className = 'diag-btn';
+                btn.textContent = oldLabel;
+                toast(t('logs.download_started', 'Download started'), 'success');
+            })
+            .catch(function (e) {
+                btn.className = 'diag-btn';
+                btn.textContent = oldLabel;
+                toast(t('logs.download_failed', 'Download failed') + ': ' + ((e && e.message) || t('errors.network', 'Network error')), 'error');
+            });
+    }
+
+    function uploadDaemon(btn, rowEl, key) {
         if (rowEl.className.indexOf('busy') >= 0) return;
         rowEl.className = 'diag-row busy';
-        var act = rowEl.querySelector('.diag-act');
-        if (act) act.textContent = t('logs.uploading', 'Uploading…');
+        var oldLabel = btn.textContent;
+        btn.className = 'diag-btn busy';
+        btn.textContent = t('logs.uploading', 'Uploading…');
 
         fetch('/api/logs/upload?daemon=' + encodeURIComponent(key), { method: 'POST' })
             .then(function (r) { return r.text().then(function (txt) { return { ok: r.ok, body: txt }; }); })
             .then(function (resp) {
                 rowEl.className = 'diag-row';
+                btn.className = 'diag-btn';
                 var res = null;
                 try { res = resp.body ? JSON.parse(resp.body) : null; } catch (e) {}
                 if (!res || res.error || !res.code) {
-                    if (act) act.textContent = t('logs.send', 'Send');
+                    btn.textContent = oldLabel;
                     toast(t('logs.upload_failed', 'Upload failed') + ': ' + ((res && res.error) || ('HTTP ' + (resp.ok ? '?' : 'error'))), 'error');
                     return;
                 }
-                if (act) act.textContent = '✓';
+                btn.textContent = '✓';
                 showCode(prettyName(key), res.code);
             })
             .catch(function (e) {
                 rowEl.className = 'diag-row';
-                if (act) act.textContent = t('logs.send', 'Send');
+                btn.className = 'diag-btn';
+                btn.textContent = oldLabel;
                 toast(t('logs.upload_failed', 'Upload failed') + ': ' + ((e && e.message) || t('errors.network', 'Network error')), 'error');
             });
     }
@@ -145,7 +198,7 @@
         document.body.appendChild(bg);
     }
 
-    function render(daemons) {
+    function render(daemons, uploadAvailable, downloadAvailable) {
         var list = $('diagDaemonList');
         var section = $('diagSection');
         if (!list || !section) return;
@@ -157,12 +210,36 @@
                 var name = document.createElement('span');
                 name.className = 'diag-name';
                 name.textContent = prettyName(key);
-                var act = document.createElement('span');
-                act.className = 'diag-act';
-                act.textContent = t('logs.send', 'Send');
+
+                var actions = document.createElement('div');
+                actions.className = 'diag-actions';
+
+                if (uploadAvailable) {
+                    var sendBtn = document.createElement('button');
+                    sendBtn.type = 'button';
+                    sendBtn.className = 'diag-btn';
+                    sendBtn.textContent = t('logs.send', 'Send');
+                    sendBtn.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                        uploadDaemon(sendBtn, row, key);
+                    });
+                    actions.appendChild(sendBtn);
+                }
+
+                if (downloadAvailable) {
+                    var dlBtn = document.createElement('button');
+                    dlBtn.type = 'button';
+                    dlBtn.className = 'diag-btn';
+                    dlBtn.textContent = t('logs.download', 'Download to phone');
+                    dlBtn.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                        downloadDaemon(dlBtn, key);
+                    });
+                    actions.appendChild(dlBtn);
+                }
+
                 row.appendChild(name);
-                row.appendChild(act);
-                row.addEventListener('click', function () { uploadDaemon(row, key); });
+                row.appendChild(actions);
                 list.appendChild(row);
             })(daemons[i]);
         }
@@ -171,9 +248,15 @@
 
     function init() {
         fetch('/api/logs/available').then(function (r) { return r.json(); }).then(function (res) {
-            if (!res || !res.available || !res.daemons || !res.daemons.length) return; // hidden on non-braveheart
+            if (!res || !res.daemons || !res.daemons.length) return;
+            var uploadAvailable = !!res.available;
+            // The car app's WebView has no download handler (its Daemons screen saves logs itself).
+            var inCarApp = typeof window.AndroidBridge !== 'undefined'
+                || document.documentElement.getAttribute('data-android-embed') === '1';
+            var downloadAvailable = res.downloadAvailable === true && !inCarApp;
+            if (!uploadAvailable && !downloadAvailable) return;
             injectStyles();
-            render(res.daemons);
+            render(res.daemons, uploadAvailable, downloadAvailable);
         }).catch(function () { /* endpoint missing on old daemon — stay hidden */ });
     }
 

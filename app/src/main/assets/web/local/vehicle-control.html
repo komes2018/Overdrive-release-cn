@@ -457,7 +457,7 @@
                                 </div>
                             </div>
                             <div class="vc-window-row vc-window-row-wide">
-                                <div class="vc-window-label"><span class="label-area" data-i18n="vehicle.all_windows">全部车窗</span></div>
+                                <div class="vc-window-label"><span class="label-area" data-i18n="vehicle.all_windows">全部车窗</span><span class="label-pct" id="winLabel_all">—</span></div>
                                 <div class="vc-window-presets">
                                     <button class="vc-preset" id="btnWinAllClose" title="四门车窗全关">0%</button>
                                     <button class="vc-preset" id="btnWinAllOpen" title="四门车窗全开">100%</button>
@@ -687,7 +687,7 @@
                 '../shared/vendor/gsap.min.js?v=12'
             ];
             var chain = window.VC_LITE ? [] : window.VC_VENDOR_CHAIN.slice();
-            chain.push('../shared/vehicle-control.js?v=vclite32');
+            chain.push('../shared/vehicle-control.js?v=vclite33');
             for (var i = 0; i < chain.length; i++) {
                 var s = document.createElement('script');
                 s.src = chain[i];

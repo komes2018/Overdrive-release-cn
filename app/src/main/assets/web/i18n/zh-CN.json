@@ -2801,6 +2801,10 @@
         "section_title": "诊断",
         "section_sub": "遇到问题？在此上传守护进程的日志 — 你将获得一个简短的提取码，然后在 Discord、GitHub Issues 或 WhatsApp 上把它分享给我们，并说明出现了什么问题。",
         "send": "发送",
+        "download": "下载到手机",
+        "downloading": "正在下载…",
+        "download_started": "已开始下载",
+        "download_failed": "下载失败",
         "uploading": "正在上传…",
         "upload_failed": "上传失败",
         "uploaded_title": "日志已上传",
@@ -5025,7 +5029,11 @@
         "safe_zones_choose_required": "开启安全区域限制前，请至少选择一个安全地点。",
         "parked_phone_audio_off": "驻车时保持通话与音乐留在手机端",
         "parked_phone_audio_off_desc": "实验性功能。车辆熄火驻车时，用于近场感应的蓝牙连接会拒接通话音频并断开媒体音频，从而让来电与音乐留在手机端播放。车辆通电后两者均会自动恢复。部分手机仍可能在车内响铃。",
-        "parked_bluetooth_audio_warning": "开启后，驻车期间蓝牙通话与媒体可能保持连接，无线手机互联也可能保持活动状态。手机近场感应需要维持实时蓝牙连接，音频与互联功能不会单独暂停。"
+        "parked_bluetooth_audio_warning": "开启后，驻车期间蓝牙通话与媒体可能保持连接，无线手机互联也可能保持活动状态。手机近场感应需要维持实时蓝牙连接，音频与互联功能不会单独暂停。",
+        "sealion7_walk_away": "断连落锁前需先检测到远离信号",
+        "sealion7_walk_away_desc": "海狮 07 实验性选项：请在高级模式下校准靠近与远离阈值。处于远离状态的时间与断连确认时间会合并计入落锁确认时长。强信号下直接断连不会触发自动落锁。",
+        "sealion7_walk_away_lock_detail": "每部活跃手机都必须有新鲜的“远离”信号。仅在检测到远离信号后再断开连接，方确认为离车。",
+        "phone_disconnection_without_away": "手机未检测到连续远离信号即断开，离车自动落锁已暂停。"
     },
     "widgets": {
         "page_title": "桌面微件",
