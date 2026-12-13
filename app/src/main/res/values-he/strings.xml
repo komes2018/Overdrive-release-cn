@@ -965,7 +965,7 @@
     <string name="vehicle_dialog_capacity_suffix">קוט\"ש</string>
     <string name="vehicle_dialog_capacity_helper">15 עד 120 kWh. השאר לשימוש בברירת המחדל של הדגם.</string>
     <string name="vehicle_dialog_model_label">דגם</string>
-    <string name="vehicle_model_seagull">BYD Seagull</string>
+    <string name="vehicle_model_seagull">Seagull</string>
     <string name="vehicle_dialog_save">שמור</string>
     <string name="vehicle_dialog_reset">איפוס לזיהוי אוטומטי</string>
     <string name="vehicle_dialog_detection">זיהוי: %1$s</string>

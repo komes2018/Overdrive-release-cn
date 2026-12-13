@@ -297,11 +297,13 @@
     <string name="setup_language_body">Defaults to your head unit\'s language. Tap to choose a different one for the OverDrive app and the web tunnel.</string>
     <string name="setup_language_button">Choose Language</string>
     <string name="setup_autostart_title">Disable Auto-Start Restriction</string>
-    <string name="setup_autostart_body">Tap below to open BYD Auto-Start. Find OverDrive in the list and uncheck the box. BYD wipes this on every install — you\'ll redo it after updates.</string>
+    <string name="setup_autostart_body">Tap below to open BYD Auto-Start and scroll to OverDrive so you can toggle it manually. BYD resets this on every install — you\'ll redo it after updates.</string>
     <string name="setup_autostart_button">Open BYD Auto-Start</string>
-    <string name="setup_autostart_enabling">Enabling autostart…</string>
+    <string name="setup_autostart_enabling">Locating OverDrive…</string>
     <string name="setup_autostart_enabled">Autostart enabled ✓</string>
-    <string name="setup_autostart_failed">Couldn\'t enable autostart automatically — opening BYD Auto-Start so you can do it by hand.</string>
+    <string name="setup_autostart_located">Located OverDrive — please toggle auto-start manually.</string>
+    <string name="setup_autostart_opened">Opened BYD Auto-Start — please find OverDrive and toggle it manually.</string>
+    <string name="setup_autostart_failed">Opening BYD Auto-Start — please find OverDrive and toggle it manually.</string>
     <string name="setup_overlay_title">Allow Display Over Other Apps</string>
     <string name="setup_overlay_body">Enable this to show a floating status indicator for recording and trip tracking on top of other apps.</string>
     <string name="setup_overlay_button">Open Overlay Settings</string>
@@ -1344,7 +1346,7 @@
     <string name="vehicle_dialog_capacity_suffix">kWh</string>
     <string name="vehicle_dialog_capacity_helper">5 to 120 kWh. Values below 15 require a PHEV.</string>
     <string name="vehicle_dialog_model_label">Model</string>
-    <string name="vehicle_model_seagull">BYD Seagull</string>
+    <string name="vehicle_model_seagull">Seagull</string>
     <string name="vehicle_dialog_save">Save</string>
     <string name="vehicle_dialog_reset">Reset to auto-detect</string>
     <string name="vehicle_dialog_invalid_capacity">Capacity must be 5 - 120 kWh</string>
@@ -1393,7 +1395,7 @@
 
     <!-- About / data row subtitles -->
     <string name="settings_about_row_title">About OverDrive</string>
-    <string name="settings_about_row_subtitle">Version, license, support development.</string>
+    <string name="settings_about_row_subtitle">Version, updates, support development.</string>
     <string name="settings_reset_row_subtitle">Clear recordings, events, or all caches.</string>
 
     <!-- Footer -->
@@ -1983,22 +1985,24 @@
     <string name="traffic_monitor_action_disabling">Disabling</string>
     <string name="traffic_monitor_state_enabled">Enabled</string>
     <string name="traffic_monitor_state_disabled">Disabled</string>
-    <string name="vehicle_model_seal">BYD Seal</string>
-    <string name="vehicle_model_atto3">BYD Atto 3</string>
-    <string name="vehicle_model_atto3_evo">BYD Atto 3 Evo</string>
-    <string name="vehicle_model_atto2">BYD Atto 2</string>
-    <string name="vehicle_model_atto1">BYD Atto 1</string>
-    <string name="vehicle_model_han">BYD Han</string>
-    <string name="vehicle_model_tang">BYD Tang</string>
-    <string name="vehicle_model_song">BYD Song</string>
-    <string name="vehicle_model_qin">BYD Qin</string>
-    <string name="vehicle_model_dolphin">BYD Dolphin</string>
-    <string name="vehicle_model_sealion6">BYD Sealion 6</string>
-    <string name="vehicle_model_sealion7">BYD Sealion 7</string>
-    <string name="vehicle_model_shark">BYD Shark</string>
-    <string name="vehicle_model_sealu">BYD Seal U</string>
-    <string name="vehicle_model_seal6ev">BYD Seal 6 EV / Qin L EV</string>
-    <string name="vehicle_model_destroyer">BYD King GS / Destroyer 05</string>
+    <string name="vehicle_model_seal">Seal</string>
+    <string name="vehicle_model_atto3">Atto 3</string>
+    <string name="vehicle_model_atto3_evo">Atto 3 Evo</string>
+    <string name="vehicle_model_atto2">Atto 2</string>
+    <string name="vehicle_model_atto1">Atto 1</string>
+    <string name="vehicle_model_han">Han</string>
+    <string name="vehicle_model_tang">Tang</string>
+    <string name="vehicle_model_song">Song</string>
+    <string name="vehicle_model_qin">Qin</string>
+    <string name="vehicle_model_dolphin">Dolphin</string>
+    <string name="vehicle_model_sealion6">Sealion 6</string>
+    <string name="vehicle_model_sealion7">Sealion 7</string>
+    <string name="vehicle_model_shark">Shark</string>
+    <string name="vehicle_model_sealu">Seal U</string>
+    <string name="vehicle_model_sealu_dmi">Seal U DM-i</string>
+    <string name="vehicle_model_seal6ev">Seal 6 EV / Qin L EV</string>
+    <string name="vehicle_model_m6">M6</string>
+    <string name="vehicle_model_destroyer">King GS / Destroyer 05</string>
     <string name="player_source_360">360°</string>
     <string name="player_source_front">Dashcam front</string>
     <string name="player_source_switch_cd">Switch camera source</string>

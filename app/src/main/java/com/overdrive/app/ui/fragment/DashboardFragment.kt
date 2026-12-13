@@ -1712,11 +1712,7 @@ class DashboardFragment : Fragment() {
                                 m.optString("title", "").isNotEmpty() -> m.optString("title")
                                 else -> id
                             }
-                            val title = if (id.equals("seagull", ignoreCase = true)) {
-                                ctx.getString(R.string.vehicle_model_seagull)
-                            } else {
-                                canonicalTitle
-                            }
+                            val title = formatModelDropdownTitle(ctx, id, canonicalTitle)
                             // nominalKwh is the manifest's canonical pack
                             // capacity for this model. 0 means the manifest
                             // doesn't carry a value for it; the dropdown
@@ -2027,29 +2023,55 @@ class DashboardFragment : Fragment() {
         }
     }
 
-    private fun modelDisplayName(modelId: String?): String {
+    private fun resolveModelDisplayName(ctx: android.content.Context, modelId: String?): String? {
         return when (modelId?.lowercase()) {
-            null -> "—"
-            "seal" -> getString(R.string.vehicle_model_seal)
-            "atto3", "atto-3" -> getString(R.string.vehicle_model_atto3)
-            "atto3evo", "atto3-evo", "atto-3-evo" -> getString(R.string.vehicle_model_atto3_evo)
-            "atto2", "atto-2" -> getString(R.string.vehicle_model_atto2)
-            "atto1", "atto-1" -> getString(R.string.vehicle_model_atto1)
-            "han" -> getString(R.string.vehicle_model_han)
-            "tang" -> getString(R.string.vehicle_model_tang)
-            "song" -> getString(R.string.vehicle_model_song)
-            "qin" -> getString(R.string.vehicle_model_qin)
-            "dolphin" -> getString(R.string.vehicle_model_dolphin)
-            "seagull" -> getString(R.string.vehicle_model_seagull)
-            "sealion6" -> getString(R.string.vehicle_model_sealion6)
-            "sealion7" -> getString(R.string.vehicle_model_sealion7)
-            "shark" -> getString(R.string.vehicle_model_shark)
-            "sealu", "seal-u" -> getString(R.string.vehicle_model_sealu)
-            "seal6ev", "seal6-ev", "seal-6-ev" -> getString(R.string.vehicle_model_seal6ev)
+            null -> null
+            "seal" -> ctx.getString(R.string.vehicle_model_seal)
+            "atto3", "atto-3" -> ctx.getString(R.string.vehicle_model_atto3)
+            "atto3evo", "atto3-evo", "atto-3-evo" -> ctx.getString(R.string.vehicle_model_atto3_evo)
+            "atto2", "atto-2" -> ctx.getString(R.string.vehicle_model_atto2)
+            "atto1", "atto-1" -> ctx.getString(R.string.vehicle_model_atto1)
+            "han" -> ctx.getString(R.string.vehicle_model_han)
+            "tang" -> ctx.getString(R.string.vehicle_model_tang)
+            "song" -> ctx.getString(R.string.vehicle_model_song)
+            "qin" -> ctx.getString(R.string.vehicle_model_qin)
+            "dolphin" -> ctx.getString(R.string.vehicle_model_dolphin)
+            "seagull" -> ctx.getString(R.string.vehicle_model_seagull)
+            "sealion6", "sealion-6", "sealion_6" -> ctx.getString(R.string.vehicle_model_sealion6)
+            "sealion7", "sealion-7", "sealion_7" -> ctx.getString(R.string.vehicle_model_sealion7)
+            "shark" -> ctx.getString(R.string.vehicle_model_shark)
+            "sealu", "seal-u", "seal_u" -> ctx.getString(R.string.vehicle_model_sealu)
+            "sealudmi", "seal-u-dmi", "seal_u_dmi" -> ctx.getString(R.string.vehicle_model_sealu_dmi)
+            "m6" -> ctx.getString(R.string.vehicle_model_m6)
+            "seal6ev", "seal6-ev", "seal-6-ev", "seal6_ev" ->
+                ctx.getString(R.string.vehicle_model_seal6ev)
             "destroyer", "destroyer05", "king", "kinggs", "king-gs" ->
-                getString(R.string.vehicle_model_destroyer)
-            else -> modelId.replaceFirstChar { it.uppercase() }
+                ctx.getString(R.string.vehicle_model_destroyer)
+            else -> null
         }
+    }
+
+    private fun formatModelDropdownTitle(
+        ctx: android.content.Context,
+        modelId: String,
+        canonicalTitle: String,
+    ): String {
+        // The whole app is BYD-only, so the brand prefix is noise in every row.
+        val canonical = canonicalTitle.trim().removePrefix("BYD ").trim()
+        val localized = resolveModelDisplayName(ctx, modelId) ?: return canonical
+        if (canonical.isBlank()
+            || localized.equals(canonical, ignoreCase = true)
+            || localized.contains(canonical, ignoreCase = true)
+        ) {
+            return localized
+        }
+        return "$localized ($canonical)"
+    }
+
+    private fun modelDisplayName(modelId: String?): String {
+        val id = modelId ?: return "—"
+        val ctx = context ?: return id.replaceFirstChar { it.uppercase() }
+        return resolveModelDisplayName(ctx, id) ?: id.replaceFirstChar { it.uppercase() }
     }
 
     companion object {

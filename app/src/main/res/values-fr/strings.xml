@@ -1359,7 +1359,7 @@
     <string name="settings_overlay_replay_subtitle">Afficher le badge CLIP: vert pendant un enregistrement de rediffusion, bleu pendant 5 secondes une fois enregistré, rouge quand il échoue. N\'apparaît que lorsqu\'une liaison ou une automatisation de relecture existe.</string>
     <string name="recordings_segment_replays">Rediffusions</string>
     <string name="recordings_segment_replays_count">Rediffusions · %d</string>
-    <string name="vehicle_model_seagull">BYD Seagull</string>
+    <string name="vehicle_model_seagull">Seagull</string>
     <string name="projection_window_title">Fenêtre de cluster</string>
     <string name="projection_window_desc">Positionnez l\'application de conversion sur le cluster de pilotes. Les préréglages l\'accrochent aux mises en page courantes; La fenêtre de redimensionnement vous permet de la déplacer librement.</string>
     <string name="projection_preset_full">Plein</string>

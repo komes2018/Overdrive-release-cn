@@ -1363,7 +1363,7 @@
     <string name="settings_overlay_replay_title">مؤشر إعادة العرض الفوري</string>
     <string name="settings_security_recovery_command">adb shell touch /data/local/tmp/.overdrive_pin_reset</string>
     <string name="toast_cloudflared_token_invalid">رمز غير صالح: استخدم فقط أحرف وأرقام و . _ - =</string>
-    <string name="vehicle_model_seagull">BYD Seagull</string>
+    <string name="vehicle_model_seagull">Seagull</string>
         <string name="onboarding_mode_title">متى ينبغي تجاوز السحر؟</string>
     <string name="onboarding_mode_body">اختر كيف يتصرف الزجاج بعد إيقاف تشغيل السيارة.\n\n<b>على &amp; Off</b> يبقي مشاهدة أثناء وقوفها - تظل المراقبة ورصد الخلفية نشطة، لذا فإن السيارة ترسم طاقة صغيرة بين عشية وضحاها.\n\n<b>على</b> فقط يغلق تماما عند مغادرتك. مازالت رحلات Dashcam، والشحن تعمل أثناء قيادتك، وكل شيء يبدأ تلقائياً عند تشغيل السيارة. يمكنك تغيير هذا في أي وقت من الإعدادات.</string>
     <string name="onboarding_mode_on_off_button">على &amp; إيقاف</string>

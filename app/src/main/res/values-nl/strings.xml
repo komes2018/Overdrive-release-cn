@@ -1359,7 +1359,7 @@
     <string name="settings_overlay_replay_subtitle">Toon de CLIP badge: groen tijdens een replay records, blauw voor 5 keer opgeslagen, rood wanneer het mislukt. Verschijnt alleen als er een herhalingskoppeling of automatisering bestaat.</string>
     <string name="recordings_segment_replays">Herhalingen</string>
     <string name="recordings_segment_replays_count">Herhalingen · %d</string>
-    <string name="vehicle_model_seagull">BYD Seagull</string>
+    <string name="vehicle_model_seagull">Seagull</string>
     <string name="projection_window_title">Venster groeperen</string>
     <string name="projection_window_desc">Positioneer de cast app op het chauffeurscluster. Voorinstellingen klikken op veelgebruikte lay-outs; Het formaat van het venster laat je het vrij slepen.</string>
     <string name="projection_preset_full">Volledig</string>

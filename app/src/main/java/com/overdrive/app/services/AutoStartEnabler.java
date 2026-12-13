@@ -1,11 +1,8 @@
 package com.overdrive.app.services;
 
 import android.accessibilityservice.AccessibilityService;
-import android.accessibilityservice.GestureDescription;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.graphics.Path;
-import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -15,29 +12,24 @@ import com.overdrive.app.monitor.AccMonitor;
 import com.overdrive.app.overlay.SetupGuideDialog;
 
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Re-enables OverDrive's autostart by driving the BYD "Deaktiver Autostart" dialog.
+ * Opens BYD's "Deaktiver Autostart" dialog and scrolls directly to the OverDrive row,
+ * then leaves the dialog on screen so the user can toggle the switch manually.
  *
  * <p>BYD's DiLink firmware blocks any /data app from autostarting at boot unless
- * its per-app value in {@code com.byd.appstartmanagement} ("Deaktiver Autostart")
- * is toggled OFF. That value is RESET (app re-blocked) on every install/update but
- * PERSISTS across ordinary reboots.
+ * its per-app setting in {@code com.byd.appstartmanagement} is allowed. That setting
+ * is reset on every install/update but persists across ordinary reboots.
  *
  * <p>This runs ONLY when the user deliberately taps the autostart button in the
- * setup wizard ({@link com.overdrive.app.overlay.SetupGuideDialog}), which appears
- * once per fresh install with the user present and the display on. There is no
- * auto-run: the earlier onServiceConnected + install-fingerprint trigger was
- * removed because it re-fired on every a11y reconnect / app churn and repeatedly
- * popped the BYD dialog.
+ * setup wizard ({@link com.overdrive.app.overlay.SetupGuideDialog}). There is no
+ * automated clicking or auto-closing: the user always remains in control of the toggle.
  *
  * <p>The dialog is a {@code mShowToOwnerOnly} window above the launcher, so
  * {@code getRootInActiveWindow()} returns the launcher, not the dialog. Only
  * {@link AccessibilityService#getWindows()} (with flagRetrieveInteractiveWindows)
- * reaches its nodes — hence the verbose logging.
+ * reaches its nodes.
  *
  * <p>Driven from {@link KeepAliveAccessibilityService#runAutoStartEnabler}, which
  * calls {@link #run()} on a background thread and posts the {@link Result} back on
@@ -54,21 +46,12 @@ public class AutoStartEnabler {
     private static final long DIALOG_WAIT_MS = 5000L;
     private static final long POLL_INTERVAL_MS = 250L;
     private static final int MAX_SCROLLS = 20;
-    private static final long CLICK_CONFIRM_DELAY_MS = 600L;
-    private static final long GESTURE_TIMEOUT_MS = 2000L;
-    private static final int MAX_ATTEMPTS = 2;
     private static final int MAX_ANCESTOR_CLIMB = 6;
 
     // Single-flight across the whole process — only ever one run in flight.
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
 
     private final AccessibilityService service;
-
-    /** True once BYD's dialog has been seen, so closeDialog() knows a BACK belongs to it. */
-    private boolean dialogSeen;
-
-    /** True once a BACK has already been sent for it, so the final cleanup doesn't send another. */
-    private boolean dialogClosed;
 
     public AutoStartEnabler(AccessibilityService service) {
         this.service = service;
@@ -79,84 +62,43 @@ public class AutoStartEnabler {
     // ---------------------------------------------------------------------
 
     /**
-     * Drive the enabler once, synchronously, on the CALLER's thread — must NOT be
-     * the main thread (it blocks on getWindows() polling). Callers should invoke
-     * this from {@link KeepAliveAccessibilityService#runAutoStartEnabler}, which
-     * provides the background worker and posts the result back on the main thread.
+     * Open BYD's autostart dialog once, scroll to locate OverDrive, and leave the
+     * dialog open for the user to toggle manually.
      *
-     * <p>Single-flight guarded so a double-tap can't double-run. Returns the final
-     * {@link Result}, or {@code null} if another run was already in flight.
+     * <p>Must run on a background worker thread via
+     * {@link KeepAliveAccessibilityService#runAutoStartEnabler}. Single-flight guarded
+     * so a double-tap cannot launch concurrent runs.
      */
     public Result run() {
         if (!RUNNING.compareAndSet(false, true)) {
             log("another enabler run is already in flight — aborting this one");
             return null;
         }
-        Result last = Result.NO_DIALOG;
+        Result result = Result.NO_DIALOG;
         try {
-            // Log the ACC state for diagnostics; do NOT gate on it. This is a
-            // deliberate, user-initiated tap in the setup wizard (display on,
-            // user present), so a brief dialog flash is expected and fine.
             log("UX context: accOn=" + AccMonitor.isAccOn()
                     + " inSentry=" + AccMonitor.isInSentryMode()
-                    + " (button-triggered; proceeding)");
-
-            boolean success = false;
-            int attempts = 0;
-            for (int attempt = 1; attempt <= MAX_ATTEMPTS && !success; attempt++) {
-                attempts = attempt;
-                log("attempt " + attempt + "/" + MAX_ATTEMPTS);
-                last = attemptOnce();
-                log("attempt " + attempt + " result=" + last);
-                if (last == Result.SUCCESS || last == Result.ALREADY_OFF) {
-                    success = true;
-                } else if (last == Result.NOT_THIS_FIRMWARE) {
-                    // No appstartmanagement component — never going to work here.
-                    log("appstartmanagement not present on this firmware — no retry");
-                    break;
-                } else if (last == Result.NO_ROW) {
-                    // The search already resets BYD's retained list position and scans to
-                    // the end, so repeating it can only produce another dialog flash.
-                    log("row not present after a full scroll — no retry");
-                    break;
-                }
-                // Unwind this attempt before retrying so the next launch starts from the
-                // known row-and-switch screen instead of reusing a stale task/window.
-                if (!success && attempt < MAX_ATTEMPTS && dialogSeen) {
-                    closeDialog();
-                    dialogClosed = true;
-                }
-            }
-
-            log(success
-                    ? "SUCCESS — autostart switch is OFF (result=" + last + ")"
-                    : "FAILED after " + attempts + " attempt(s) (result=" + last
-                            + ") — caller falls back to manual settings");
-            return last;
+                    + " (button-triggered; locate-only, manual toggle)");
+            result = attemptOnce();
+            log("locate run finished (result=" + result + ")");
+            return result;
         } catch (Throwable t) {
             log("run threw: " + t);
-            return last;
+            return result;
         } finally {
-            // In the finally, not the try: a stale-node throw from attemptOnce would otherwise
-            // leave BYD's dialog on screen while the caller relaunches that same activity.
-            // Only when one actually surfaced — an unconditional BACK would land on whatever
-            // IS foreground, i.e. the setup wizard that launched us.
-            if (dialogSeen && !dialogClosed) {
-                closeDialog();
-            } else if (!dialogSeen) {
-                log("no dialog ever surfaced — skipping BACK so the caller's UI is left alone");
-            }
             RUNNING.set(false);
         }
     }
 
     public enum Result {
-        SUCCESS,          // switch flipped ON->OFF and confirmed
-        ALREADY_OFF,      // switch was already OFF (idempotent no-op)
-        NOT_THIS_FIRMWARE,// appstartmanagement activity missing -> abort, no retry
-        NO_DIALOG,        // dialog window never surfaced
-        NO_ROW,           // OverDrive row / switch not found
-        FLIP_UNCONFIRMED  // clicked but state didn't confirm OFF
+        LOCATED,          // dialog opened and OverDrive row scrolled into view for manual toggle
+        DIALOG_OPENED,    // dialog launched but accessibility window tree was unreachable
+        SUCCESS,          // switch flipped ON->OFF and confirmed (e.g. daemon allowlist on DiLink 5)
+        ALREADY_OFF,      // legacy state
+        NOT_THIS_FIRMWARE,// appstartmanagement activity missing -> caller falls back to manual settings
+        NO_DIALOG,        // dialog launch failed before opening
+        NO_ROW,           // dialog opened, OverDrive row not found -> leave dialog open for user
+        FLIP_UNCONFIRMED  // legacy state
     }
 
     public Result attemptOnce() {
@@ -183,60 +125,22 @@ public class AutoStartEnabler {
         // (c)+(d) Wait for + locate the dialog window by polling getWindows().
         AccessibilityNodeInfo dialogRoot = waitForDialogRoot();
         if (dialogRoot == null) {
-            log("dialog window for " + BYD_APPSTART_PKG + " NOT found within "
-                    + DIALOG_WAIT_MS + "ms");
-            return Result.NO_DIALOG;
+            log("dialog launched but window for " + BYD_APPSTART_PKG + " NOT reachable within "
+                    + DIALOG_WAIT_MS + "ms — leaving dialog open for manual toggle");
+            return Result.DIALOG_OPENED;
         }
-        dialogSeen = true;
-        dialogClosed = false;   // a fresh dialog needs its own BACK
         log("dialog root acquired: pkg=" + dialogRoot.getPackageName());
 
-        // (e) Find OverDrive's row + its Switch (scrolling if needed).
-        AccessibilityNodeInfo overdriveSwitch = findOverDriveSwitch(dialogRoot);
-        if (overdriveSwitch == null) {
-            log("OverDrive switch NOT found in dialog (after scroll search)");
+        // (e) Scroll to OverDrive's row (never toggle or close automatically).
+        AccessibilityNodeInfo overdriveRow = findOverDriveRow(dialogRoot);
+        if (overdriveRow == null) {
+            log("OverDrive row NOT found after full scroll — leaving dialog open");
             return Result.NO_ROW;
         }
 
-        // (f) Read + flip.
-        boolean checkedBefore = overdriveSwitch.isChecked();
-        log("OverDrive switch found: isChecked(before)=" + checkedBefore
-                + " (ON=blocked, OFF=autostart-allowed)");
-        if (!checkedBefore) {
-            log("switch already OFF — autostart already allowed, no-op");
-            return Result.ALREADY_OFF;
-        }
-
-        boolean clicked = clickSwitch(overdriveSwitch);
-        log("switch click issued (nodeClick+gesture)=" + clicked);
-
-        // (f cont.) Confirm the flip. Prefer AccessibilityNodeInfo.refresh() on the SAME
-        // node: it re-reads that node's live state in place, without a fresh getWindows()
-        // scan. The old re-scan approach was flaky in the moments right after a click and
-        // produced false FLIP_UNCONFIRMED results even though the switch had visibly flipped
-        // (observed 2026-07-07: switch flipped correctly but the button reported failure).
-        sleep(CLICK_CONFIRM_DELAY_MS);
-        if (overdriveSwitch.refresh() && !overdriveSwitch.isChecked()) {
-            log("confirmed via refresh(): switch now OFF");
-            return Result.SUCCESS;
-        }
-        // Fallback: best-effort re-scan of the dialog.
-        AccessibilityNodeInfo freshRoot = findDialogRoot();
-        AccessibilityNodeInfo freshSwitch = (freshRoot != null) ? findOverDriveSwitch(freshRoot) : null;
-        if (freshSwitch != null) {
-            boolean checkedAfter = freshSwitch.isChecked();
-            log("OverDrive switch isChecked(after re-scan)=" + checkedAfter);
-            if (!checkedAfter) {
-                return Result.SUCCESS;
-            }
-            // Positively still ON after a good re-read -> the click genuinely didn't take.
-            return Result.FLIP_UNCONFIRMED;
-        }
-        // A dispatched click is not evidence of a flip. Claiming success here would show a
-        // permanent green check while autostart may still be blocked, so require confirmation.
-        log("flip not positively confirmable (refresh+re-scan failed); reporting FLIP_UNCONFIRMED"
-                + " (clickDispatched=" + clicked + ")");
-        return Result.FLIP_UNCONFIRMED;
+        ensureVisibleOnScreen(overdriveRow);
+        log("OverDrive row located — leaving dialog open for manual toggle");
+        return Result.LOCATED;
     }
 
     // ---------------------------------------------------------------------
@@ -296,14 +200,12 @@ public class AutoStartEnabler {
     }
 
     /**
-     * Find OverDrive's row Switch. Searches for the app-label text node, climbs to
-     * its row container and looks for a Switch descendant. If the row isn't
-     * realized (RecyclerView virtualization), scrolls forward and retries until
-     * found or the list can't advance.
+     * Find OverDrive's list row. Checks visible nodes first, then rewinds BYD's
+     * retained RecyclerView position and scrolls forward until found or exhausted.
      */
-    private AccessibilityNodeInfo findOverDriveSwitch(AccessibilityNodeInfo root) {
+    private AccessibilityNodeInfo findOverDriveRow(AccessibilityNodeInfo root) {
         final String label = overDriveLabel();
-        AccessibilityNodeInfo visible = locateSwitchForLabel(root, label);
+        AccessibilityNodeInfo visible = locateOverDriveRow(root, label);
         if (visible != null) return visible;
 
         AccessibilityNodeInfo current = rewindToStart(root);
@@ -314,10 +216,10 @@ public class AutoStartEnabler {
                 log("dialog root vanished mid-scroll-search");
                 return null;
             }
-            AccessibilityNodeInfo sw = locateSwitchForLabel(current, label);
-            if (sw != null) {
-                if (scroll > 0) log("OverDrive switch located after " + scroll + " scroll(s)");
-                return sw;
+            AccessibilityNodeInfo row = locateOverDriveRow(current, label);
+            if (row != null) {
+                if (scroll > 0) log("OverDrive row located after " + scroll + " scroll(s)");
+                return row;
             }
             // Not visible yet — try to scroll the list forward.
             AccessibilityNodeInfo scrollable = findScrollable(current);
@@ -359,8 +261,8 @@ public class AutoStartEnabler {
         return current;
     }
 
-    /** From every "OverDrive" label node, climb ancestors and find a Switch. */
-    private AccessibilityNodeInfo locateSwitchForLabel(AccessibilityNodeInfo root, String label) {
+    /** From every exact "OverDrive" label node, climb to the direct non-scrollable row container. */
+    private AccessibilityNodeInfo locateOverDriveRow(AccessibilityNodeInfo root, String label) {
         List<AccessibilityNodeInfo> labels = root.findAccessibilityNodeInfosByText(label);
         if (labels == null || labels.isEmpty()) {
             return null;
@@ -368,29 +270,23 @@ public class AutoStartEnabler {
         log("found " + labels.size() + " node(s) matching label '" + label + "'");
         int inexact = 0;
         for (AccessibilityNodeInfo labelNode : labels) {
-            // findAccessibilityNodeInfosByText is a case-insensitive SUBSTRING match over text
-            // and contentDescription, so require the node to actually BE the app name before
-            // trusting it as our row.
-            if (!isExactLabel(labelNode, label)) { inexact++; continue; }
-            AccessibilityNodeInfo ancestor = labelNode;
-            for (int climb = 0; climb < MAX_ANCESTOR_CLIMB && ancestor != null; climb++) {
-                // Stop before the list container: past the row, a descendant search returns
-                // the FIRST switch in the whole list, i.e. some other app's autostart toggle.
-                if (ancestor.isScrollable()) break;
-                AccessibilityNodeInfo sw = findSwitchDescendant(ancestor);
-                if (sw != null) {
-                    return sw;
-                }
-                ancestor = ancestor.getParent();
+            if (!isExactLabel(labelNode, label)) {
+                inexact++;
+                continue;
             }
+            AccessibilityNodeInfo row = labelNode;
+            for (int climb = 0; climb < MAX_ANCESTOR_CLIMB; climb++) {
+                AccessibilityNodeInfo parent = row.getParent();
+                if (parent == null || parent.isScrollable()) {
+                    return row;
+                }
+                row = parent;
+            }
+            return row;
         }
-        // Every candidate carried the name as a substring but none matched exactly. Distinguish
-        // that in the log from "the row isn't on screen": the caller reads a null as
-        // not-scrolled-far-enough, scrolls to the end and gives up, so an exact-match rule that
-        // is too strict looks identical to an absent row.
         if (inexact > 0) {
             log("all " + inexact + " candidate label node(s) were inexact matches for '" + label
-                    + "' — treating the row as not found; check for padding or a suffix");
+                    + "' — treating the row as not found");
         }
         return null;
     }
@@ -418,23 +314,15 @@ public class AutoStartEnabler {
         return b.toString();
     }
 
-    /** Depth-first search for an android.widget.Switch descendant. */
-    private AccessibilityNodeInfo findSwitchDescendant(AccessibilityNodeInfo node) {
-        if (node == null) return null;
-        CharSequence cls = node.getClassName();
-        if (cls != null && cls.toString().contains("Switch")) {
-            return node;
+    private void ensureVisibleOnScreen(AccessibilityNodeInfo row) {
+        if (row == null) return;
+        try {
+            boolean shown = row.performAction(
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+            log("ACTION_SHOW_ON_SCREEN=" + shown);
+        } catch (Throwable t) {
+            log("ACTION_SHOW_ON_SCREEN failed: " + t.getMessage());
         }
-        int count = node.getChildCount();
-        for (int i = 0; i < count; i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
-            if (child == null) continue;
-            AccessibilityNodeInfo found = findSwitchDescendant(child);
-            if (found != null) {
-                return found;
-            }
-        }
-        return null;
     }
 
     /** DFS for the first scrollable node. */
@@ -453,76 +341,6 @@ public class AutoStartEnabler {
             }
         }
         return null;
-    }
-
-    // ---------------------------------------------------------------------
-    // Click / gesture
-    // ---------------------------------------------------------------------
-
-    /**
-     * Try ACTION_CLICK on the switch, then a gesture at the switch's center.
-     * Never click a parent row: BYD treats that as "open app details", not toggle.
-     */
-    private boolean clickSwitch(AccessibilityNodeInfo sw) {
-        if (sw.isClickable() && sw.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            log("node ACTION_CLICK on Switch succeeded");
-            return true;
-        }
-        log("Switch ACTION_CLICK failed/!clickable — trying dispatchGesture tap fallback");
-        return tapCenter(sw);
-    }
-
-    private boolean tapCenter(AccessibilityNodeInfo node) {
-        Rect bounds = new Rect();
-        node.getBoundsInScreen(bounds);
-        if (bounds.isEmpty()) {
-            log("dispatchGesture fallback aborted — empty bounds");
-            return false;
-        }
-        int cx = bounds.centerX();
-        int cy = bounds.centerY();
-        log("dispatchGesture tap at (" + cx + "," + cy + ") bounds=" + bounds.toShortString());
-        Path path = new Path();
-        path.moveTo(cx, cy);
-        GestureDescription gesture = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(path, 0, 50))
-                .build();
-        final CountDownLatch latch = new CountDownLatch(1);
-        final boolean[] done = {false};
-        boolean dispatched = service.dispatchGesture(gesture,
-                new AccessibilityService.GestureResultCallback() {
-                    @Override
-                    public void onCompleted(GestureDescription g) {
-                        done[0] = true;
-                        latch.countDown();
-                    }
-
-                    @Override
-                    public void onCancelled(GestureDescription g) {
-                        done[0] = false;
-                        latch.countDown();
-                    }
-                }, null);
-        if (!dispatched) {
-            log("dispatchGesture returned false (not dispatched)");
-            return false;
-        }
-        try {
-            latch.await(GESTURE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-        }
-        log("dispatchGesture completed=" + done[0]);
-        return done[0];
-    }
-
-    private void closeDialog() {
-        try {
-            boolean back = service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
-            log("closeDialog: GLOBAL_ACTION_BACK=" + back);
-        } catch (Throwable t) {
-            log("closeDialog failed: " + t);
-        }
     }
 
     // ---------------------------------------------------------------------

@@ -286,15 +286,31 @@ public class SetupGuideDialog {
             StepRow step,
             boolean success,
             com.overdrive.app.services.AutoStartEnabler.Result result) {
-        if (success) {
-            Log.i(TAG, "autostart auto-enable done (result=" + result + ")");
+        if (success && result == com.overdrive.app.services.AutoStartEnabler.Result.SUCCESS) {
+            Log.i(TAG, "autostart setup complete (result=" + result + ")");
             step.markComplete(context, R.string.setup_autostart_enabled);
             return;
         }
-        Log.w(TAG, "autostart auto-enable failed (result=" + result
-                + ") — falling back to manual settings");
         step.markPending(context,
                 R.string.setup_autostart_body, R.string.setup_autostart_button);
+        if (result == com.overdrive.app.services.AutoStartEnabler.Result.LOCATED) {
+            Log.i(TAG, "OverDrive row located in BYD autostart dialog; waiting for user toggle");
+            Toast.makeText(context,
+                    context.getString(R.string.setup_autostart_located),
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (result == com.overdrive.app.services.AutoStartEnabler.Result.NO_ROW
+                || result == com.overdrive.app.services.AutoStartEnabler.Result.DIALOG_OPENED) {
+            Log.i(TAG, "BYD autostart dialog already opened (result=" + result
+                    + "); waiting for user toggle");
+            Toast.makeText(context,
+                    context.getString(R.string.setup_autostart_opened),
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        Log.w(TAG, "autostart locate fallback (result=" + result
+                + ") — opening manual settings");
         Toast.makeText(context,
                 context.getString(R.string.setup_autostart_failed),
                 Toast.LENGTH_LONG).show();

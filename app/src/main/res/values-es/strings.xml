@@ -1359,7 +1359,7 @@
     <string name="settings_overlay_replay_subtitle">Mostrar la insignia CLIP: verde mientras que una repetición de registros, azul por 5 una vez guardada, rojo cuando falla. Aparece sólo cuando existe un enlace de repetición o automatización.</string>
     <string name="recordings_segment_replays">Repeticiones</string>
     <string name="recordings_segment_replays_count">Reproducciones · %d</string>
-    <string name="vehicle_model_seagull">BYD Seagull</string>
+    <string name="vehicle_model_seagull">Seagull</string>
     <string name="projection_window_title">Ventana del clúster</string>
     <string name="projection_window_desc">Posiciona la aplicación de lanzamiento en el clúster del controlador. Ajustarla a diseños comunes; Redimensionar la ventana le permite arrastrarla libremente.</string>
     <string name="projection_preset_full">Lleno</string>

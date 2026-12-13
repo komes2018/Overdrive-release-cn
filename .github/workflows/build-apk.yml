@@ -177,6 +177,7 @@ jobs:
           --tests "com.overdrive.app.server.DualViewPairMatcherTest"
           --tests "com.overdrive.app.server.RecordingsDualViewApiContractTest"
           --tests "com.overdrive.app.ui.util.PlayerCameraSwitchTest"
+          --tests "com.overdrive.app.services.AutoStartEnablerReliabilityContractTest"
           --stacktrace --no-daemon
 
       - name: Run Web JS Asset & Harness Checks
