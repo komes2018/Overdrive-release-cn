@@ -1289,7 +1289,7 @@
     <string name="settings_about_tier_bronze">Bronze</string>
     <string name="recordings_segment_replays">Reproduccions</string>
     <string name="recordings_segment_replays_count">Reproduccions · %d</string>
-    <string name="vehicle_model_seagull">BYD Seagull</string>
+    <string name="vehicle_model_seagull">Seagull</string>
     <string name="dashboard_tunnel_tile_failed">Error</string>
     <string name="dashboard_tunnel_tile_stopping">S\'està aturant...</string>
     <string name="dashboard_action_trips">Viatges</string>

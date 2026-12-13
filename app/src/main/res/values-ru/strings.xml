@@ -1379,7 +1379,7 @@
     <string name="settings_overlay_replay_subtitle">Показать значок CLIP: зеленый во время повтора, синий для 5 после сохранения, красный при сбое. Появляется только тогда, когда существует привязка или автоматизация повтора.</string>
     <string name="recordings_segment_replays">Повторы</string>
     <string name="recordings_segment_replays_count">Повторы · %d</string>
-    <string name="vehicle_model_seagull">BYD Seagull</string>
+    <string name="vehicle_model_seagull">Seagull</string>
     <string name="projection_window_title">Окно кластера</string>
     <string name="projection_window_desc">Перемещение приложения на кластере драйверов. Пресет его привязку к общим макетам; Изменение размера окна позволяет перетащить его свободно.</string>
     <string name="projection_preset_full">Полностью</string>

@@ -1409,7 +1409,7 @@
     <string name="recordings_segment_replays">Bản phát lại</string>
     <string name="recordings_summary_index_down">Không có số liệu — chỉ mục bản ghi đang gặp sự cố</string>
     <string name="recordings_segment_replays_count">Bản phát lại · %d</string>
-    <string name="vehicle_model_seagull">BYD Seagull</string>
+    <string name="vehicle_model_seagull">Seagull</string>
     <string name="dashboard_tunnel_tile_failed">Lỗi</string>
     <string name="dashboard_tunnel_tile_stopping">Đang dừng…</string>
     <string name="dashboard_action_trips">Chuyến đi</string>

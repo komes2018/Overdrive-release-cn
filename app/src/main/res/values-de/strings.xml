@@ -1359,7 +1359,7 @@
     <string name="settings_overlay_replay_subtitle">CLIP-Abzeichen anzeigen: grün während ein Replay-Aufzeichnung, blau für 5 Sekunden einmal gespeichert, rot wenn es fehlschlägt. Wird nur angezeigt, wenn eine Replay-Bindung oder Automatisierung existiert.</string>
     <string name="recordings_segment_replays">Wiederholungen</string>
     <string name="recordings_segment_replays_count">Wiederholungen · %d</string>
-    <string name="vehicle_model_seagull">BYD Seagull</string>
+    <string name="vehicle_model_seagull">Seagull</string>
     <string name="projection_window_title">Cluster-Fenster</string>
     <string name="projection_window_desc">Positionieren Sie die cast-App auf dem Treibercluster. Die Voreinstellungen können Sie in gängigen Layouts einrasten. Die Größe des Fensters lässt Sie es frei verschieben.</string>
     <string name="projection_preset_full">Voll</string>

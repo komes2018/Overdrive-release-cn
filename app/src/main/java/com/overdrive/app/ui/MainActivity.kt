@@ -4371,11 +4371,13 @@ open class MainActivity : AppCompatActivity() {
             "qin" -> getString(R.string.vehicle_model_qin)
             "dolphin" -> getString(R.string.vehicle_model_dolphin)
             "seagull" -> getString(R.string.vehicle_model_seagull)
-            "sealion6" -> getString(R.string.vehicle_model_sealion6)
-            "sealion7" -> getString(R.string.vehicle_model_sealion7)
+            "sealion6", "sealion-6", "sealion_6" -> getString(R.string.vehicle_model_sealion6)
+            "sealion7", "sealion-7", "sealion_7" -> getString(R.string.vehicle_model_sealion7)
             "shark" -> getString(R.string.vehicle_model_shark)
-            "sealu", "seal-u" -> getString(R.string.vehicle_model_sealu)
-            "seal6ev", "seal6-ev", "seal-6-ev" -> getString(R.string.vehicle_model_seal6ev)
+            "sealu", "seal-u", "seal_u" -> getString(R.string.vehicle_model_sealu)
+            "sealudmi", "seal-u-dmi", "seal_u_dmi" -> getString(R.string.vehicle_model_sealu_dmi)
+            "m6" -> getString(R.string.vehicle_model_m6)
+            "seal6ev", "seal6-ev", "seal-6-ev", "seal6_ev" -> getString(R.string.vehicle_model_seal6ev)
             "destroyer", "destroyer05", "king", "kinggs", "king-gs" ->
                 getString(R.string.vehicle_model_destroyer)
             else -> modelId.replaceFirstChar { it.uppercase() }

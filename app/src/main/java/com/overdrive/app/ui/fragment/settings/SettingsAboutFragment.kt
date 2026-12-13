@@ -109,7 +109,7 @@ class SettingsAboutFragment : Fragment() {
             startBackupImport()
         }
 
-        view.findViewById<View>(R.id.cardLicense).setOnClickListener {
+        view.findViewById<View>(R.id.cardLicense)?.takeIf { it.visibility == View.VISIBLE }?.setOnClickListener {
             openExternal(getString(R.string.settings_about_license_url))
         }
 
@@ -138,7 +138,9 @@ class SettingsAboutFragment : Fragment() {
             openExternal(getString(R.string.settings_about_support_kofi_url))
         }
 
-        populateThanks(view)
+        if (view.findViewById<View>(R.id.cardThanks)?.visibility == View.VISIBLE) {
+            populateThanks(view)
+        }
     }
 
     /**

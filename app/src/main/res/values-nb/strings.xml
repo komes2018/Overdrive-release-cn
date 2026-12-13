@@ -970,7 +970,7 @@
     <string name="settings_backup_with_trips">Inkluder reiser</string>
     <string name="recordings_segment_replays">Repriser</string>
     <string name="recordings_segment_replays_count">Replays · %d</string>
-    <string name="vehicle_model_seagull">BYD Seagull</string>
+    <string name="vehicle_model_seagull">Seagull</string>
     <string name="rail_hazard_map">Kart</string>
     <string name="roadsense_map_title">Kart</string>
     <string name="roadsense_map_route_clear">Tøm</string>

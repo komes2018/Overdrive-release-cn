@@ -29,8 +29,11 @@ public class AutoStartEnablerReliabilityContractTest {
                 "BydDataCacheWhitelist.applyViaDaemon()"));
         assertTrue(enabler.contains("ACTION_SCROLL_BACKWARD"));
         assertTrue(enabler.contains("rewindToStart(root)"));
-        assertTrue(enabler.contains("return tapCenter(sw);"));
-        assertFalse(enabler.contains("ACTION_CLICK on clickable ancestor"));
+        assertTrue(enabler.contains("Result.LOCATED"));
+        assertTrue(enabler.contains("ACTION_SHOW_ON_SCREEN"));
+        assertFalse(enabler.contains("ACTION_CLICK"));
+        assertFalse(enabler.contains("dispatchGesture"));
+        assertFalse(enabler.contains("GLOBAL_ACTION_BACK"));
 
         String daemon = readRepositoryFile(
                 "app/src/main/java/com/overdrive/app/daemon/AccSentryDaemon.java");

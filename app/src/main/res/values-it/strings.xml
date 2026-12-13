@@ -1361,7 +1361,7 @@ Questa azione non puo essere annullata.</string>
     <string name="settings_overlay_replay_subtitle">Mostra il badge CLIP: verde mentre un record di replay, blu per 5 s una volta salvato, rosso quando fallisce. Appare solo quando esiste un\'associazione o un\'automazione di replay.</string>
     <string name="recordings_segment_replays">Riproduci</string>
     <string name="recordings_segment_replays_count">Replay · %d</string>
-    <string name="vehicle_model_seagull">BYD Seagull</string>
+    <string name="vehicle_model_seagull">Seagull</string>
     <string name="projection_window_title">Finestra cluster</string>
     <string name="projection_window_desc">Posiziona l\'app cast sul gruppo di driver. Preset lo aggancia ai layout comuni; Ridimensiona la finestra ti permette di trascinarla liberamente.</string>
     <string name="projection_preset_full">Pieno</string>

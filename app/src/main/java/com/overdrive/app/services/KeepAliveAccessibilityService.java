@@ -408,13 +408,12 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
     }
 
     /**
-     * Drive {@link AutoStartEnabler} once, off the main thread, reporting the outcome back
-     * on it.
+     * Open BYD's autostart dialog once off the main thread and scroll to OverDrive so
+     * the user can toggle the switch manually, reporting the outcome back on the main thread.
      *
-     * <p>Triggered deliberately from the setup wizard's button and never automatically. An
-     * earlier version ran it from onServiceConnected, which re-fired on every reconnect and
-     * app-churn and repeatedly popped BYD's dialog in the user's face. Single-flight is
-     * enforced inside the enabler, so a double-tap cannot double-run.
+     * <p>Triggered deliberately from the setup wizard's button and never automatically.
+     * Single-flight is enforced inside {@link AutoStartEnabler}, so a double-tap cannot
+     * launch duplicate runs.
      */
     public void runAutoStartEnabler(final Callback callback) {
         try {
@@ -427,7 +426,8 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
                     Log.w(TAG, "runAutoStartEnabler worker threw: " + t);
                 }
                 final AutoStartEnabler.Result fResult = result;
-                final boolean success = result == AutoStartEnabler.Result.SUCCESS
+                final boolean success = result == AutoStartEnabler.Result.LOCATED
+                        || result == AutoStartEnabler.Result.SUCCESS
                         || result == AutoStartEnabler.Result.ALREADY_OFF;
                 mainHandler.post(() -> {
                     if (callback == null) return;

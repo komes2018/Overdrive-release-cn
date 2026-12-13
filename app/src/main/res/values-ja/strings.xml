@@ -1349,7 +1349,7 @@
     <string name="settings_overlay_replay_subtitle">CLIPバッジを表示:再生中に緑色、保存後5秒間は青色、失敗したときは赤色。 リプレイバインディングまたは自動化が存在する場合にのみ表示されます。</string>
     <string name="recordings_segment_replays">リプレイ</string>
     <string name="recordings_segment_replays_count">リプレイ中 · %d</string>
-    <string name="vehicle_model_seagull">BYD Seagull</string>
+    <string name="vehicle_model_seagull">Seagull</string>
     <string name="projection_window_title">クラスターウィンドウ</string>
     <string name="projection_window_desc">キャストアプリをドライバークラスタ上に配置します。プリセットは共通のレイアウトにスナップします。リサイズウィンドウで自由にドラッグできます。</string>
     <string name="projection_preset_full">フル</string>
