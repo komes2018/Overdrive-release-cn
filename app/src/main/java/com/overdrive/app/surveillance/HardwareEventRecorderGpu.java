@@ -5772,7 +5772,8 @@ public class HardwareEventRecorderGpu {
                             writeRebased(muxer, trackIndex,
                                     historyReadBuffer, historyReadInfo);
                             recordedFrames++;
-                            flushedSpanUs = writtenVideoSpanUs;
+                            flushedSpanUs = (firstFramePtsUs >= 0 && lastFramePtsUs >= firstFramePtsUs)
+                                    ? (lastFramePtsUs - firstFramePtsUs) : 0L;
                             lastDiskWrittenMs = System.currentTimeMillis();
                         }
                         flushedCount++;
