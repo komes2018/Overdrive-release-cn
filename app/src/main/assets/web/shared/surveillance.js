@@ -46,6 +46,7 @@ BYD.surveillance = {
         detectionZone: 'normal',
         loiteringTime: 3,
         approachTrigger: 2,
+        criticalDwell: 0,
         shadowFilter: 2,
         cameraFront: true,
         cameraRight: true,
@@ -2890,6 +2891,14 @@ BYD.surveillance = {
         this.markChanged();
     },
 
+    updateCriticalDwell(value) {
+        const n = parseInt(value);
+        this.config.criticalDwell = n;
+        const label = document.getElementById('criticalDwellValue');
+        if (label) label.textContent = (n === 0) ? (BYD.i18n.t('surveillance.critical_dwell_instant') || 'Instant') : n + 's';
+        this.markChanged();
+    },
+
     updateShadowFilter(value) {
         this.config.shadowFilter = parseInt(value);
         const hint = document.getElementById('shadowFilterHint');
@@ -3651,6 +3660,16 @@ BYD.surveillance = {
                 : this.config.approachTrigger + 's';
         }
 
+        // Critical dwell (0 = Instant)
+        if (this.config.criticalDwell !== undefined) {
+            const cdSlider = document.getElementById('criticalDwellSlider');
+            if (cdSlider) cdSlider.value = this.config.criticalDwell;
+            const cdValue = document.getElementById('criticalDwellValue');
+            if (cdValue) cdValue.textContent = (this.config.criticalDwell === 0)
+                ? (BYD.i18n.t('surveillance.critical_dwell_instant') || 'Instant')
+                : this.config.criticalDwell + 's';
+        }
+
         // Shadow filter
         const shadowSelect = document.getElementById('shadowFilterSelect');
         if (shadowSelect && this.config.shadowFilter !== undefined) {
@@ -3791,7 +3810,7 @@ BYD.surveillance = {
         detection: [
             'environmentPreset',
             'sensitivityLevel', 'detectionZone',
-            'loiteringTime', 'approachTrigger', 'shadowFilter',
+            'loiteringTime', 'approachTrigger', 'criticalDwell', 'shadowFilter',
             'cameraFront', 'cameraRight', 'cameraLeft', 'cameraRear',
             'quadrantOverrides',
             'detectPerson', 'detectCar', 'detectBike', 'detectAnimal',

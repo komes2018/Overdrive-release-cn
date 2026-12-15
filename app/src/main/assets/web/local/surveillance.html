@@ -507,6 +507,21 @@
                         </div>
                         <div class="setting-hint" id="approachTriggerHint" data-i18n="surveillance.approach_trigger_hint">设为“关闭”则所有事件均需等待完整的徘徊逗留时间。数值越低，在检测到有人接近时越快启动录制（仅在 AI 识别到行人/车辆时才触发）。</div>
 
+                        <!-- Critical Dwell -->
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="surveillance.critical_dwell">紧急告警逗留时长</div>
+                                <div class="setting-desc" data-i18n="surveillance.critical_dwell_desc">人员在车辆旁极近距离持续停留达到该时长后才升级为紧急告警</div>
+                            </div>
+                            <div class="setting-control">
+                                <div class="slider-control">
+                                    <span class="slider-value" id="criticalDwellValue">立即</span>
+                                    <input type="range" class="slider" id="criticalDwellSlider" min="0" max="10" value="0" oninput="SurvSettings.updateCriticalDwell(this.value)">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="setting-hint" id="criticalDwellHint" data-i18n="surveillance.critical_dwell_hint">当车辆停放在人流较多的路边时可适当调高：路过的行人将保持普通提醒，而在车旁停下的人员仍会升级为紧急告警。</div>
+
                         <!-- Shadow Filter -->
                         <div class="setting-row">
                             <div class="setting-info">
@@ -1757,7 +1772,7 @@
     <script src="../shared/update-flow.js"></script>
     <script src="../shared/storage-budget.js?v=8"></script>
     <script src="../shared/settings-hydration.js?v=1"></script>
-    <script src="../shared/surveillance.js?v=survtoggle11"></script>
+    <script src="../shared/surveillance.js?v=survtoggle12"></script>
     <script src="../shared/safe-locations.js?v=4"></script>
     <script src="../shared/roi-schedule.js?v=5"></script>
     <script src="../shared/parking-settings.js?v=3"></script>

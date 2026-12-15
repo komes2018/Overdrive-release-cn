@@ -2217,6 +2217,11 @@
                         <span class="recordings-title" id="recordingsTitle" data-i18n="events.all_recordings">所有录像</span>
                         <div style="display:flex;align-items:center;gap:8px;">
                             <span class="recordings-count" id="recordingsCount" data-i18n="events.videos_count_initial">0 视频</span>
+                            <button type="button" class="pagination-btn" id="eventsMarkAllWatched"
+                                    onclick="BYD.events.markAllWatched()"
+                                    data-i18n="events.mark_all_watched"
+                                    data-i18n-attr="aria-label:events.mark_all_watched"
+                                    aria-label="全部标为已看">全部标为已看</button>
                             <button class="select-mode-btn" id="selectModeBtn" onclick="BYD.events.toggleSelectMode()" title="选择多个" data-i18n-attr="title:events.select_multiple">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <polyline points="9 11 12 14 22 4"/>
@@ -2440,7 +2445,7 @@
     <script src="../shared/pwa-init.js?v=index1"></script>
     <script src="../shared/core.js?v=20"></script>
     <script src="../shared/update-flow.js"></script>
-    <script src="../shared/events.js?v=dualview1"></script>
+    <script src="../shared/events.js?v=dualview2"></script>
     <script>
         function toggleSidebar() {
             document.getElementById('sidebar').classList.toggle('open');

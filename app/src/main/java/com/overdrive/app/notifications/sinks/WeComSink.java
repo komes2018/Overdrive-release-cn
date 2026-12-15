@@ -88,8 +88,9 @@ public final class WeComSink implements NotificationBus.Sink {
     public void onNotification(NotificationEvent event) {
         if (event == null || !isEnabled()) return;
         try {
-            // 哨兵摄像头事件：由 WeComNotifier 直投，此处跳过避免重复
-            if (event.category != null && event.category.startsWith("surveillance.")) return;
+            // 哨兵摄像头事件：由 WeComNotifier 直投，此处跳过避免重复（驻车碰撞告警除外）
+            if (event.category != null && event.category.startsWith("surveillance.")
+                    && !"surveillance.impact".equals(event.category)) return;
 
             // 门锁开关：Web Push 专属，不推企微
             if (event.category != null && event.category.startsWith("vehicle.security.door.")) return;
