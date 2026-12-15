@@ -21,6 +21,10 @@ import com.overdrive.app.R
 class DaemonsViewModel(app: Application) : AndroidViewModel(app) {
     
     private val adbLauncher = AdbDaemonLauncher(app)
+    // Separate command queue for tunnel controllers and status polling so a stalled tunnel
+    // probe cannot block core daemon start/relaunch operations (both still share the singleton
+    // Dadb connection in AdbShellExecutor, so zero extra ADB sockets/auth prompts).
+    private val tunnelPollLauncher = AdbDaemonLauncher(app)
     
     private val controllers: Map<DaemonType, DaemonController>
     
@@ -81,10 +85,10 @@ class DaemonsViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var tunnelPollStopped = false
 
     init {
-        cloudflaredController = CloudflaredController(app, adbLauncher)
-        zrokController = ZrokController(app, adbLauncher)
-        tailscaleController = TailscaleController(app, adbLauncher)
-        wireguardController = WireGuardController(app, adbLauncher)
+        cloudflaredController = CloudflaredController(app, tunnelPollLauncher)
+        zrokController = ZrokController(app, tunnelPollLauncher)
+        tailscaleController = TailscaleController(app, tunnelPollLauncher)
+        wireguardController = WireGuardController(app, tunnelPollLauncher)
         cameraDaemonController = CameraDaemonController(app, adbLauncher)
         singboxController = SingboxController(adbLauncher)
         
@@ -464,9 +468,9 @@ class DaemonsViewModel(app: Application) : AndroidViewModel(app) {
                 val processName = getProcessName(type)
                 val subprocessPatterns = getSubprocessPatterns(type)
                 
-                adbLauncher.getProcessUptime(processName) { uptime ->
+                tunnelPollLauncher.getProcessUptime(processName) { uptime ->
                     // Get subprocess info
-                    adbLauncher.getSubprocesses(subprocessPatterns) { processes ->
+                    tunnelPollLauncher.getSubprocesses(subprocessPatterns) { processes ->
                         val subprocesses = processes.map { p ->
                             SubprocessInfo(p.name, p.pid, p.uptime)
                         }
@@ -706,6 +710,9 @@ class DaemonsViewModel(app: Application) : AndroidViewModel(app) {
         // see closed-transport errors on every in-flight task. We only
         // own this ViewModel's per-instance executor + tunnel-poll
         // scheduler; release just those.
+        try { tunnelPollLauncher.releasePerInstanceResources() } catch (e: Exception) {
+            // best-effort; do not skip adbLauncher release
+        }
         adbLauncher.releasePerInstanceResources()
     }
 }

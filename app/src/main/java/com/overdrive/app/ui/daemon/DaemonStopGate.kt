@@ -112,4 +112,21 @@ object DaemonStopGate {
         markerPath: String,
         exists: (String) -> Boolean
     ): Boolean = exists(sentinelPath) || exists(markerPath)
+
+    /**
+     * Local fast-path gate before queuing an ADB `ps -A` snapshot or sentinel probe.
+     *
+     * The ACC judge stays supervised while parked (its own `.disabled` sentinel still blocks it),
+     * while all other daemons honor both their `.disabled` sentinel and the parked-shutdown marker.
+     */
+    fun isHealthCheckLocallySuppressed(
+        isAccJudge: Boolean,
+        sentinelPath: String,
+        markerPath: String,
+        exists: (String) -> Boolean
+    ): Boolean = if (isAccJudge) {
+        isStartBlocked(sentinelPath, exists)
+    } else {
+        isRelaunchBlocked(sentinelPath, markerPath, exists)
+    }
 }

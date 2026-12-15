@@ -1262,17 +1262,40 @@ class DaemonStartupManager(
         // relaunch decisions (processAliveIn reproduces the old grep matching,
         // including sentry's acc_ exclusion).
         val candidates = ArrayList<DaemonType>(CORE_DAEMONS.size + OPTIONAL_DAEMONS.size)
+        val parkedMarker = com.overdrive.app.ui.model.ParkedShutdown.MARKER_PATH
+        val localExists: (String) -> Boolean = { path -> java.io.File(path).exists() }
+        if (localExists(parkedMarker)) {
+            noteParkObserved()
+        }
 
-        // Core daemons: always restart unless user explicitly stopped
+        // Core daemons: always restart unless user explicitly stopped (or parked, except ACC judge)
         for (type in CORE_DAEMONS) {
             if (type in userStoppedDaemons) continue
+            if (DaemonStopGate.isHealthCheckLocallySuppressed(
+                    isAccJudge = type == DaemonType.ACC_SENTRY_DAEMON,
+                    sentinelPath = type.sentinelPath,
+                    markerPath = parkedMarker,
+                    exists = localExists
+                )
+            ) {
+                continue
+            }
             candidates.add(type)
         }
 
-        // Optional daemons: only restart if user had them enabled in preferences.
+        // Optional daemons: only restart if user had them enabled in preferences and not disabled/parked.
         for (type in OPTIONAL_DAEMONS) {
             if (type in userStoppedDaemons) continue
             if (!PreferencesManager.isDaemonEnabled(type)) continue
+            if (DaemonStopGate.isHealthCheckLocallySuppressed(
+                    isAccJudge = false,
+                    sentinelPath = type.sentinelPath,
+                    markerPath = parkedMarker,
+                    exists = localExists
+                )
+            ) {
+                continue
+            }
             candidates.add(type)
         }
 

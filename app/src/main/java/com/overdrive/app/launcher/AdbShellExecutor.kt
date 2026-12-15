@@ -505,21 +505,23 @@ class AdbShellExecutor(private val context: Context) {
                     }
                     return@submit
                 }
-                val timedOut = AtomicBoolean(false)
-                val cmdWatchdog = deadlineScheduler.schedule({
-                    if (settled.compareAndSet(false, true)) {
-                        timedOut.set(true)
+                val outcome = AdbDeadlineGuard.run(
+                    scheduler = deadlineScheduler,
+                    deadlineMs = remaining,
+                    settled = settled,
+                    onTimeout = {
                         logger.warn(TAG, "adb#$seq BULK DEADLINE ${deadlineMs}ms (from submission) " +
                             "exceeded — closing dedicated connection to unblock")
                         conn.closeQuietly()
                         callback.onError("Execution failed: deadline ${deadlineMs}ms exceeded " +
                             "(dedicated connection closed to unblock)")
-                    }
-                }, remaining, TimeUnit.MILLISECONDS)
-                try {
-                    val result = conn.adb.shell(command)
-                    if (settled.compareAndSet(false, true)) {
-                        cmdWatchdog.cancel(false)
+                    },
+                    block = { conn.adb.shell(command) }
+                )
+                val err = outcome.error
+                if (err == null) {
+                    if (outcome.wonSettlement) {
+                        val result = outcome.value!!
                         logger.debug(TAG, "adb#$seq DONE-BULK total=${System.currentTimeMillis() - t0}ms exit=${result.exitCode}")
                         if (result.exitCode == 0) {
                             callback.onSuccess(result.allOutput)
@@ -530,15 +532,12 @@ class AdbShellExecutor(private val context: Context) {
                     // else: the command watchdog won while the result was
                     // completing — its onError already went out; drop the
                     // result (callers never auto-retry mutating commands).
-                } catch (e: Exception) {
-                    cmdWatchdog.cancel(false)
-                    if (settled.compareAndSet(false, true)) {
-                        logger.error(TAG, "adb#$seq FAILED-BULK after ${System.currentTimeMillis() - t0}ms: ${e.message}", e)
-                        callback.onError("Execution failed: ${e.message}")
-                    } else if (timedOut.get()) {
-                        // Expected: our own deadline close unblocked the read.
-                        logger.debug(TAG, "adb#$seq bulk command unblocked by deadline close: ${e.message}")
-                    }
+                } else if (outcome.wonSettlement) {
+                    logger.error(TAG, "adb#$seq FAILED-BULK after ${System.currentTimeMillis() - t0}ms: ${err.message}", err)
+                    callback.onError("Execution failed: ${err.message}")
+                } else if (outcome.timedOut) {
+                    // Expected: our own deadline close/interrupt unblocked the read.
+                    logger.debug(TAG, "adb#$seq bulk command unblocked by deadline close: ${err.message}")
                 }
             } catch (e: Exception) {
                 // Setup-phase failure (control-lane acquire / bulk connect).
@@ -774,45 +773,34 @@ class AdbShellExecutor(private val context: Context) {
         deadlineMs: Long,
         seq: Int
     ): dadb.AdbShellResponse {
-        val settled = AtomicBoolean(false)
-        val timedOut = AtomicBoolean(false)
-        val watchdog = deadlineScheduler.schedule({
-            if (settled.compareAndSet(false, true)) {
-                timedOut.set(true)
+        val outcome = AdbDeadlineGuard.run(
+            scheduler = deadlineScheduler,
+            deadlineMs = deadlineMs,
+            onTimeout = {
                 invalidateConnection(conn, "deadline ${deadlineMs}ms exceeded by adb#$seq")
                 // Close THIS command's connection even when it is no longer the shared one.
                 // invalidateConnection is gen-guarded and skips the close if the holder was
                 // already cleared or replaced — which is exactly the case when the command
-                // started on a connection that died at the same moment (adbd restart). The
-                // blocked read then had nothing to unblock it: on 2026-10-03 adb#2496, sent
-                // 04:59:14 as adbd restarted, sat for 5.4 h, and every daemon relaunch queued
-                // behind it until the next reboot. Closing a stale connection cannot touch
-                // the replacement: it is a different Dadb instance.
+                // started on a connection that died at the same moment (adbd restart).
+                // AdbDeadlineGuard also interrupts the blocked worker thread because a close
+                // alone did not unblock dadb 1.2.8 on the 2026-12-15 field incident.
                 try { conn.dadb.close() } catch (ignored: Exception) {}
-            }
-        }, deadlineMs, TimeUnit.MILLISECONDS)
-        try {
-            val result = conn.dadb.shell(command)
-            if (settled.compareAndSet(false, true)) {
-                watchdog.cancel(false)
-            }
-            // else: the watchdog fired while the result was completing and the
-            // connection is already gone — the result itself is still real, so
-            // return it; the next command simply reconnects.
-            return result
-        } catch (e: Exception) {
-            val genuineFailure = settled.compareAndSet(false, true)
-            watchdog.cancel(false)
-            if (genuineFailure) {
-                // Transport failure on a live watchdog: invalidate (no-op if
-                // another thread's failure got there first).
-                invalidateConnection(conn, "transport failure on adb#$seq: ${e.message}")
-                throw e
-            }
-            // The exception is the consequence of our own deadline close.
-            throw Exception("deadline ${deadlineMs}ms exceeded after adb#$seq " +
-                "(connection closed to unblock)", e)
+            },
+            block = { conn.dadb.shell(command) }
+        )
+        val err = outcome.error
+        if (err == null) {
+            return outcome.value!!
         }
+        if (outcome.wonSettlement) {
+            // Transport failure on a live watchdog: invalidate (no-op if
+            // another thread's failure got there first).
+            invalidateConnection(conn, "transport failure on adb#$seq: ${err.message}")
+            throw err
+        }
+        // The exception is the consequence of our own deadline close/interrupt.
+        throw Exception("deadline ${deadlineMs}ms exceeded after adb#$seq " +
+            "(connection closed to unblock)", err)
     }
 
     /**
