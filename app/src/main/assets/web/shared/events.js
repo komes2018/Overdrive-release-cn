@@ -2008,6 +2008,74 @@ BYD.events = {
         if (delOne) delOne.hidden = !partner;
     },
 
+    _hideVideoError() {
+        const overlay = document.getElementById('videoErrorOverlay');
+        if (!overlay) return;
+        overlay.hidden = true;
+        overlay.textContent = '';
+    },
+
+    _showVideoError(mediaError) {
+        if (!this._activeRecording) return;
+        const overlay = document.getElementById('videoErrorOverlay');
+        if (!overlay) return;
+        const t = function(key, fallback) {
+            if (typeof BYD !== 'undefined' && BYD.i18n && typeof BYD.i18n.t === 'function') {
+                const v = BYD.i18n.t(key);
+                if (v && v !== key) return v;
+            }
+            return fallback;
+        };
+        const code = mediaError && typeof mediaError.code === 'number' ? mediaError.code : 4;
+        const titleText = t('events.player_error_title', '当前浏览器无法播放此录像');
+        let hintText;
+        if (code === 3 || code === 4) {
+            hintText = t(
+                'events.player_error_codec_hint',
+                '该录像可能为 H.265 (HEVC) 编码，当前浏览器不支持解码。请点击右下角「下载」后用本地播放器观看，或在「行车记录 / 哨兵」设置中将视频编码改为 H.264。'
+            );
+        } else if (code === 2) {
+            hintText = t(
+                'events.player_error_network_hint',
+                '视频加载时发生网络错误，请检查车机远程连接状态后重试。'
+            );
+        } else {
+            hintText = t(
+                'events.player_error_generic_hint',
+                '视频播放失败（错误码 {code}），可尝试点击右下角「下载」后在本地播放器打开。'
+            ).replace('{code}', String(code));
+        }
+        overlay.textContent = '';
+        const titleEl = document.createElement('div');
+        titleEl.className = 'vp-error-title';
+        titleEl.textContent = titleText;
+        const descEl = document.createElement('div');
+        descEl.className = 'vp-error-desc';
+        descEl.textContent = hintText;
+        overlay.appendChild(titleEl);
+        overlay.appendChild(descEl);
+        overlay.hidden = false;
+    },
+
+    _installVideoErrorHandler(player) {
+        const self = this;
+        player.onerror = function() {
+            const rawSrc = player.getAttribute ? player.getAttribute('src') : player.src;
+            if (self._activeRecording && rawSrc) {
+                self._showVideoError(player.error);
+            }
+        };
+    },
+
+    _checkDecodedVideoTrack(player) {
+        if (!this._activeRecording || !player) return;
+        if (player.videoWidth === 0 && player.videoHeight === 0 && player.duration > 0) {
+            this._showVideoError({ code: 4 });
+        } else if (player.videoWidth > 0 && player.videoHeight > 0) {
+            this._hideVideoError();
+        }
+    },
+
     toggleSource() {
         const rec = this._activeRecording;
         const partner = rec && this._eventPartners(rec)[0];
@@ -2028,8 +2096,11 @@ BYD.events = {
         }
         this._paintSource(rec);
         if (player) {
+            this._hideVideoError();
+            this._installVideoErrorHandler(player);
             player.addEventListener('loadedmetadata', () => {
                 player.currentTime = Math.min(at, player.duration || at);
+                this._checkDecodedVideoTrack(player);
                 if (playing) Promise.resolve(player.play()).catch(function() {});
             }, { once: true });
             player.src = file.videoUrl;
@@ -2239,6 +2310,8 @@ BYD.events = {
         this._cancelWatchedTimer();
         this._watchActiveKey = rec.watched ? null : this.recordingKey(rec);
         this._bindWatchedTracking(player);
+        this._hideVideoError();
+        this._installVideoErrorHandler(player);
         player.setAttribute('playsinline', '');
         player.setAttribute('webkit-playsinline', '');
         player.src = file.videoUrl;
@@ -2271,6 +2344,7 @@ BYD.events = {
         // listener registered in bindTransport.
         const self = this;
         player.oncanplay = function() {
+            self._checkDecodedVideoTrack(player);
             player.play().catch(function() {});
             try {
                 const stored = localStorage.getItem('byd.events.unmuted');
@@ -2313,6 +2387,9 @@ BYD.events = {
         const delOneBtn = document.getElementById('videoDeleteOneBtn');
         if (delOneBtn) delOneBtn.hidden = true;
         const player = document.getElementById('videoPlayer');
+        player.onerror = null;
+        player.oncanplay = null;
+        this._hideVideoError();
         player.pause();
         player.src = '';
         document.getElementById('videoModal').classList.remove('active');
@@ -2819,6 +2896,7 @@ BYD.events = {
                         ((videoEl.videoHeight / videoEl.videoWidth) * 100) + '%';
                 }
             }
+            self._checkDecodedVideoTrack(videoEl);
             refreshTime();
             refreshPlayPauseIcon();
             refreshMuteIcon();

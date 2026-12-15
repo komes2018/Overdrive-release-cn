@@ -1735,7 +1735,11 @@
         "delete_front_only_body": "360° 环视视频将保留，此操作不可撤销。",
         "delete_front_only_body_overlap": "360° 环视视频将保留，但下一个事件会丢失前几秒前视画面，此操作不可撤销。",
         "delete_video_confirm": "删除视频",
-        "toast_front_deleted": "已删除前视行车记录视频"
+        "toast_front_deleted": "已删除前视行车记录视频",
+        "player_error_title": "当前浏览器无法播放此录像",
+        "player_error_codec_hint": "该录像可能为 H.265 (HEVC) 编码，当前浏览器不支持解码。请点击右下角「下载」后用本地播放器观看，或在「行车记录 / 哨兵」设置中将视频编码改为 H.264。",
+        "player_error_network_hint": "视频加载时发生网络错误，请检查车机远程连接状态后重试。",
+        "player_error_generic_hint": "视频播放失败（错误码 {code}），可尝试点击右下角「下载」后在本地播放器打开。"
     },
     "surveillance": {
         "tab_general": "常规",
