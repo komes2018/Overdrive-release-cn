@@ -1976,7 +1976,11 @@
         "delete_front_only_body": "The 360° video stays. This can't be undone.",
         "delete_front_only_body_overlap": "The 360° video stays. The next event loses its first few seconds of dashcam front. This can't be undone.",
         "delete_video_confirm": "Delete video",
-        "toast_front_deleted": "Dashcam front video deleted"
+        "toast_front_deleted": "Dashcam front video deleted",
+        "player_error_title": "Unable to play this video in current browser",
+        "player_error_codec_hint": "This recording may use H.265 (HEVC), which is not supported by your browser. Tap Download at bottom-right to play locally, or switch Video Codec to H.264 in Recording / Surveillance settings.",
+        "player_error_network_hint": "Network error while loading video. Check the car remote connection and try again.",
+        "player_error_generic_hint": "Playback failed (code {code}). Try tapping Download at bottom-right to open locally."
     },
     "surveillance": {
         "tab_general": "General",

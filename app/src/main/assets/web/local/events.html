@@ -1657,6 +1657,34 @@
             font-size: 15px;
         }
         .vp-src-hint[hidden] { display: none; }
+        .vp-error {
+            position: absolute;
+            inset: 0;
+            z-index: 16;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 20px 24px;
+            text-align: center;
+            background: rgba(15, 23, 42, 0.88);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            color: #F8FAFC;
+        }
+        .vp-error[hidden] { display: none; }
+        .vp-error-title {
+            font-size: 16px;
+            font-weight: 700;
+            color: #FCA5A5;
+        }
+        .vp-error-desc {
+            max-width: 460px;
+            font-size: 13px;
+            line-height: 1.55;
+            color: #CBD5E1;
+        }
         .video-player.vp-front .quadrant-bar { visibility: hidden; }
         .video-player.vp-front video { transform: none; }
         .vp-delete-one {
@@ -2316,6 +2344,7 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16H3m0 0 4 4m-4-4 4-4M17 8h4m0 0-4-4m4 4-4 4M3 16h13M21 8H8"/></svg><span id="videoSourceLabel"></span>
                 </button>
                 <div class="vp-src-hint" id="videoSourceHint" role="status" hidden></div>
+                <div class="vp-error" id="videoErrorOverlay" role="alert" hidden></div>
             </div>
             <!-- ============================================================
                  Custom transport — lives OUTSIDE .video-player so quadrant

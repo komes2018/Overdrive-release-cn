@@ -1208,7 +1208,11 @@
         "delete_front_only_body": "360° 環視影片將保留，此操作無法復原。",
         "delete_front_only_body_overlap": "360° 環視影片將保留，但下一個事件會遺失前幾秒前視畫面，此操作無法復原。",
         "delete_video_confirm": "刪除影片",
-        "toast_front_deleted": "已刪除前視行車記錄影片"
+        "toast_front_deleted": "已刪除前視行車記錄影片",
+        "player_error_title": "目前瀏覽器無法播放此錄影",
+        "player_error_codec_hint": "此錄影可能為 H.265 (HEVC) 編碼，目前瀏覽器不支援解碼。請點擊右下角「下載」後使用本機播放器觀看，或在「行車記錄 / 哨兵」設定中將視訊編碼改為 H.264。",
+        "player_error_network_hint": "載入影片時發生網路錯誤，請檢查車機遠端連線狀態後重試。",
+        "player_error_generic_hint": "影片播放失敗（錯誤碼 {code}），可嘗試點擊右下角「下載」後於本機播放器開啟。"
     },
     "surveillance": {
         "tab_general": "總統",

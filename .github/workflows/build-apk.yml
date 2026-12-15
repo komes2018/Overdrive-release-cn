@@ -215,6 +215,7 @@ jobs:
           node --check app/src/main/assets/web/shared/charging.js
           node --check app/src/main/assets/web/shared/performance.js
           node app/src/test/js/events_delete_front_harness.js
+          node app/src/test/js/events_video_error_harness.js
           node app/src/test/js/charging_behavior_harness.js
 
       - name: Verify APK signature fingerprint
