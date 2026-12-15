@@ -605,6 +605,7 @@
                     <section class="about-section" id="diagSection" style="display:none">
                         <h3 class="about-subhead" data-i18n="logs.section_title">诊断</h3>
                         <p class="about-section-sub" data-i18n="logs.section_sub">遇到问题？在此上传守护进程的日志 — 你将获得一个简短的提取码，然后在 Discord、GitHub Issues 或 WhatsApp 上把它分享给我们，并说明出现了什么问题。</p>
+                        <div class="diag-toolbar" id="diagToolbar"></div>
                         <div class="credits-card" id="diagDaemonList"></div>
                     </section>
 
@@ -680,7 +681,7 @@
     <script src="../shared/core.js?v=20"></script>
     <script src="../shared/update-flow.js"></script>
     <script src="../shared/backup-flow.js?v=2"></script>
-    <script src="../shared/send-logs.js?v=7"></script>
+    <script src="../shared/send-logs.js?v=8"></script>
     <script>
         function toggleSidebar() {
             document.getElementById('sidebar').classList.toggle('open');

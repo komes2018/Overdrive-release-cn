@@ -726,6 +726,9 @@
     <string name="diagnostics_health_storage">存儲時間</string>
     <string name="diagnostics_health_camera">攝影機</string>
     <string name="diagnostics_health_battery">沒有電池</string>
+    <string name="diagnostics_health_aux12v">12V 電瓶</string>
+    <string name="diagnostics_aux12v_warning">電壓偏低</string>
+    <string name="diagnostics_aux12v_value_volts">%1$.1f V</string>
     <string name="diagnostics_metric_pending">—</string>
     <string name="diagnostics_metric_online">在網路上</string>
     <!-- Network tile: bottom line tunnel state (e.g. "Tunnel · Online"). %1$s is one of

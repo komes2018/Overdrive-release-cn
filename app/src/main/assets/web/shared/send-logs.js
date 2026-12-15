@@ -36,6 +36,8 @@
             '.diag-row:hover{background:var(--bg-hover);}' +
             '.diag-row .diag-name{flex:1;font-size:15px;}' +
             '.diag-row .diag-actions{flex-shrink:0;display:flex;align-items:center;margin-left:12px;}' +
+            '.diag-toolbar{display:flex;justify-content:flex-end;margin:0 0 8px;}' +
+            '.diag-toolbar:empty{display:none;}' +
             '.diag-btn{display:inline-block;padding:7px 12px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--text-primary);font-size:13px;font-weight:600;font-family:inherit;cursor:pointer;white-space:nowrap;}' +
             '.diag-btn + .diag-btn{margin-left:8px;}' +
             '.diag-btn.busy{opacity:0.6;pointer-events:none;}' +
@@ -89,6 +91,47 @@
                     a.click();
                     document.body.removeChild(a);
                     URL.revokeObjectURL(objUrl);
+                });
+            })
+            .then(function () {
+                btn.className = 'diag-btn';
+                btn.textContent = oldLabel;
+                toast(t('logs.download_started', 'Download started'), 'success');
+            })
+            .catch(function (e) {
+                btn.className = 'diag-btn';
+                btn.textContent = oldLabel;
+                toast(t('logs.download_failed', 'Download failed') + ': ' + ((e && e.message) || t('errors.network', 'Network error')), 'error');
+            });
+    }
+
+    function downloadAll(btn) {
+        if (btn.className.indexOf('busy') >= 0) return;
+        var oldLabel = btn.textContent;
+        btn.className = 'diag-btn busy';
+        btn.textContent = t('logs.downloading', 'Downloading…');
+        fetch('/api/logs/download-all', { method: 'GET', credentials: 'same-origin' })
+            .then(function (r) {
+                var contentType = r.headers && r.headers.get ? (r.headers.get('Content-Type') || '') : '';
+                if (!r.ok || contentType.indexOf('application/json') >= 0) {
+                    return r.text().then(function (txt) {
+                        var res = null;
+                        try { res = txt ? JSON.parse(txt) : null; } catch (e) {}
+                        throw new Error((res && res.error) || ('HTTP ' + r.status));
+                    });
+                }
+                var disp = r.headers && r.headers.get ? r.headers.get('Content-Disposition') : null;
+                var name = filenameFromDisposition(disp, 'overdrive-logs.zip');
+                return r.blob().then(function (blob) {
+                    var objUrl = URL.createObjectURL(blob);
+                    var a = document.createElement('a');
+                    a.href = objUrl;
+                    a.download = name;
+                    a.style.display = 'none';
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    setTimeout(function () { URL.revokeObjectURL(objUrl); }, 1000);
                 });
             })
             .then(function () {
@@ -203,6 +246,21 @@
         var section = $('diagSection');
         if (!list || !section) return;
         list.innerHTML = '';
+        var toolbar = $('diagToolbar');
+        if (toolbar) {
+            toolbar.innerHTML = '';
+            if (downloadAvailable) {
+                var allBtn = document.createElement('button');
+                allBtn.type = 'button';
+                allBtn.className = 'diag-btn';
+                allBtn.textContent = t('logs.download_all', 'Download all');
+                allBtn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    downloadAll(allBtn);
+                });
+                toolbar.appendChild(allBtn);
+            }
+        }
         for (var i = 0; i < daemons.length; i++) {
             (function (key) {
                 var row = document.createElement('div');
@@ -230,7 +288,7 @@
                     var dlBtn = document.createElement('button');
                     dlBtn.type = 'button';
                     dlBtn.className = 'diag-btn';
-                    dlBtn.textContent = t('logs.download', 'Download to phone');
+                    dlBtn.textContent = t('logs.download', 'Download');
                     dlBtn.addEventListener('click', function (e) {
                         e.stopPropagation();
                         downloadDaemon(dlBtn, key);

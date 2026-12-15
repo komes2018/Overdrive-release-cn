@@ -866,6 +866,9 @@
     <string name="diagnostics_health_storage">存储</string>
     <string name="diagnostics_health_camera">摄像头</string>
     <string name="diagnostics_health_battery">电池</string>
+    <string name="diagnostics_health_aux12v">12V 小电瓶</string>
+    <string name="diagnostics_aux12v_warning">电压偏低</string>
+    <string name="diagnostics_aux12v_value_volts">%1$.1f V</string>
     <string name="diagnostics_metric_pending">—</string>
     <string name="diagnostics_metric_online">在线</string>
     <string name="diagnostics_network_tunnel_label">隧道 · %1$s</string>
