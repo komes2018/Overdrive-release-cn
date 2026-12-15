@@ -119,7 +119,7 @@ public final class PushSink implements NotificationBus.Sink {
         for (PushSubscription sub : all) {
             if (targetId != null && !targetId.equals(sub.id)) continue;
             if (!bypassPrefs) {
-                if (sub.isMuted(event.category)) continue;
+                if (isMutedFor(sub, event)) continue;
                 if (event.severity.ordinal() < sub.minSeverity.ordinal()) continue;
                 if (sub.inQuietHours(now)
                         && event.severity != NotificationEvent.Severity.CRITICAL
@@ -141,6 +141,15 @@ public final class PushSink implements NotificationBus.Sink {
             logger.warn("push delivery queue full; skipped " + rejectedDeliveries
                     + " delivery(s) for category " + event.category);
         }
+    }
+
+    /**
+     * Muted by category, or an impact-only clip notification ({@code data.impactOnly}) on a
+     * device that muted "Parked impact": that clip exists only because of the impact.
+     */
+    static boolean isMutedFor(PushSubscription sub, NotificationEvent event) {
+        return sub.isMuted(event.category)
+                || (event.data.optBoolean("impactOnly", false) && sub.isMuted("surveillance.impact"));
     }
 
     /**

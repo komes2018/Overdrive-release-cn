@@ -351,6 +351,7 @@ public class WeComNotifier {
             case "vehicle": case "car": return "车辆";
             case "bike": case "bicycle": return "自行车/摩托";
             case "animal":  return "动物";
+            case "impact":  return "驻车碰撞";
             case "motion":  return "移动物体";
             default:        return det;
         }
