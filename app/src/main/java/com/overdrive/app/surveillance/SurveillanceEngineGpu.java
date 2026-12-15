@@ -8467,11 +8467,7 @@ public class SurveillanceEngineGpu {
                     peakSev != null ? peakSev.name() : null,
                     persons, vehicles, bikes, animals,
                     closest != null ? closest.name() : null,
-                    camHint,
-                    // Mirror the push TEXT rule: the impact title and body show
-                    // when no classified threat survived the scenery demotion,
-                    // not with the broader impactOnly mute flag.
-                    eventTriggerWasImpact && threat == null);
+                    camHint);
         } catch (Throwable t) {
             logger.debug("Telegram notify failed: " + t.getMessage());
         }
