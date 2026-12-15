@@ -119,6 +119,12 @@ public class AccSentryDiLink5PanelContractTest {
         assertFalse(backlightBody.substring(
                 diLink5Fallback, legacyFallback).contains("screen_brightness"));
         assertTrue(legacySleep > legacyFallback);
+        // A primitive zero in a ternary unboxes the nullable wake level before the guard.
+        int wakeLevel = backlightBody.indexOf("brightness = brightnessForWake(ownership);", legacyFallback);
+        int writeGuard = backlightBody.indexOf("if (brightness != null)", wakeLevel);
+        assertTrue(wakeLevel > legacyFallback);
+        assertTrue(writeGuard > wakeLevel);
+        assertTrue(backlightBody.indexOf(" put system screen_brightness ", legacyFallback) > writeGuard);
 
         int smartSleep = source.indexOf(
                 "private static void enforceSmartSleep()");

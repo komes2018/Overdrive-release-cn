@@ -209,6 +209,7 @@ public final class ClusterProjectionController {
         ACCEPTED,
         REJECTED,
         UNAVAILABLE,
+        NATIVE_UNAVAILABLE,
         INDETERMINATE
     }
 
@@ -2153,6 +2154,12 @@ public final class ClusterProjectionController {
                         LegacyTransportResult.INDETERMINATE);
             }
 
+            if (attempt.result == LegacyTransportResult.NATIVE_UNAVAILABLE) {
+                // The Binder stub exists, but its native backend does not. A
+                // service-call fallback reaches the same uninitialised backend,
+                // so treat this as terminally unavailable instead of retrying it.
+                return legacyCommandResult(attempt.result);
+            }
             if (attempt.result == LegacyTransportResult.UNAVAILABLE) {
                 return sendInfoShellMarkedResult(service, op);
             }
@@ -2206,6 +2213,14 @@ public final class ClusterProjectionController {
             send.invoke(iface, CLUSTER_TYPE, op, "");
             return LegacyTransportResult.ACCEPTED;
         } catch (Throwable dispatchFailure) {
+            if (isAutoContainerNativeUnavailable(dispatchFailure)) {
+                Throwable cause = dispatchFailure instanceof java.lang.reflect.InvocationTargetException
+                        && dispatchFailure.getCause() != null
+                        ? dispatchFailure.getCause() : dispatchFailure;
+                logger.info("direct legacy Binder backend unavailable: "
+                        + cause.getClass().getSimpleName() + ": " + cause.getMessage());
+                return LegacyTransportResult.NATIVE_UNAVAILABLE;
+            }
             // Once Method.invoke begins, a reflected exception cannot prove
             // whether the remote service applied the command before replying.
             logger.warn("direct legacy Binder command " + op
@@ -2214,6 +2229,13 @@ public final class ClusterProjectionController {
                     + ": " + dispatchFailure.getMessage());
             return LegacyTransportResult.INDETERMINATE;
         }
+    }
+
+    static boolean isAutoContainerNativeUnavailable(Throwable failure) {
+        Throwable cause = failure instanceof java.lang.reflect.InvocationTargetException
+                ? failure.getCause() : failure;
+        return cause instanceof IllegalStateException
+                && "no AutoContainerNative".equals(cause.getMessage());
     }
 
     private static void watchLateLegacyBinderAttempt(
@@ -2243,6 +2265,7 @@ public final class ClusterProjectionController {
                 return LegacyCommandResult.ACCEPTED;
             case REJECTED:
             case UNAVAILABLE:
+            case NATIVE_UNAVAILABLE:
                 return LegacyCommandResult.REJECTED;
             case INDETERMINATE:
             default:

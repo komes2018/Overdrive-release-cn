@@ -34,9 +34,9 @@ import java.util.Map;
  * of the ACTOR, not of the captured frame, so it is refreshed on every observation
  * independently of whether the pixels are re-captured. See {@link #observe}.
  *
- * Memory bound: one slot per active actorId, one 640×640 RGB byte[] each
- * (~1.2 MB). Worst case at MAX_TRACKS=32 ≈ 38 MB; in practice 1–4 actors so
- * ~5 MB during a recording. All slots are dropped when the recording closes.
+ * Memory bound: one slot per active actorId, one 640×480 RGB byte[] each
+ * (~0.9 MB). Worst case at MAX_TRACKS=32 ≈ 29 MB; in practice 1–4 actors so
+ * ~4 MB during a recording. All slots are dropped when the recording closes.
  */
 public final class ThumbnailBuffer {
 
@@ -126,7 +126,7 @@ public final class ThumbnailBuffer {
     /**
      * Hard cap on {@link #slots}. Unlike {@link #ZERO_MOTION_MAP_CAP} this one is
      * about BYTES, not entries: each Slot owns a {@code byte[w*h*3]} crop, which is
-     * 640×640×3 = 1.2 MB on the foveated path. 32 slots ≈ 39 MB worst case.
+     * 640×480×3 = 0.9 MB on the foveated path. 32 slots ≈ 29 MB worst case.
      *
      * <p>Why a cap is needed at all. Slots are only released at
      * {@link #drainSnapshotForAsync()} (segment rotation / recording stop) or
@@ -135,7 +135,7 @@ public final class ThumbnailBuffer {
      * sentry mode (motion firing, no trigger) nothing ever drains, and actorIds are
      * monotonic with fragmentation minting far more of them than the tracker's
      * MAX_TRACKS=32 live slots. A multi-hour unattended session could otherwise
-     * retain hundreds of 1.2 MB crops — heap pressure, then GC thrash, then OOM,
+     * retain hundreds of 0.9 MB crops — heap pressure, then GC thrash, then OOM,
      * hours in, on a device with no largeHeap and a constrained SoC.
      *
      * <p>Set to the tracker's MAX_TRACKS so the pool can always hold every
@@ -175,7 +175,7 @@ public final class ThumbnailBuffer {
      *
      * <p>Geometry is the same mapping the engine's motion-overlap detection
      * filter applies: the bbox lives in the crop space the actor was detected in
-     * (mosaic 320×240 identity, or foveated 640×640 whose affine folds in scale,
+     * (mosaic 320×240 identity, or foveated 640×480 whose affine folds in scale,
      * crop-window origin, per-role flip and APA inset), and the mask lives on the
      * 320×240 / 10×7 block grid. A mirrored role yields a negative scale, so
      * corners are normalised with min/max after mapping.
@@ -224,7 +224,7 @@ public final class ThumbnailBuffer {
     // Pooled scratch buffer for ARGB conversion in writeJpeg. Hero JPEGs are
     // written sequentially during stopRecording, all from foveated crops of
     // identical dimension. Without pooling, each writeJpeg allocates a fresh
-    // int[srcW*srcH] (~1.6 MB per 640×640 thumb) and discards it, churning
+    // int[srcW*srcH] (~1.2 MB per 640×480 thumb) and discards it, churning
     // 6-16 MB per recording-stop and triggering GC pauses on the main thread.
     // Held by class because flushToDisk is single-threaded (synchronized).
     private int[] argbScratch = null;
@@ -642,7 +642,7 @@ public final class ThumbnailBuffer {
             // peakBboxQuadW × peakBboxQuadH coords (the crop space at the
             // frame peak severity was hit). The rgb we'd store is in THIS
             // frame's w × h. The pipeline alternates between mosaic (320×240,
-            // full quadrant downscaled) and foveated (640×640, a high-res
+            // full quadrant downscaled) and foveated (640×480, a high-res
             // window centered on motion centroid) — these are NOT
             // proportionally related geometries. Naive rescaling would draw
             // the bbox on the wrong physical region.
@@ -1074,7 +1074,7 @@ public final class ThumbnailBuffer {
         } finally {
             // Recycle whichever Bitmaps are still live. setPixels / createScaledBitmap /
             // FileOutputStream can all throw, and previously these paths leaked
-            // 1.6 MB of native pixels per failure. Identity-guard against
+            // 1.2 MB of native pixels per failure. Identity-guard against
             // double-recycle when out==bmp.
             if (out != null) out.recycle();
             if (bmp != null && bmp != out) bmp.recycle();
