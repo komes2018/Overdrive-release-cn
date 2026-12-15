@@ -1580,21 +1580,21 @@ public class RecordingsApiHandler {
         streamVideoFile(out, file, rangeHeader, ifNoneMatchHeader);
     }
 
-    private static void streamVideoFile(OutputStream out, File file, String rangeHeader,
-                                        String ifNoneMatchHeader) throws Exception {
+    static void streamVideoFile(OutputStream out, File file, String rangeHeader,
+                                String ifNoneMatchHeader) throws Exception {
         // Conditional GET: if the client's cached copy matches our ETag,
-        // skip re-streaming. Tag is "<length>-<mtime>" so any append/replace
-        // invalidates without us needing a content hash.
+        // skip re-streaming — EXCEPT for byte-range requests (206 Partial Content).
+        // Chromium/Edge sparse media cache may send If-None-Match alongside Range;
+        // returning 304 (0 bytes) breaks streaming playback and stalls the player.
+        // Tag is "<length>-<mtime>" so any append/replace invalidates without a content hash.
         String etag = buildVideoEtag(file);
-        if (ifNoneMatchHeader != null && etagMatches(ifNoneMatchHeader, etag)) {
-            HttpResponse.sendNotModified(out, etag);
-            return;
-        }
 
         try {
             long[] range = HttpResponse.parseSingleByteRange(rangeHeader, file.length());
             if (range != null) {
                 HttpResponse.sendVideoRange(out, file, range[0], range[1], etag);
+            } else if (ifNoneMatchHeader != null && etagMatches(ifNoneMatchHeader, etag)) {
+                HttpResponse.sendNotModified(out, etag);
             } else {
                 HttpResponse.sendVideo(out, file, etag);
             }
@@ -1616,7 +1616,7 @@ public class RecordingsApiHandler {
      * that mutates the file (replacement, append, ext-storage rotation)
      * changes at least one of these, invalidating the client's cache.
      */
-    private static String buildVideoEtag(File file) {
+    static String buildVideoEtag(File file) {
         return "\"" + file.length() + "-" + file.lastModified() + "\"";
     }
 

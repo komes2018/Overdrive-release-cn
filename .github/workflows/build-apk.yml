@@ -203,6 +203,7 @@ jobs:
           --tests "com.overdrive.app.ui.diagnostics.DiagnosticsAux12vHealthTest"
           --tests "com.overdrive.app.battery.ChargingSessionQualityAssetTest"
           --tests "com.overdrive.app.charging.ChargingFrontendContractTest"
+          --tests "com.overdrive.app.server.RecordingsApiHandlerVideoRangeTest"
           --stacktrace --no-daemon
 
       - name: Run Web JS Asset & Harness Checks
