@@ -32,9 +32,11 @@ data class Detection(
  * Model-agnostic across the Ultralytics family: init() probes the loaded
  * asset's tensors and routes to the matching parser — legacy raw-anchor
  * heads ([1,4+C,N], host NMS; yolo11n) or end-to-end NMS-free heads
- * ([1,D,6]; YOLO26). Shipped asset: yolo26n dynamic-range-quantized
- * (INT8 weights / float activations — full-integer quantization breaks
- * the e2e decode head, see dev/export_yolo26_int8.py VALIDATED FINDINGS).
+ * ([1,D,6]; YOLO26). Input dims are probed per-axis too, so square and
+ * rectangular exports both work. Shipped asset: yolo26n 640×480,
+ * dynamic-range-quantized (INT8 weights / float activations — full-integer
+ * quantization breaks the e2e decode head, see dev/export_yolo26_int8.py
+ * VALIDATED FINDINGS).
  *
  * **Why CPU and not GPU on this hardware.** The Snapdragon 662 / Adreno 610
  * is a unified-memory SoC: the H.265 hardware encoder, the Adreno GPU's
@@ -79,8 +81,8 @@ data class Detection(
  * dispatch overhead — no benefit, more code surface, more failure modes.
  *
  * SOTA Implementation properties retained from prior version:
- * - Native C++ ImageProcessor (SIMD-accelerated bilinear resize + normalize)
- * - Pre-allocated buffers (zero GC churn)
+ * - Bilinear resize only when needed, reusable FP32 normalization buffer
+ * - Reusable input and output buffers
  * - Cache-friendly output parsing
  * - Height filter before NMS
  * - Ghost filter (max 50 detections)
@@ -136,10 +138,12 @@ class YoloDetector(private val context: Context) {
         "models/yolo26n.tflite",
         "models/yolo11n.tflite",
     )
-    // Probed from input tensor 0 in init() (Ultralytics NHWC [1,H,W,3]);
-    // 640 is the shipped asset's value and the fallback if the shape is
-    // unavailable. Square-enforced in init().
-    private var inputSize = 640
+    // Probed from input tensor 0 in init() (Ultralytics NHWC [1,H,W,3]).
+    // The shipped asset is 640×480 (W×H); 640×640 is the fallback if the
+    // shape is unavailable. Every scale below derives from BOTH axes, so a
+    // rectangular export never skews coordinates.
+    private var inputWidth = 640
+    private var inputHeight = 640
 
     // INT8 / FP32 model auto-detection. The Android side stays compatible
     // with both yolo11n.tflite variants (FP32 default, INT8 produced by
@@ -147,8 +151,8 @@ class YoloDetector(private val context: Context) {
     // and routes preprocessing accordingly. There is no per-detect()
     // overhead from this; the routing decision is cached.
     //
-    // FP32 path: ImageProcessor does Resize + Normalize(0..1); output is
-    //   already float, no dequant needed.
+    // FP32 path: resize if needed, then normalize into a reusable direct
+    //   float buffer; output is already float, no dequant needed.
     // INT8 path: ImageProcessor does Resize only (the int8 input tensor's
     //   embedded scale/zero_point handles the [0,255] -> int8 mapping
     //   inside the interpreter); output is int8 and must be dequantized
@@ -190,11 +194,26 @@ class YoloDetector(private val context: Context) {
     // Preserve the support library's bilinear resize for non-native sizes.
     // FP32 normalization is handled separately without per-call tensor allocation.
     private var imageProcessor: ImageProcessor? = null
+
+    // Non-square crops (the 320×240 mosaic quadrant) are letterboxed into
+    // the model's input canvas with aspect preserved and grey padding; boxes
+    // are returned in the crop's own pixel space either way. Cached per
+    // crop size; guarded by interpLock.
     private var normalizedInput: NormalizedRgbInput? = null
-    
+    private var letterboxProcessor: ImageProcessor? = null
+    private var letterboxGeom: LetterboxGeometry? = null
+    private var letterboxSrcW = -1
+    private var letterboxSrcH = -1
+    private var letterboxBytes: ByteArray? = null
+    private var letterboxBuffer: TensorBuffer? = null
+    private var letterboxImage: TensorImage? = null
+
     // COCO class IDs
     companion object {
         private const val INFERENCE_THREADS = 1
+        // Ultralytics' letterbox fill value (the grey the model was trained with).
+        private const val LETTERBOX_PAD: Byte = 114
+
         const val CLASS_PERSON = 0
         const val CLASS_BICYCLE = 1
         const val CLASS_CAR = 2
@@ -268,7 +287,8 @@ class YoloDetector(private val context: Context) {
             // setNumThreads reaches only the kernels XNNPACK leaves out (33 of 435 nodes on
             // yolo26n with LiteRT 1.4). The default XNNPACK delegate itself runs on one
             // thread, the cheapest choice measured on DiLink 3 at the 500 ms AI cadence:
-            // 2-4 threads cut latency but raise CPU by 60-140%.
+            // 2-4 threads cut latency but raise CPU by 60-140%. With 4, three pool workers
+            // woke on every run for ~0.6 ms of work each and spun: ~11 ms of CPU per run.
             try {
                 val cpuOptions = Interpreter.Options()
                 cpuOptions.setNumThreads(INFERENCE_THREADS)
@@ -301,16 +321,19 @@ class YoloDetector(private val context: Context) {
                 outputZeroPoint = q.zeroPoint
             }
 
-            // Probe the model's INPUT size instead of assuming 640. Ultralytics
-            // TFLite exports are NHWC [1, H, W, 3]; the pipeline assumes a square
-            // input (single scale factor per axis derived from inputSize), so a
-            // non-square export is rejected loudly rather than silently skewing
-            // every box. With the shipped 640×640 asset this is a no-op.
+            // Probe the model's INPUT size instead of assuming 640×640.
+            // Ultralytics TFLite exports are NHWC [1, H, W, 3]. Square AND
+            // rectangular exports are supported: every consumer below derives
+            // its scale from (inputWidth, inputHeight), so a non-square
+            // export cannot silently skew coordinates. The trailing channel
+            // count must be 3: a channels-first export is refused here at
+            // load instead of producing garbage on every run.
             val inShape = inputTensor.shape()
-            if (inShape.size == 4 && inShape[1] == inShape[2] && inShape[1] > 0) {
-                inputSize = inShape[1]
-            } else if (inShape.size == 4 && inShape[1] != inShape[2]) {
-                logger.error("Unsupported non-square model input ${inShape.contentToString()} — refusing to init")
+            if (inShape.size == 4 && inShape[1] > 0 && inShape[2] > 0 && inShape[3] == 3) {
+                inputHeight = inShape[1]
+                inputWidth = inShape[2]
+            } else {
+                logger.error("Unsupported model input shape ${inShape.contentToString()} — refusing to init")
                 interpreter?.close()
                 interpreter = null
                 return false
@@ -343,9 +366,15 @@ class YoloDetector(private val context: Context) {
             // uses a reusable direct buffer instead of NormalizeOp's new tensors.
             inputImageBuffer = TensorImage(DataType.UINT8)
             imageProcessor = ImageProcessor.Builder()
-                .add(ResizeOp(inputSize, inputSize, ResizeOp.ResizeMethod.BILINEAR))
+                .add(ResizeOp(inputHeight, inputWidth, ResizeOp.ResizeMethod.BILINEAR))
                 .build()
             normalizedInput = null
+            letterboxBytes = null
+            letterboxBuffer = null
+            letterboxImage = null
+            letterboxGeom = null
+            letterboxSrcW = -1
+            letterboxSrcH = -1
 
             // Pre-allocate output buffer sized to the actual tensor layout+dtype
             // (outputElements was computed from the probed shape above).
@@ -362,7 +391,7 @@ class YoloDetector(private val context: Context) {
                        else "MIXED($inputDtype/$outputDtype)"
             val layout = if (outputIsEndToEnd) "END2END[$e2eMaxDet,6]"
                          else "LEGACY[$legacyNumChannels,$legacyNumBoxes]+hostNMS"
-            logger.info("CPU XNNPACK initialized ($INFERENCE_THREADS interpreter thread, $mode model, $layout, in=${inputSize}x$inputSize, " +
+            logger.info("CPU XNNPACK initialized ($INFERENCE_THREADS interpreter thread, $mode model, $layout, in=${inputWidth}x${inputHeight}, " +
                     (if (outputIsQuantized) "outScale=$outputScale outZp=$outputZeroPoint, " else "") +
                     "encoder-isolated via nice gradient)")
 
@@ -380,7 +409,7 @@ class YoloDetector(private val context: Context) {
     }
     
     /**
-     * SOTA Detection with native C++ preprocessing
+     * Detection with reusable input preprocessing
      * 
      * @param rgbData RGB888 byte array (vertically flipped for OpenGL)
      * @param width Image width
@@ -392,6 +421,9 @@ class YoloDetector(private val context: Context) {
      * @param detectBike Detect bicycle/motorcycle
      * @param minRelativeHeight Minimum object height relative to QUADRANT (SOTA: 15% rule)
      *                          This is applied per-quadrant in 2x2 mosaic grid
+     *
+     * Non-square crops are letterboxed (aspect kept, grey padding); boxes are
+     * returned in the crop's own pixel space either way.
      */
     fun detect(
         rgbData: ByteArray,
@@ -412,10 +444,6 @@ class YoloDetector(private val context: Context) {
             return emptyList()
         }
 
-        // The GPU readback may be interrupted by a camera restart. Never feed
-        // a partially copied or stale RGB888 buffer to TensorBuffer: it throws
-        // during reshape, aborting the surveillance inference worker's task.
-        // Compare in Long to avoid overflow for malformed dimensions.
         if (width <= 0 || height <= 0 ||
             rgbData.size.toLong() != width.toLong() * height.toLong() * 3L) {
             return emptyList()
@@ -435,14 +463,22 @@ class YoloDetector(private val context: Context) {
         synchronized(interpLock) {
             val interp = interpreter ?: return emptyList()
 
-            val modelInput = if (!inputIsQuantized && width == inputSize && height == inputSize
-                    && processedData.size == inputSize * inputSize * 3) {
+            // Letterbox every size that is not already the model's native
+            // canvas — including square sources under a rectangular model
+            // (e.g. a 640x640 rollback asset fed to the 640x480 canvas, which
+            // must pad, not stretch). The old `width != height` routing
+            // predated rectangular models and silently stretched square
+            // sources here.
+            val geom = if (width != inputWidth || height != inputHeight)
+                letterboxGeometry(width, height) else null
+            val modelInput = if (!inputIsQuantized && width == inputWidth && height == inputHeight
+                    && processedData.size == inputWidth * inputHeight * 3) {
                 // An opaque RGB image already at model resolution needs no
-                // Bitmap round-trip or identity resize.
+                // Bitmap round-trip or identity resize (the foveated crop path).
                 floatInput().prepare(processedData)
             } else {
-                // Reuse the shaped TensorBuffer across calls. Re-allocate only on
-                // dimension change (rare).
+                // Keep the original resize and letterbox geometry for all
+                // other sizes, and the original quantized input path.
                 val cached = shapedBuffer
                 val sb = if (cached == null || shapedBufferW != width || shapedBufferH != height) {
                     TensorBuffer.createFixedSize(intArrayOf(height, width, 3), DataType.UINT8).also {
@@ -453,8 +489,12 @@ class YoloDetector(private val context: Context) {
                 } else cached
                 sb.loadBuffer(ByteBuffer.wrap(processedData))
                 inputImageBuffer!!.load(sb)
-                val resized = imageProcessor!!.process(inputImageBuffer).buffer
-                if (inputIsQuantized) resized else floatInput().prepare(resized)
+                if (geom != null) {
+                    letterbox(inputImageBuffer!!, geom)
+                } else {
+                    val resized = imageProcessor!!.process(inputImageBuffer).buffer
+                    if (inputIsQuantized) resized else floatInput().prepare(resized)
+                }
             }
 
             // Run inference (CPU XNNPACK). interp.run() blocks until the
@@ -535,16 +575,61 @@ class YoloDetector(private val context: Context) {
                 // ghost cap, funnel diagnostics) — only the anchor decode +
                 // host NMS disappear because the graph did them.
                 parseOutputEndToEnd(
-                    fo, width, height, confThreshold,
+                    fo, width, height, geom, confThreshold,
                     detectPerson, detectCar, detectAnimal, detectBike, minRelativeHeight
                 )
             } else {
                 parseOutput(
-                    fo, width, height, confThreshold,
+                    fo, width, height, geom, confThreshold,
                     detectPerson, detectCar, detectAnimal, detectBike, minRelativeHeight
                 )
             }
         }
+    }
+
+    /** Aspect-preserving fit of a non-square crop into the model input canvas, cached per crop size. */
+    private fun letterboxGeometry(width: Int, height: Int): LetterboxGeometry {
+        val cached = letterboxGeom
+        if (cached != null && letterboxSrcW == width && letterboxSrcH == height) return cached
+        val geom = LetterboxGeometry.fit(width, height, inputWidth, inputHeight)
+        letterboxProcessor = ImageProcessor.Builder()
+            .add(ResizeOp(geom.contentH, geom.contentW, ResizeOp.ResizeMethod.BILINEAR))
+            .build()
+        letterboxBytes = ByteArray(inputWidth * inputHeight * 3).also { it.fill(LETTERBOX_PAD) }
+        if (inputIsQuantized) {
+            letterboxBuffer = TensorBuffer.createFixedSize(intArrayOf(inputHeight, inputWidth, 3), DataType.UINT8)
+            letterboxImage = TensorImage(DataType.UINT8)
+        }
+        letterboxSrcW = width
+        letterboxSrcH = height
+        letterboxGeom = geom
+        return geom
+    }
+
+    /** Resize into the content box and paste onto the grey canvas (padding bytes are never rewritten). */
+    private fun letterbox(src: TensorImage, geom: LetterboxGeometry): ByteBuffer {
+        val resized = letterboxProcessor!!.process(src).buffer
+        resized.rewind()
+        val canvas = letterboxBytes!!
+        val rowBytes = geom.contentW * 3
+        val padX = geom.padX.toInt()
+        val padY = geom.padY.toInt()
+        for (row in 0 until geom.contentH) {
+            resized.get(canvas, ((padY + row) * inputWidth + padX) * 3, rowBytes)
+        }
+        if (!inputIsQuantized) return floatInput().prepare(canvas)
+        val buf = letterboxBuffer!!
+        buf.loadBuffer(ByteBuffer.wrap(canvas))
+        val img = letterboxImage!!
+        img.load(buf)
+        return img.buffer
+    }
+
+    // Accessed only under interpLock; reused until close or model re-init.
+    private fun floatInput(): NormalizedRgbInput {
+        val cached = normalizedInput
+        if (cached != null) return cached
+        return NormalizedRgbInput(inputWidth * inputHeight * 3).also { normalizedInput = it }
     }
     
     /**
@@ -557,6 +642,7 @@ class YoloDetector(private val context: Context) {
         output: FloatArray,
         imgWidth: Int,
         imgHeight: Int,
+        geom: LetterboxGeometry?,
         confThreshold: Float,
         detectPerson: Boolean,
         detectCar: Boolean,
@@ -570,14 +656,14 @@ class YoloDetector(private val context: Context) {
         val numBoxes = legacyNumBoxes
         val numClasses = legacyNumChannels - 4
 
-        val scaleX = imgWidth.toFloat() / inputSize
-        val scaleY = imgHeight.toFloat() / inputSize
+        val scaleX = imgWidth.toFloat() / (geom?.contentW ?: inputWidth)
+        val scaleY = imgHeight.toFloat() / (geom?.contentH ?: inputHeight)
 
         // Size-gate reference frame.
         //
         // The `/2` here dated from when this method was handed the FULL 2×2 mosaic
         // and had to derive one quadrant's dims from it. The surveillance caller
-        // now passes a SINGLE crop — either a 320×240 mosaic quadrant or a 640×640
+        // now passes a SINGLE crop — either a 320×240 mosaic quadrant or a 640×480
         // foveated window — so halving produced a reference of 160×120 (confirmed
         // on-device: "quad=160x120" in the raw-funnel diagnostic). Every relative
         // size was therefore computed against half the true extent, i.e. DOUBLED,
@@ -593,33 +679,20 @@ class YoloDetector(private val context: Context) {
         val quadrantHeight = imgHeight
         val quadrantWidth = imgWidth
 
-        // Class-membership bitmask. Every COCO class we care about has id < 24,
-        // so a single Long bit-tests in O(1) without allocating an IntRange or
-        // a List inside the per-detection loop.
-        // MOTORCYCLE belongs to the Bike toggle (audit R3b Ext-11): the API
-        // doc, the engine's classFilter taxonomy (Bike = {1 bicycle, 3
-        // motorcycle}), the size gates and the canonical-class collapse all
-        // put motorcycle under Bike — this mask was the single inconsistent
-        // site, so Bike ON + Car OFF silently dropped every motorcycle (and
-        // Car ON + Bike OFF leaked them).
-        var wantedMask = 0L
-        if (detectPerson) wantedMask = wantedMask or (1L shl CLASS_PERSON)
-        if (detectCar) {
-            wantedMask = wantedMask or (1L shl CLASS_CAR) or (1L shl CLASS_BUS) or
-                    (1L shl CLASS_TRUCK) or (1L shl CLASS_TRAIN) or
-                    (1L shl CLASS_BOAT) or (1L shl CLASS_AIRPLANE)
-        }
-        if (detectBike) wantedMask = wantedMask or (1L shl CLASS_BICYCLE) or
-                (1L shl CLASS_MOTORCYCLE)
-        if (detectAnimal) {
-            // 14..23 inclusive
-            for (c in CLASS_BIRD..CLASS_GIRAFFE) wantedMask = wantedMask or (1L shl c)
-        }
+        val wantedMask = wantedClassMask(detectPerson, detectCar, detectAnimal, detectBike)
 
-        // Pre-thresholded distance filter values. minRelativeHeight is the
-        // base; cars use 1.33×, bikes 0.7× — compute once, compare in loop.
+        // Pre-thresholded distance filter values. Height-based gates are
+        // compared in ABSOLUTE PIXELS against the old 640-row foveated
+        // reference (640 on tall crops, the crop height on the 240 mosaic),
+        // so a 480-row crop admits exactly the same pixel heights as the old
+        // 640-row one — and boundary values cannot flip on float rounding of
+        // a scaled ratio. The vehicle WIDTH gate is deliberately NOT scaled:
+        // the crop is still 640 px wide.
+        val heightRefPx = if (imgHeight > 240) 640f else imgHeight.toFloat()
+        val personMinPx = minRelativeHeight * heightRefPx
         val carWidthThreshold = minRelativeHeight * 1.33f
-        val bikeHeightThreshold = minRelativeHeight * 0.7f
+        val bikeHeightThreshold = personMinPx * 0.7f
+        val animalMinPx = minRelativeHeight * heightRefPx
 
         // Implausible-class confidence floor.
         //
@@ -728,25 +801,36 @@ class YoloDetector(private val context: Context) {
             if ((wantedMask and (1L shl bestClass)) == 0L) { rejUnwanted++; continue }
 
             // Convert to image coordinates
-            val cxPx = cx * inputSize
-            val cyPx = cy * inputSize
-            val wPx = w * inputSize
-            val hPx = h * inputSize
+            val cxPx = cx * inputWidth
+            val cyPx = cy * inputHeight
+            val wPx = w * inputWidth
+            val hPx = h * inputHeight
 
-            val objX = ((cxPx - wPx / 2) * scaleX).toInt().coerceIn(0, imgWidth)
-            val objY = ((cyPx - hPx / 2) * scaleY).toInt().coerceIn(0, imgHeight)
-            val objW = (wPx * scaleX).toInt().coerceIn(0, imgWidth - objX)
-            val objH = (hPx * scaleY).toInt().coerceIn(0, imgHeight - objY)
+            val objX: Int
+            val objY: Int
+            val objW: Int
+            val objH: Int
+            if (geom != null) {
+                // Letterboxed: clip to the content box, shift out the padding,
+                // scale to the crop (shared, unit-tested helper).
+                val p = geom.mapBox(cxPx - wPx / 2, cyPx - hPx / 2, cxPx + wPx / 2, cyPx + hPx / 2,
+                                    imgWidth, imgHeight)
+                objX = p[0]; objY = p[1]; objW = p[2]; objH = p[3]
+            } else {
+                objX = ((cxPx - wPx / 2) * scaleX).toInt().coerceIn(0, imgWidth)
+                objY = ((cyPx - hPx / 2) * scaleY).toInt().coerceIn(0, imgHeight)
+                objW = (wPx * scaleX).toInt().coerceIn(0, imgWidth - objX)
+                objH = (hPx * scaleY).toInt().coerceIn(0, imgHeight - objY)
+            }
 
             // Quadrant-relative distance filter (2×2 mosaic). Inlined to a
             // single `when` over bestClass; thresholds were precomputed above.
-            val relH = if (quadrantHeight > 0) objH.toFloat() / quadrantHeight else 0f
             val relW = if (quadrantWidth > 0) objW.toFloat() / quadrantWidth else 0f
             val passes = when (bestClass) {
-                CLASS_PERSON -> relH >= minRelativeHeight
+                CLASS_PERSON -> objH >= personMinPx
                 CLASS_CAR, CLASS_BUS, CLASS_TRUCK, CLASS_TRAIN -> relW >= carWidthThreshold
-                CLASS_BICYCLE, CLASS_MOTORCYCLE -> relH >= bikeHeightThreshold
-                else -> relH >= minRelativeHeight
+                CLASS_BICYCLE, CLASS_MOTORCYCLE -> objH >= bikeHeightThreshold
+                else -> objH >= animalMinPx
             }
             if (!passes) {
                 rejSize++
@@ -755,8 +839,8 @@ class YoloDetector(private val context: Context) {
                 // actual ratios there is no way to tell a genuinely tiny far
                 // object from a big partial-body blob whose bbox is short.
                 if (bestClass == CLASS_PERSON) {
-                    logger.info("YOLO size-gate dropped PERSON conf=%.3f relH=%.3f (need %.3f) box=%dx%d quad=%dx%d"
-                        .format(bestConf, relH, minRelativeHeight, objW, objH, quadrantWidth, quadrantHeight))
+                    logger.info("YOLO size-gate dropped PERSON conf=%.3f height=%dpx (need %.1fpx) box=%dx%d quad=%dx%d"
+                        .format(bestConf, objH, personMinPx, objW, objH, quadrantWidth, quadrantHeight))
                 }
                 continue
             }
@@ -778,45 +862,7 @@ class YoloDetector(private val context: Context) {
         //
         // Measured post-NMS counts on real device crops are 1-3, so this branch is
         // effectively unreachable today; it is insurance, not a hot path.
-        val final = if (filtered.size > 50) {
-            logger.warn("Ghost filter: ${filtered.size} > 50, keeping top 50 by confidence")
-            filtered.take(50)
-        } else {
-            filtered
-        }
-
-        // Class-distribution counts. Single pass with bitmask membership tests
-        // — replaces four `final.count { ... }` lambda allocations.
-        var personCount = 0
-        var carCount = 0
-        var bikeCount = 0
-        var animalCount = 0
-        var bestKeptConf = 0f
-        var bestKeptClass = -1
-        // Mirrors the vehicle set in `wantedMask` above (motorcycle counts
-        // under Bike — R3b Ext-11).
-        val carMask = (1L shl CLASS_CAR) or (1L shl CLASS_BUS) or
-                (1L shl CLASS_TRUCK) or (1L shl CLASS_TRAIN) or
-                (1L shl CLASS_BOAT) or (1L shl CLASS_AIRPLANE)
-        var animalMask = 0L
-        for (c in CLASS_BIRD..CLASS_GIRAFFE) animalMask = animalMask or (1L shl c)
-        for (idx in final.indices) {
-            val det = final[idx]
-            val cid = det.classId
-            if (cid == CLASS_PERSON) personCount++
-            if (cid == CLASS_BICYCLE || cid == CLASS_MOTORCYCLE) bikeCount++
-            if (cid in 0..63) {
-                val bit = 1L shl cid
-                if ((bit and carMask) != 0L) carCount++
-                if ((bit and animalMask) != 0L) animalCount++
-            }
-            if (det.confidence > bestKeptConf) {
-                bestKeptConf = det.confidence
-                bestKeptClass = cid
-            }
-        }
-
-        logger.info("Detected ${final.size} objects: person=$personCount car=$carCount bike=$bikeCount animal=$animalCount (max_conf=${"%.3f".format(bestKeptConf)} class=$bestKeptClass)")
+        val final = summarizeDetections(filtered, "")
 
         // Raw-funnel line — only when NOTHING survived, which is the case that was
         // previously unattributable. `raw` is the model's true peak before any gate,
@@ -850,7 +896,8 @@ class YoloDetector(private val context: Context) {
      * implausible-class confidence floor, quadrant-relative size gates,
      * ghost cap, and the raw-funnel diagnostics — in the same order, so the
      * two heads differ only in what the graph already did (anchor decode +
-     * NMS). Any change to a gate here must be mirrored in [parseOutput].
+     * NMS). Confidence and size gates remain local to each parser; changes to
+     * those gates must be mirrored in [parseOutput].
      *
      * Coordinate units: Ultralytics end-to-end TFLite exports have emitted
      * both normalized [0,1] and input-pixel xyxy depending on version.
@@ -866,6 +913,7 @@ class YoloDetector(private val context: Context) {
         output: FloatArray,
         imgWidth: Int,
         imgHeight: Int,
+        geom: LetterboxGeometry?,
         confThreshold: Float,
         detectPerson: Boolean,
         detectCar: Boolean,
@@ -874,31 +922,24 @@ class YoloDetector(private val context: Context) {
         minRelativeHeight: Float
     ): List<Detection> {
 
-        val scaleX = imgWidth.toFloat() / inputSize
-        val scaleY = imgHeight.toFloat() / inputSize
+        val scaleX = imgWidth.toFloat() / (geom?.contentW ?: inputWidth)
+        val scaleY = imgHeight.toFloat() / (geom?.contentH ?: inputHeight)
 
         // Size-gate reference frame: the crop IS the reference frame — see the
         // rationale block in parseOutput (the /2 mosaic-era bug).
         val quadrantHeight = imgHeight
         val quadrantWidth = imgWidth
 
-        // Class-membership bitmask — mirrors parseOutput exactly (incl. the
-        // R3b Ext-11 motorcycle-under-Bike fix; see parseOutput's comment).
-        var wantedMask = 0L
-        if (detectPerson) wantedMask = wantedMask or (1L shl CLASS_PERSON)
-        if (detectCar) {
-            wantedMask = wantedMask or (1L shl CLASS_CAR) or (1L shl CLASS_BUS) or
-                    (1L shl CLASS_TRUCK) or (1L shl CLASS_TRAIN) or
-                    (1L shl CLASS_BOAT) or (1L shl CLASS_AIRPLANE)
-        }
-        if (detectBike) wantedMask = wantedMask or (1L shl CLASS_BICYCLE) or
-                (1L shl CLASS_MOTORCYCLE)
-        if (detectAnimal) {
-            for (c in CLASS_BIRD..CLASS_GIRAFFE) wantedMask = wantedMask or (1L shl c)
-        }
+        // Same class-membership policy as the legacy parser.
+        val wantedMask = wantedClassMask(detectPerson, detectCar, detectAnimal, detectBike)
 
+        // Height-based gates compared in ABSOLUTE PIXELS against the 640-row
+        // reference, vehicle width gate unscaled — mirrors parseOutput.
+        val heightRefPx = if (imgHeight > 240) 640f else imgHeight.toFloat()
+        val personMinPx = minRelativeHeight * heightRefPx
         val carWidthThreshold = minRelativeHeight * 1.33f
-        val bikeHeightThreshold = minRelativeHeight * 0.7f
+        val bikeHeightThreshold = personMinPx * 0.7f
+        val animalMinPx = minRelativeHeight * heightRefPx
 
         // Implausible-class floor — mirrors parseOutput exactly (see the full
         // rationale there; the engine drops 4/6/8 downstream regardless).
@@ -967,29 +1008,38 @@ class YoloDetector(private val context: Context) {
             // Normalized tensor ⇒ scale to input pixels first so both
             // branches share the crop-scale below (per-tensor verdict).
             if (!tensorIsPixelUnits) {
-                x1 *= inputSize; y1 *= inputSize
-                x2 *= inputSize; y2 *= inputSize
+                x1 *= inputWidth; y1 *= inputHeight
+                x2 *= inputWidth; y2 *= inputHeight
+            }
+            val objX: Int
+            val objY: Int
+            val objW: Int
+            val objH: Int
+            if (geom != null) {
+                // Letterboxed: clip to the content box, shift out the padding,
+                // scale to the crop (shared, unit-tested helper).
+                val p = geom.mapBox(x1, y1, x2, y2, imgWidth, imgHeight)
+                objX = p[0]; objY = p[1]; objW = p[2]; objH = p[3]
+            } else {
+                objX = (x1 * scaleX).toInt().coerceIn(0, imgWidth)
+                objY = (y1 * scaleY).toInt().coerceIn(0, imgHeight)
+                objW = ((x2 - x1) * scaleX).toInt().coerceIn(0, imgWidth - objX)
+                objH = ((y2 - y1) * scaleY).toInt().coerceIn(0, imgHeight - objY)
             }
 
-            val objX = (x1 * scaleX).toInt().coerceIn(0, imgWidth)
-            val objY = (y1 * scaleY).toInt().coerceIn(0, imgHeight)
-            val objW = ((x2 - x1) * scaleX).toInt().coerceIn(0, imgWidth - objX)
-            val objH = ((y2 - y1) * scaleY).toInt().coerceIn(0, imgHeight - objY)
-
             // Quadrant-relative distance filter — mirrors parseOutput exactly.
-            val relH = if (quadrantHeight > 0) objH.toFloat() / quadrantHeight else 0f
             val relW = if (quadrantWidth > 0) objW.toFloat() / quadrantWidth else 0f
             val passes = when (classId) {
-                CLASS_PERSON -> relH >= minRelativeHeight
+                CLASS_PERSON -> objH >= personMinPx
                 CLASS_CAR, CLASS_BUS, CLASS_TRUCK, CLASS_TRAIN -> relW >= carWidthThreshold
-                CLASS_BICYCLE, CLASS_MOTORCYCLE -> relH >= bikeHeightThreshold
-                else -> relH >= minRelativeHeight
+                CLASS_BICYCLE, CLASS_MOTORCYCLE -> objH >= bikeHeightThreshold
+                else -> objH >= animalMinPx
             }
             if (!passes) {
                 rejSize++
                 if (classId == CLASS_PERSON) {
-                    logger.info("YOLO size-gate dropped PERSON conf=%.3f relH=%.3f (need %.3f) box=%dx%d quad=%dx%d"
-                        .format(score, relH, minRelativeHeight, objW, objH, quadrantWidth, quadrantHeight))
+                    logger.info("YOLO size-gate dropped PERSON conf=%.3f height=%dpx (need %.1fpx) box=%dx%d quad=%dx%d"
+                        .format(score, objH, personMinPx, objW, objH, quadrantWidth, quadrantHeight))
                 }
                 continue
             }
@@ -1001,21 +1051,71 @@ class YoloDetector(private val context: Context) {
         // clear — same insurance as the legacy path. E2E rows arrive in
         // descending-score order from the export's TopK, so take() keeps the
         // most probable ones.
-        val final = if (detections.size > 50) {
-            logger.warn("Ghost filter: ${detections.size} > 50, keeping top 50 by confidence")
-            detections.take(50)
-        } else {
-            detections
+        val final = summarizeDetections(detections, " [e2e]")
+
+        if (final.isEmpty()) {
+            logger.info(("YOLO raw funnel [e2e]: raw=%.3f class=%d person=%.3f | " +
+                    "rej conf=%d implausible=%d unwanted=%d size=%d | " +
+                    "confThr=%.2f minRelH=%.3f in=%dx%d quad=%dx%d")
+                .format(rawPeakConf, rawPeakClass, peakPersonConf,
+                        rejConf, rejImplausible, rejUnwanted, rejSize,
+                        confThreshold, minRelativeHeight,
+                        imgWidth, imgHeight, quadrantWidth, quadrantHeight))
         }
 
-        // Class-distribution counts — same log contract as parseOutput
-        // (motorcycle counts under Bike — R3b Ext-11).
+        return final
+    }
+
+    private fun wantedClassMask(
+        detectPerson: Boolean,
+        detectCar: Boolean,
+        detectAnimal: Boolean,
+        detectBike: Boolean
+    ): Long {
+        // Class-membership bitmask. Every COCO class we care about has id < 24,
+        // so a single Long bit-tests in O(1) without allocating an IntRange or
+        // a List inside the per-detection loop.
+        // MOTORCYCLE belongs to the Bike toggle (audit R3b Ext-11): the API
+        // doc, the engine's classFilter taxonomy (Bike = {1 bicycle, 3
+        // motorcycle}), the size gates and the canonical-class collapse all
+        // put motorcycle under Bike — this mask was the single inconsistent
+        // site, so Bike ON + Car OFF silently dropped every motorcycle (and
+        // Car ON + Bike OFF leaked them).
+        var wantedMask = 0L
+        if (detectPerson) wantedMask = wantedMask or (1L shl CLASS_PERSON)
+        if (detectCar) {
+            wantedMask = wantedMask or (1L shl CLASS_CAR) or (1L shl CLASS_BUS) or
+                    (1L shl CLASS_TRUCK) or (1L shl CLASS_TRAIN) or
+                    (1L shl CLASS_BOAT) or (1L shl CLASS_AIRPLANE)
+        }
+        if (detectBike) wantedMask = wantedMask or (1L shl CLASS_BICYCLE) or
+                (1L shl CLASS_MOTORCYCLE)
+        if (detectAnimal) {
+            // 14..23 inclusive
+            for (c in CLASS_BIRD..CLASS_GIRAFFE) wantedMask = wantedMask or (1L shl c)
+        }
+        return wantedMask
+    }
+
+    // Both parsers supply confidence-ordered results; E2E already resolved NMS in the graph.
+    private fun summarizeDetections(filtered: List<Detection>, logSuffix: String): List<Detection> {
+        val final = if (filtered.size > 50) {
+            logger.warn("Ghost filter: ${filtered.size} > 50, keeping top 50 by confidence")
+            filtered.take(50)
+        } else {
+            filtered
+        }
+
+        // Class-distribution counts. Single pass with bitmask membership tests
+        // — replaces four `final.count { ... }` lambda allocations.
         var personCount = 0
         var carCount = 0
         var bikeCount = 0
         var animalCount = 0
         var bestKeptConf = 0f
         var bestKeptClass = -1
+        // Mirrors the vehicle set in wantedClassMask() (motorcycle counts
+        // under Bike — R3b Ext-11).
         val carMask = (1L shl CLASS_CAR) or (1L shl CLASS_BUS) or
                 (1L shl CLASS_TRUCK) or (1L shl CLASS_TRAIN) or
                 (1L shl CLASS_BOAT) or (1L shl CLASS_AIRPLANE)
@@ -1037,16 +1137,11 @@ class YoloDetector(private val context: Context) {
             }
         }
 
-        logger.info("Detected ${final.size} objects: person=$personCount car=$carCount bike=$bikeCount animal=$animalCount (max_conf=${"%.3f".format(bestKeptConf)} class=$bestKeptClass) [e2e]")
-
-        if (final.isEmpty()) {
-            logger.info(("YOLO raw funnel [e2e]: raw=%.3f class=%d person=%.3f | " +
-                    "rej conf=%d implausible=%d unwanted=%d size=%d | " +
-                    "confThr=%.2f minRelH=%.3f in=%dx%d quad=%dx%d")
-                .format(rawPeakConf, rawPeakClass, peakPersonConf,
-                        rejConf, rejImplausible, rejUnwanted, rejSize,
-                        confThreshold, minRelativeHeight,
-                        imgWidth, imgHeight, quadrantWidth, quadrantHeight))
+        // An empty result is DEBUG: each parser reports its raw funnel at INFO.
+        if (final.isNotEmpty()) {
+            logger.info("Detected ${final.size} objects: person=$personCount car=$carCount bike=$bikeCount animal=$animalCount (max_conf=${"%.3f".format(bestKeptConf)} class=$bestKeptClass)$logSuffix")
+        } else {
+            logger.debug("Detected 0 objects: person=$personCount car=$carCount bike=$bikeCount animal=$animalCount (max_conf=${"%.3f".format(bestKeptConf)} class=$bestKeptClass)$logSuffix")
         }
 
         return final
@@ -1117,15 +1212,8 @@ class YoloDetector(private val context: Context) {
         return if (unionArea > 0) interArea.toFloat() / unionArea else 0f
     }
     
-    // Accessed only under interpLock; reused until close or model re-init.
-    private fun floatInput(): NormalizedRgbInput {
-        val cached = normalizedInput
-        if (cached != null) return cached
-        return NormalizedRgbInput(inputSize * inputSize * 3).also { normalizedInput = it }
-    }
-
     /**
-     * Drop the Java-heap input/output scratch (FP32 input tensor,
+     * Drop the Java-heap input/output scratch (FP32 input tensor, letterbox canvas,
      * resize bitmap, output copy) while keeping the interpreter. Every buffer is
      * re-created lazily inside detect() under interpLock before it is used.
      */
@@ -1137,10 +1225,16 @@ class YoloDetector(private val context: Context) {
             shapedBufferW = -1
             shapedBufferH = -1
             floatOutput = null
-            floatOutputView = null
             boxesScratch = null
             nmsScratch = null
             normalizedInput = null
+            letterboxProcessor = null
+            letterboxGeom = null
+            letterboxSrcW = -1
+            letterboxSrcH = -1
+            letterboxBytes = null
+            letterboxBuffer = null
+            letterboxImage = null
         }
     }
 
@@ -1163,6 +1257,52 @@ class YoloDetector(private val context: Context) {
             boxesScratch = null
             nmsScratch = null
             normalizedInput = null
+            letterboxProcessor = null
+            letterboxGeom = null
+            letterboxSrcW = -1
+            letterboxSrcH = -1
+            letterboxBytes = null
+            letterboxBuffer = null
+            letterboxImage = null
         }
+    }
+}
+
+/**
+ * Aspect-preserving letterbox geometry for a (srcW×srcH) crop fitted into a
+ * (dstW×dstH) model canvas, plus the box-coordinate map back into the crop's
+ * own pixel space. Top-level (not nested) so both parsers share one mapping
+ * helper and the math is unit-testable on the JVM — the detector itself needs
+ * a live TFLite asset, this does not.
+ */
+internal class LetterboxGeometry(val padX: Float, val padY: Float, val contentW: Int, val contentH: Int) {
+    companion object {
+        fun fit(srcW: Int, srcH: Int, dstW: Int, dstH: Int): LetterboxGeometry {
+            val scale = minOf(dstW.toFloat() / srcW, dstH.toFloat() / srcH)
+            val contentW = Math.round(srcW * scale).coerceIn(1, dstW)
+            val contentH = Math.round(srcH * scale).coerceIn(1, dstH)
+            return LetterboxGeometry(
+                ((dstW - contentW) / 2).toFloat(), ((dstH - contentH) / 2).toFloat(),
+                contentW, contentH)
+        }
+    }
+
+    /**
+     * Map a model-canvas xyxy box (top-left x1,y1; bottom-right x2,y2; in
+     * model-input pixels) back into the crop's pixel space (imgW×imgH):
+     * clip to the content box, shift out the padding, then scale to the crop.
+     */
+    fun mapBox(x1: Float, y1: Float, x2: Float, y2: Float, imgW: Int, imgH: Int): IntArray {
+        val scaleX = imgW.toFloat() / contentW
+        val scaleY = imgH.toFloat() / contentH
+        val bx1 = x1.coerceIn(padX, padX + contentW) - padX
+        val bx2 = x2.coerceIn(padX, padX + contentW) - padX
+        val by1 = y1.coerceIn(padY, padY + contentH) - padY
+        val by2 = y2.coerceIn(padY, padY + contentH) - padY
+        val objX = (bx1 * scaleX).toInt().coerceIn(0, imgW)
+        val objY = (by1 * scaleY).toInt().coerceIn(0, imgH)
+        val objW = ((bx2 - bx1) * scaleX).toInt().coerceIn(0, imgW - objX)
+        val objH = ((by2 - by1) * scaleY).toInt().coerceIn(0, imgH - objY)
+        return intArrayOf(objX, objY, objW, objH)
     }
 }

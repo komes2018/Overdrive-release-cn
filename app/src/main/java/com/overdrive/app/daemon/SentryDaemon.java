@@ -115,29 +115,32 @@ public class SentryDaemon {
             if (context != null) {
                 log("Got context: " + context);
                 appContext = context;
-                
-                // Write PID file for external kill
-                writePidFile();
-                
-                // Start control socket for clean shutdown
-                startControlSocket();
-                
-                // ACC whitelist and protection DISABLED - causes BYD default dashcam
-                // to lose video signal when running as privileged (UID 1000).
-                // The setPkg2AccWhiteList call elevates our app's camera priority
-                // above the BYD dashcam, stealing its AVMCamera feed.
-                // whitelistAppPackageOld();
-                // protectDaemon(context);
-                
-                // Keep WiFi enabled
-                enableWifi();
             } else {
                 log("WARNING: Running without context - using shell fallbacks");
-                writePidFile();
-                startControlSocket();
-                // protectDaemonViaShell(); // DISABLED - same reason as above
-                enableWifi();
             }
+
+            // Claim the port before writing the PID or changing device state. A
+            // second launcher can pass the PING check before the first socket is
+            // ready; the bind is the atomic singleton decision.
+            if (!startControlSocket()) {
+                log("Control socket unavailable; refusing to start another SentryDaemon instance.");
+                System.exit(1);
+                return;
+            }
+
+            // Write the PID only after this process owns the control socket.
+            writePidFile();
+
+            // ACC whitelist and protection DISABLED - causes BYD default dashcam
+            // to lose video signal when running as privileged (UID 1000).
+            // The setPkg2AccWhiteList call elevates our app's camera priority
+            // above the BYD dashcam, stealing its AVMCamera feed.
+            // whitelistAppPackageOld();
+            // protectDaemon(context);
+            // protectDaemonViaShell(); // DISABLED - same reason as above
+
+            // Keep WiFi enabled
+            enableWifi();
             
             log("=== Setup complete, daemon running ===");
             
@@ -767,13 +770,19 @@ public class SentryDaemon {
     
     /**
      * Start control socket for clean shutdown.
-     * Listens on localhost:19876 for "STOP" command.
+     * Listens on localhost:19879 for daemon control commands.
      */
-    private static void startControlSocket() {
+    private static boolean startControlSocket() {
+        try {
+            controlSocket = new java.net.ServerSocket(CONTROL_PORT, 1,
+                    java.net.InetAddress.getByName("127.0.0.1"));
+        } catch (Exception e) {
+            log("Failed to start control socket: " + e.getMessage());
+            return false;
+        }
+
         new Thread(() -> {
             try {
-                controlSocket = new java.net.ServerSocket(CONTROL_PORT, 1, 
-                    java.net.InetAddress.getByName("127.0.0.1"));
                 log("Control socket listening on port " + CONTROL_PORT);
                 
                 while (running) {
@@ -836,6 +845,7 @@ public class SentryDaemon {
                 log("Failed to start control socket: " + e.getMessage());
             }
         }, "ControlSocket").start();
+        return true;
     }
     
     /**

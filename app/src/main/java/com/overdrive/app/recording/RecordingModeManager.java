@@ -2878,10 +2878,29 @@ public class RecordingModeManager {
                                          // false = leave them to whoever owns them
                                          // (ProximityGuardController, or nobody for BS-only)
         final String why;            // for the log line
+        final int sentryRate;        // parked Sentry idle-throttle verdict: SENTRY_RATE_*, 0 = n/a
         CameraIntent(boolean laneEnabled, int fps, boolean ownStrideBitrate, String why) {
+            this(laneEnabled, fps, ownStrideBitrate, why, 0);
+        }
+        CameraIntent(boolean laneEnabled, int fps, boolean ownStrideBitrate, String why,
+                int sentryRate) {
             this.laneEnabled = laneEnabled; this.fps = fps;
             this.ownStrideBitrate = ownStrideBitrate; this.why = why;
+            this.sentryRate = sentryRate;
         }
+    }
+
+    private static final int SENTRY_RATE_IDLE = 1;
+    private static final int SENTRY_RATE_FULL = 2;
+    // Verdict behind the last applied intent, for one "Sentry rate" line per real switch.
+    private int lastSentryRate = 0;  // guarded by reconcileLock
+    // The last reconcile applied the quiet-tier AI cadence (#174). Written under reconcileLock,
+    // read by the surveillance engine: a motion candidate must reconcile at once only then.
+    private volatile boolean quietTierApplied = false;
+
+    /** True while the quiet-tier AI cadence (#174) is applied, so a motion candidate must reconcile at once. */
+    public boolean isQuietTierApplied() {
+        return quietTierApplied;
     }
 
     /**
@@ -2915,8 +2934,9 @@ public class RecordingModeManager {
      * (desiredCameraState's parity floor and reconcileCameraProfileLocked's AI
      * interval) so they can never disagree within a reconcile pass. Because it
      * requires {@code !hasActiveSurveillanceMotion()}, the first motion edge
-     * makes it false in the SAME reconcile that the engine pushes — so HAL fps
-     * and AI cadence ramp back to full together, atomically.
+     * makes it false in the SAME reconcile that the engine pushes — so the idle
+     * HAL floor and the AI cadence restore to the full cadence together,
+     * atomically (the HAL itself leaves the idle fps only for confirmed motion).
      *
      * <p>{@code surveillanceQuietTierMinutes == 0} disables the tier (returns
      * false always), preserving the pre-#174 constant cadence.
@@ -3002,21 +3022,25 @@ public class RecordingModeManager {
                                 + ", controller owns stride/bitrate)");
             }
             // Parked-idle surveillance throttle (default-OFF opt-in): while ARMED
-            // surveillance sits idle (no active motion, not CONTINUOUS mode) drop
+            // surveillance sits idle (no confirmed motion, not CONTINUOUS mode) drop
             // the shared camera HAL to the low idle fps to cut capture-rail +
             // compose/encode power. The recorder lane stays ON at stride 1 so the
             // pre-record ring keeps filling; detection parity is preserved because
             // reconcileCameraProfileLocked() co-sets the AI-lane wall-clock readback
             // interval so the motion cadence is held at today's rate regardless of
-            // this HAL fps. On first-motion the engine pushes a reconcile
-            // (onSurveillanceActivityChanged) → hasActiveSurveillanceMotion() flips
-            // true → this branch is skipped → HAL ramps back to the full fps below.
-            // streamFps floor is preserved so an open live-view is never starved.
+            // this HAL fps. The camera leaves the idle fps only for CONFIRMED motion:
+            // when an event recording starts the engine pushes a reconcile
+            // (onSurveillanceActivityChanged) → holdsSurveillanceFullRate() flips true
+            // → full fps below; it stays there until the event has ended and the hold
+            // after the last confirmed motion has run out. A motion candidate that is
+            // not yet sustained or confirmed keeps the idle fps (the pre-roll and first
+            // second of an event at the idle fps are accepted); detection keeps its
+            // cadence because the idle floor below equals the AI cadence. streamFps
+            // floor is preserved so an open live-view is never starved.
             if (!proximity
                     && UnifiedConfigManager.isSurveillanceIdleThrottle()
                     && pipeline.isSurveillanceMode()
-                    && !pipeline.isContinuousSurveillance()
-                    && !pipeline.hasActiveSurveillanceMotion()) {
+                    && !pipeline.isContinuousSurveillance()) {
                 // Self-enforcing parity floor: the wall-clock readback gate can only
                 // DROP frames the HAL delivers, never manufacture them — so if the
                 // idle HAL fps were below the motion cadence (survFps/aiReadbackModulo,
@@ -3044,7 +3068,12 @@ public class RecordingModeManager {
                 // Only actually throttle if idle fps is below the full rate;
                 // otherwise fall through so we don't log a misleading "idle".
                 if (idleFps < fps) {
-                    return new CameraIntent(true, idleFps, true, "recording:surveillance-idle");
+                    if (!pipeline.holdsSurveillanceFullRate()) {
+                        return new CameraIntent(true, idleFps, true, "recording:surveillance-idle",
+                                SENTRY_RATE_IDLE);
+                    }
+                    return new CameraIntent(true, fps, true, "recording:continuous-style",
+                            SENTRY_RATE_FULL);
                 }
             }
             // Continuous-style: own stride/bitrate (stride 1 + full bitrate).
@@ -3106,7 +3135,11 @@ public class RecordingModeManager {
      *  Applies {@link #desiredCameraState()}. No START/STOP here (see SCOPE note). */
     private void reconcileCameraProfileLocked() {
         try {
-            if (!pipeline.isRunning()) return;
+            if (!pipeline.isRunning()) {
+                lastSentryRate = 0;
+                quietTierApplied = false;
+                return;
+            }
             CameraIntent want = desiredCameraState();
             boolean freshFrameDemand = want.laneEnabled
                     || activeStreamFps() > 0
@@ -3117,6 +3150,14 @@ public class RecordingModeManager {
             int prevFps = pipeline.getCameraTargetFps();
             pipeline.setRecorderLaneEnabled(want.laneEnabled);
             pipeline.setCameraTargetFps(want.fps);
+            // One line per real parked Sentry rate switch, with its reason (a motion
+            // candidate never switches it; the engine notes those, rate-limited).
+            int prevSentryRate = lastSentryRate;
+            lastSentryRate = want.sentryRate;
+            if (prevSentryRate != 0 && want.sentryRate != 0 && want.sentryRate != prevSentryRate) {
+                logger.info("Sentry rate: " + prevFps + " -> " + want.fps + " fps, "
+                        + pipeline.surveillanceRateReason());
+            }
             // Parked-idle throttle: pin the AI motion-readback cadence to today's
             // rate (survFps/3 Hz → period 3000/survFps ms) via a wall-clock gate,
             // so the frame-counted native motion pipeline sees IDENTICAL cadence
@@ -3152,14 +3193,17 @@ public class RecordingModeManager {
                 // same reconcile, restoring the full-rate targetMs above alongside the
                 // HAL ramp-up. Accepted tradeoff: worst-case first-motion detection
                 // latency rises to ~1/quietTierAiFps() for that first frame only.
-                if (isQuietTierActive()) {
+                boolean quietTier = isQuietTierActive();
+                if (quietTier) {
                     int quietFps = quietTierAiFps();
                     if (quietFps > 0) {
                         targetMs = Math.round(1000.0 / quietFps * 0.8);
                     }
                 }
+                quietTierApplied = quietTier;
                 pipeline.setAiReadbackMinIntervalMs(targetMs);
             } else {
+                quietTierApplied = false;
                 pipeline.setAiReadbackMinIntervalMs(0L);
             }
             if (want.ownStrideBitrate) {
