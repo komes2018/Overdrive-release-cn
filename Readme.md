@@ -26,6 +26,11 @@
 >
 > 🙏 本专版基于优秀上游开源项目 [**yash-srivastava/Overdrive-release**](https://github.com/yash-srivastava/Overdrive-release) 本土化二次开发，**核心创意与绝大部分代码均出自原作者**，详见 [致谢原作者与上游项目](#致谢原作者与上游项目)。
 
+> [!IMPORTANT]
+> **项目路线与永久开源免费声明**  
+> 近期上游已开始推进付费与商业化功能，引入的额外扩展模块也使原本轻量的车机应用日趋复杂与臃肿。  
+> **本专版明确不跟进任何付费与商业化功能，拒绝不必要的臃肿模块**：仅持续吸收上游开源实用的兼容性修复与核心哨兵/行车记录增强，专注打磨比亚迪国内车机本地体验，**坚持轻量、纯本地运行、基于 MIT 协议永久开源且完全免费**。
+
 ---
 
 <a id="实车界面预览"></a>
@@ -190,7 +195,7 @@ OverDrive 内置 MQTT 客户端与 Home Assistant 自动发现（支持中文实
 ## 开源协议与版权声明
 
 本项目自身代码基于 [MIT 许可协议](LICENSE) 开源。所有核心数据与隐私均严格留存在车机本地。
-内置或引用的第三方组件与模型（如 `cloudflared`、`zrok`、`sing-box`、`tailscale`、`wgproxy`、`OpenCV`、`OpenH264`、`TensorFlow Lite`、`YOLO11n` 等）均各自遵循其原始开源协议，完整列表与协议差异说明详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+内置或引用的第三方组件与模型（如 `cloudflared`、`zrok`、`sing-box`、`tailscale`、`wgproxy`、`OpenCV`、`OpenH264`、`TensorFlow Lite`、`YOLO26n` 等）均各自遵循其原始开源协议，完整列表与协议差异说明详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 
@@ -211,7 +216,8 @@ OverDrive 内置 MQTT 客户端与 Home Assistant 自动发现（支持中文实
 - 🙏 由衷感谢原作者将如此实用的项目以 MIT 协议开源，本专版才得以存在；
 - ⭐ 如果你觉得 OverDrive 好用，**请优先给上游项目点一个 Star**：<https://github.com/yash-srivastava/Overdrive-release>；
 - 🐛 国内定制相关问题（企微推送、汉化错漏、国内网络适配等）欢迎在本仓库提 Issue；原生功能 Bug 或建议推荐同步反馈给 [上游 Issues](https://github.com/yash-srivastava/Overdrive-release/issues)；
-- 📄 上游的 MIT 协议与版权署名已完整保留，详见 [LICENSE](LICENSE)。
+- 📄 上游的 MIT 协议与版权署名已完整保留，详见 [LICENSE](LICENSE)；
+- 🧭 **关于路线分歧**：上游推进付费与商业化扩展属于原作者的自主选择，本仓库对此充分尊重；但本专版坚持**不跟进付费功能、拒绝臃肿、纯本地 MIT 永久开源免费**的技术路线。
 
 ---
 

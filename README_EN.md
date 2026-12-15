@@ -23,6 +23,10 @@
 
 Free, open-source dashcam and sentry mode app built specifically for BYD vehicles with DiLink v3. All data stays on your device — no cloud, no accounts, no subscriptions.
 
+> [!IMPORTANT]
+> **Project Stance — Open-Source & Free Forever**  
+> Upstream has started pushing paid/commercialized features and extra modules that make the project increasingly complex and bloated. **This CN edition (`Overdrive-release-cn`) will NOT follow any paid or commercialized features**: we only integrate open-source stability fixes, hardware compatibility, and core dashcam/sentry improvements alongside China-focused localization and push integrations — keeping the app lightweight, 100% local, MIT open-source, and permanently free.
+
 ---
 
 <p align="center">
