@@ -178,6 +178,31 @@ jobs:
           --tests "com.overdrive.app.server.RecordingsDualViewApiContractTest"
           --tests "com.overdrive.app.ui.util.PlayerCameraSwitchTest"
           --tests "com.overdrive.app.services.AutoStartEnablerReliabilityContractTest"
+          --tests "com.overdrive.app.ai.LetterboxGeometryTest"
+          --tests "com.overdrive.app.ai.YoloModelAssetContractTest"
+          --tests "com.overdrive.app.surveillance.ActorTrackerProximityScaleTest"
+          --tests "com.overdrive.app.surveillance.H264ByteRingBufferResetTest"
+          --tests "com.overdrive.app.camera.PanoramicCameraGpuLegacyFpsTest"
+          --tests "com.overdrive.app.surveillance.RecordingContinuationPolicyTest"
+          --tests "com.overdrive.app.surveillance.HardwareEventRecorderGpuFlushHistoryShutdownTest"
+          --tests "com.overdrive.app.surveillance.Di3ProjectionTransportContractTest"
+          --tests "com.overdrive.app.daemon.AccSentryDiLink5PanelContractTest"
+          --tests "com.overdrive.app.byd.TyreAlarmLatchTest"
+          --tests "com.overdrive.app.notifications.MotionEvidenceFloorTest"
+          --tests "com.overdrive.app.notifications.NotificationBusBootBufferTest"
+          --tests "com.overdrive.app.notifications.sinks.PushSinkImpactMuteTest"
+          --tests "com.overdrive.app.notifications.sinks.TelegramSinkDirectPathTest"
+          --tests "com.overdrive.app.surveillance.ActorTrackerCriticalDwellTest"
+          --tests "com.overdrive.app.surveillance.SeverityClassifierCriticalDwellTest"
+          --tests "com.overdrive.app.surveillance.TriggerCameraEvidenceTest"
+          --tests "com.overdrive.app.surveillance.impact.ImpactClipSeverityTest"
+          --tests "com.overdrive.app.surveillance.impact.ImpactClipWiringContractTest"
+          --tests "com.overdrive.app.logging.LogUploaderRedactionTest"
+          --tests "com.overdrive.app.charging.ChargeOdometerDistanceTest"
+          --tests "com.overdrive.app.monitor.SocHistoryDatabaseKmSinceLastChargeTest"
+          --tests "com.overdrive.app.ui.diagnostics.DiagnosticsAux12vHealthTest"
+          --tests "com.overdrive.app.battery.ChargingSessionQualityAssetTest"
+          --tests "com.overdrive.app.charging.ChargingFrontendContractTest"
           --stacktrace --no-daemon
 
       - name: Run Web JS Asset & Harness Checks
@@ -186,7 +211,11 @@ jobs:
           node --check app/src/main/assets/web/shared/remote-access.js
           node --check app/src/main/assets/web/shared/vehicle-control.js
           node --check app/src/main/assets/web/shared/send-logs.js
+          node --check app/src/main/assets/web/shared/surveillance.js
+          node --check app/src/main/assets/web/shared/charging.js
+          node --check app/src/main/assets/web/shared/performance.js
           node app/src/test/js/events_delete_front_harness.js
+          node app/src/test/js/charging_behavior_harness.js
 
       - name: Verify APK signature fingerprint
         run: |

@@ -173,7 +173,7 @@ public final class LogUploader {
         String s = new String(out, java.nio.charset.StandardCharsets.UTF_8);
         if (start > 0) {
             int nl = s.indexOf('\n');
-            if (nl >= 0 && nl + 1 < s.length()) s = s.substring(nl + 1);
+            s = nl >= 0 ? s.substring(nl + 1) : "";
         }
         return s;
     }
@@ -197,7 +197,7 @@ public final class LogUploader {
             String s = new String(buf, java.nio.charset.StandardCharsets.UTF_8);
             if (start > 0) {
                 int nl = s.indexOf('\n');
-                if (nl >= 0 && nl + 1 < s.length()) s = s.substring(nl + 1);
+                s = nl >= 0 ? s.substring(nl + 1) : "";
             }
             return s;
         }
@@ -217,18 +217,80 @@ public final class LogUploader {
         // Bearer / Authorization tokens
         Pattern.compile("(?i)(bearer\\s+)[A-Za-z0-9._-]{12,}"),
         // key=value or "key":"value" / key: value for sensitive key names.
-        // `device` (not just deviceid/did) catches "Device: <id>" — the
-        // AuthManager logs the device id in that prose form.
-        Pattern.compile("(?i)(token|secret|password|passwd|apikey|api_key|auth|device|deviceid|device_id|did|chat_?id)" +
+        // No leading \\b: prefixed keys (access_token, wifiPassword, client_secret,
+        // geminiApiKey) must stay masked. Bare `device` is handled by the prose rule below.
+        Pattern.compile("(?i)(token|secret|password|passwd|apikey|api_key|auth|deviceid|device_id|did|chat_?id)" +
                 "(\"?\\s*[:=]\\s*\"?)([A-Za-z0-9._:\\-]{4,})"),
     };
 
+    // "Device: <id>" prose (AuthManager). Skips camelCase keys (SpecialDevice:) and dotted
+    // FQN values, but still masks an id that ends a sentence.
+    private static final Pattern PROSE_DEVICE_ID_REDACTOR =
+            Pattern.compile("(?i)(?<![A-Za-z0-9_.])(device)(\\s*:\\s*)([A-Za-z0-9_\\-]{4,})(?![A-Za-z0-9_]|\\.[A-Za-z0-9_])");
+
+    // Signed thumb / parking-asset tokens in a logged request line: /thumb/x.jpg?t=<jws>.
+    // The key name is a bare "t" so the sensitive-key pattern above misses it. Length bound
+    // keeps a short, harmless t= param readable. Held in its own field rather than appended
+    // to REDACTORS: that array is applied by INDEX, so a future insertion would either make
+    // this a silent no-op or pair a "$1" template with a group-less pattern and throw.
+    private static final Pattern QUERY_TOKEN_REDACTOR =
+            Pattern.compile("([?&]t=)[A-Za-z0-9._~-]{20,}");
+
+    // Redact exported network locations, not the live logs or tunnel configuration.
+    private static final Pattern URL_REDACTOR = Pattern.compile(
+            "(?i)\\b[a-z][a-z0-9+.-]*://[^\\s\"'<>]+");
+    private static final Pattern IPV4_REDACTOR = Pattern.compile(
+            "(?<![\\w.])(?:[0-9]{1,3}\\.){3}[0-9]{1,3}(?!\\w|\\.[0-9])");
+    private static final Pattern IPV6_CANDIDATE = Pattern.compile(
+            "(?i)(?<![\\w:])(?:[0-9a-f]{0,4}:){2,8}"
+                    + "(?:[0-9]{1,3}(?:\\.[0-9]{1,3}){3}|[0-9a-f]{0,4})"
+                    + "(?:%[\\w.~-]+)?(?![\\w:])");
+    private static final Pattern HOST_PORT_REDACTOR = Pattern.compile(
+            "(?i)(?<![\\w.-])(?:[a-z0-9-]+\\.){1,20}"
+                    + "(?!(?:java|kt|kts|go|cpp|c|h|js|ts|xml|json|so|py):)[a-z][a-z0-9-]*"
+                    + "(?=:[0-9]{1,5}\\b)");
+    private static final Pattern DNS_HOST_REDACTOR = Pattern.compile(
+            "(?i)(\\b(?:lookup|unable to resolve host)\\s+[\"']?)([a-z0-9-]+(?:\\.[a-z0-9-]+){1,20})");
+    private static final Pattern ZROK_HOST_REDACTOR = Pattern.compile(
+            "(?i)(?<![\\w.-])[a-z0-9-]+\\.share\\.zrok\\.io(?![\\w.-])");
+    private static final String COORDINATE = "[+-]?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?";
+    private static final Pattern GPS_PAIR_REDACTOR = Pattern.compile(
+            "(?i)(\\bGPS:\\s*)" + COORDINATE + "\\s*,\\s*" + COORDINATE);
+    private static final Pattern GPS_FIELD_REDACTOR = Pattern.compile(
+            "(?i)(\\b(?:lat(?:itude)?|lon(?:gitude)?|lng)\"?\\s*[:=]\\s*\"?)" + COORDINATE);
+
+    // Validate colon-separated candidates without DNS or confusing timestamps/MACs with IPv6.
+    private static String redactIpv6(String text) {
+        Matcher matcher = IPV6_CANDIDATE.matcher(text);
+        StringBuffer out = new StringBuffer();
+        while (matcher.find()) {
+            String literal = matcher.group();
+            String address = literal.split("%", 2)[0];
+            boolean compressed = address.contains("::");
+            int groups = 0;
+            for (String part : address.split(":")) {
+                if (!part.isEmpty()) groups += part.contains(".") ? 2 : 1;
+            }
+            if (compressed ? groups < 8 : groups == 8) {
+                matcher.appendReplacement(out, "[REDACTED_IP]");
+            }
+        }
+        matcher.appendTail(out);
+        return out.toString();
+    }
+
     static String redact(String s) {
         if (s == null) return null;
-        String out = s;
-        // Telegram token → mask whole match (covers both bare and bot<token> URL forms).
+        String out = URL_REDACTOR.matcher(s).replaceAll("[REDACTED_URL]");
+        // Telegram token → mask whole match outside already-redacted URLs.
         out = REDACTORS[0].matcher(out).replaceAll("[REDACTED_TOKEN]");
         out = REDACTORS[1].matcher(out).replaceAll("$1[REDACTED]");
+        out = redactIpv6(out); // before IPv4, to cover IPv4-mapped IPv6 literals
+        out = out.replace("[[REDACTED_IP]]", "[REDACTED_IP]");
+        out = IPV4_REDACTOR.matcher(out).replaceAll("[REDACTED_IP]");
+        out = HOST_PORT_REDACTOR.matcher(out).replaceAll("[REDACTED_HOST]");
+        out = DNS_HOST_REDACTOR.matcher(out).replaceAll("$1[REDACTED_HOST]");
+        out = ZROK_HOST_REDACTOR.matcher(out).replaceAll("[REDACTED_HOST]");
         // key=value → keep the key, mask the value.
         Matcher m = REDACTORS[2].matcher(out);
         StringBuffer sb = new StringBuffer();
@@ -236,7 +298,12 @@ public final class LogUploader {
             m.appendReplacement(sb, Matcher.quoteReplacement(m.group(1) + m.group(2) + "[REDACTED]"));
         }
         m.appendTail(sb);
-        return sb.toString();
+        out = sb.toString();
+        out = PROSE_DEVICE_ID_REDACTOR.matcher(out).replaceAll("$1$2[REDACTED]");
+        // Query-param thumb tokens → keep the key, mask the value.
+        out = QUERY_TOKEN_REDACTOR.matcher(out).replaceAll("$1[REDACTED]");
+        out = GPS_PAIR_REDACTOR.matcher(out).replaceAll("$1[REDACTED_COORDINATE]");
+        return GPS_FIELD_REDACTOR.matcher(out).replaceAll("$1[REDACTED_COORDINATE]");
     }
 
     /**

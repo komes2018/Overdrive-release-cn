@@ -705,6 +705,7 @@
         .session-metric--context { grid-area: context; }
         .session-metric-value { overflow: hidden; color: var(--text-primary); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
         .session-metric-label { margin-top: 6px; color: var(--text-muted); font-size: 11px; }
+        .session-metric-note { margin-top: 2px; overflow: hidden; color: var(--text-muted); font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
         .session-actions { grid-area: actions; align-self: stretch; flex-direction: column; justify-content: center; }
         .session-chevron { width: 22px; height: 22px; color: var(--text-secondary); }
         .session-delete-btn { position: static; width: 36px; height: 36px; margin-top: 4px; }
@@ -1311,6 +1312,7 @@
                             <div class="ch-detail-metric-row"><div class="ch-detail-metric-name"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span data-i18n="charge.detail_peak_power">峰值功率</span></div><strong class="ch-detail-metric-value" id="detailPeakPower">--</strong></div>
                             <div class="ch-detail-metric-row"><div class="ch-detail-metric-name"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/></svg><span data-i18n="charge.detail_range_gained">补充续航</span></div><strong class="ch-detail-metric-value" id="detailRangeGained">--</strong></div>
                             <div class="ch-detail-metric-row"><div class="ch-detail-metric-name"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17a8 8 0 1 1 16 0"/><path d="m12 13 4-4M7 17h10"/></svg><span data-i18n="charge.detail_odometer">总里程表</span></div><strong class="ch-detail-metric-value" id="detailOdometer">--</strong></div>
+                            <div class="ch-detail-metric-row"><div class="ch-detail-metric-name"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 19c2-6 12-8 14-14"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/></svg><span data-i18n="charge.detail_since_last_charge">距上次充电</span></div><strong class="ch-detail-metric-value" id="detailSinceLastCharge">--</strong></div>
                         </div>
                         <div class="ch-detail-metric-column">
                             <div class="ch-detail-metric-head"><span data-i18n="charge.detail_metric">指标项</span><span data-i18n="charge.detail_value">数值</span></div>
@@ -1368,7 +1370,7 @@
 
     <script src="../shared/core.js?v=20"></script>
     <script src="../shared/update-flow.js"></script>
-    <script src="../shared/charging.js?v=44"></script>
+    <script src="../shared/charging.js?v=45"></script>
     <script>
         function toggleSidebar() {
             var sb = document.getElementById('sidebar');
