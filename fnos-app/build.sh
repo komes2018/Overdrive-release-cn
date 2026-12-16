@@ -29,14 +29,16 @@ KEY_PATH="${FNPACK_KEY:-$HOME/.config/fnpack/certificates/developer.key}"
 CERT_PATH="${FNPACK_CERT:-$HOME/.config/fnpack/certificates/developer.crt}"
 
 cd "$WORK_DIR/pkg"
-if [ "${FNPACK_NOSIGN:-0}" = "1" ]; then
-  echo "Building unsigned .fpk (--nosign)..."
-  "$FNPACK_BIN" build --nosign -d "$WORK_DIR/pkg"
-elif [ -f "$KEY_PATH" ] && [ -f "$CERT_PATH" ]; then
-  echo "Building signed .fpk with developer certificate..."
+# Default to --nosign for community offline / GitHub distribution:
+# fnOS developer certificates embed the developer account email in X.509 extension
+# 1.3.6.1.4.1.55555.1.2 and require the appname to be registered under that developer
+# on developer.fnnas.com (otherwise manual install shows a false "file tampered" error).
+# Opt in to developer-cert signing only for Store submission via FNPACK_SIGN=1.
+if [ "${FNPACK_SIGN:-0}" = "1" ] && [ -f "$KEY_PATH" ] && [ -f "$CERT_PATH" ]; then
+  echo "Building signed .fpk with developer certificate (FNPACK_SIGN=1)..."
   "$FNPACK_BIN" build -d "$WORK_DIR/pkg" --key "$KEY_PATH" --cert "$CERT_PATH"
 else
-  echo "Warning: developer certificate not found ($KEY_PATH / $CERT_PATH), building with --nosign..." >&2
+  echo "Building clean community .fpk (--nosign)..."
   "$FNPACK_BIN" build --nosign -d "$WORK_DIR/pkg"
 fi
 
