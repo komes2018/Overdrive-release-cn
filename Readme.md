@@ -13,6 +13,8 @@
   <a href="#零流量千里眼方案">零流量千里眼</a> •
   <a href="#功耗实测与防亏电双保险">🔋 功耗实测</a> •
   <a href="#核心功能特性">功能列表</a> •
+  <a href="#快速上手与安装指南">快速上手</a> •
+  <a href="#飞牛-fnos-桌面应用">🖥️ 飞牛 NAS 桌面端</a> •
   <a href="#home-assistant-本地双向智能家居联动">Home Assistant</a> •
   <a href="#请喝咖啡">☕ 请喝咖啡</a>
 </p>
@@ -175,6 +177,20 @@ OverDrive 内置 MQTT 客户端与 Home Assistant 自动发现（支持中文实
    - 按向导完成运行模式（`行车 + 驻车`）与摄像头配对（若反了点「对调交换」）；
    - 在 App 左侧栏 **「仪表板」** 复制 **「访问码」** 登录 Web 控制台；
    - 选配 **局域网 / Tailscale / WireGuard / Zrok / Cloudflare** 之一连接手机，并在 Web 端 **「通知 → 企业微信 / Webhook」** 填入群机器人地址。
+
+---
+
+<a id="飞牛-fnos-桌面应用"></a>
+## 🖥️ 飞牛 fnOS 桌面应用（手机免 VPN 外网看车）
+
+如果你家里刚好有一台 **飞牛 fnOS NAS**，现在可以直接安装官方封装的 **`overdrive-fnos-*.fpk`** 桌面应用，把车机 OverDrive 控制台无缝集成进飞牛桌面：
+
+- **出门手机免挂 VPN**：只要手机上能用飞牛 App（**FN Connect**）或浏览器连回飞牛桌面，点击图标即可秒开实时 360° 画面、哨兵录像与车控面板，无需手机再装 Tailscale / EasyTier / WireGuard 客户端；
+- **纯 Python 3 零依赖**：直接复用飞牛自带系统运行环境，**免装 Node.js、免拉 Docker**，支持 x86 / ARM 全平台；
+- **开箱可视化配置 + 多通道主备切换**：内置 [`/_gateway/setup`](docs/FNOS_APP_GUIDE.md) 图形配置与一键并发测速页，支持混合配置 Tailscale / EasyTier / Cloudflared / Zrok / WireGuard / 家庭局域网多路地址，主通道断开自动切换备用通道；
+- **省电防黑屏兼顾**：支持 H.265 录像 Range 防 `304` 黑屏修复与 WebSocket 实时画面透传；关闭页面 3 分钟后自动停止后台探活，不额外唤醒车机电池。
+
+> 📦 安装包下载与源码见 [GitHub Releases](https://github.com/komes2018/Overdrive-release-cn/releases)（`fnos-v*`）与 [`fnos-app/`](fnos-app/) 目录，保姆级配网教程请看 [**《OverDrive 飞牛 fnOS 桌面应用安装使用指南》**](docs/FNOS_APP_GUIDE.md)。
 
 ---
 

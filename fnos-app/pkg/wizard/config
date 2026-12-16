@@ -1,0 +1,23 @@
+[
+    {
+        "stepTitle": "修改车机通道地址",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": "提交后将更新主备候选地址并自动重启网关服务；也可直接打开应用并访问「网关设置 / 诊断」页进行可视化增删与一键测速。"
+            },
+            {
+                "type": "text",
+                "field": "primary_url",
+                "label": "主车机地址",
+                "placeholder": "http://100.x.y.z:8080 或 https://car.example.com"
+            },
+            {
+                "type": "text",
+                "field": "backup_url",
+                "label": "备用车机地址（可选）",
+                "placeholder": "可留空"
+            }
+        ]
+    }
+]

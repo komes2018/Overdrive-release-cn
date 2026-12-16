@@ -1,0 +1,10 @@
+#!/bin/bash
+
+APPNAME="${TRIM_APPNAME:-overdrive}"
+VAR_DIR="${TRIM_PKGVAR:-/var/apps/${APPNAME}/var}"
+
+if [ "${wizard_delete_data:-keep}" = "delete" ]; then
+    rm -f "${VAR_DIR}/config.json" "${VAR_DIR}/gateway.log" "${VAR_DIR}/gateway.log.1" "${VAR_DIR}/app.pid" 2>/dev/null || true
+fi
+
+exit 0

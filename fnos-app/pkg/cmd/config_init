@@ -1,0 +1,5 @@
+#!/bin/bash
+
+### This script is called before the user changes settings.
+
+exit 0

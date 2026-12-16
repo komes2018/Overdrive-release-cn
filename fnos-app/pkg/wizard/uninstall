@@ -1,0 +1,23 @@
+[
+    {
+        "stepTitle": "卸载选项",
+        "items": [
+            {
+                "type": "radio",
+                "field": "wizard_delete_data",
+                "label": "是否删除已保存的车机地址配置",
+                "initValue": "keep",
+                "options": [
+                    {
+                        "label": "仅卸载，保留配置与日志（重装或升级推荐）",
+                        "value": "keep"
+                    },
+                    {
+                        "label": "彻底清除应用配置与日志（不可恢复）",
+                        "value": "delete"
+                    }
+                ]
+            }
+        ]
+    }
+]

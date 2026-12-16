@@ -1,0 +1,151 @@
+#!/bin/bash
+
+APPNAME="${TRIM_APPNAME:-overdrive}"
+APP_DIR="${TRIM_APPDEST:-/var/apps/${APPNAME}/target}"
+VAR_DIR="${TRIM_PKGVAR:-/var/apps/${APPNAME}/var}"
+PID_FILE="${VAR_DIR}/app.pid"
+LOG_FILE="${VAR_DIR}/gateway.log"
+SOCKET_PATH="${APP_DIR}/overdrive.sock"
+CONFIG_PATH="${VAR_DIR}/config.json"
+GATEWAY_SCRIPT="${APP_DIR}/server/overdrive_gateway.py"
+
+PYTHON_BIN="/usr/bin/python3"
+if [ ! -x "$PYTHON_BIN" ]; then
+    PYTHON_BIN="$(command -v python3 2>/dev/null || true)"
+fi
+
+log_msg() {
+    mkdir -p "$VAR_DIR" 2>/dev/null || true
+    printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG_FILE" 2>/dev/null || true
+}
+
+fail_user() {
+    log_msg "ERROR: $*"
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$*" > "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+    fi
+    exit 1
+}
+
+rotate_log_if_large() {
+    [ -f "$LOG_FILE" ] || return 0
+    local sz
+    sz="$(stat -c %s "$LOG_FILE" 2>/dev/null || echo 0)"
+    case "$sz" in ''|*[!0-9]*) sz=0 ;; esac
+    if [ "$sz" -gt 2097152 ]; then
+        mv -f "$LOG_FILE" "${LOG_FILE}.1" 2>/dev/null || true
+    fi
+}
+
+is_running() {
+    if [ -f "$PID_FILE" ]; then
+        local pid
+        pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ -S "$SOCKET_PATH" ]; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+start_app() {
+    if is_running; then
+        chmod 0777 "$SOCKET_PATH" 2>/dev/null || true
+        return 0
+    fi
+
+    mkdir -p "$VAR_DIR" 2>/dev/null || true
+    rotate_log_if_large
+
+    if [ -z "$PYTHON_BIN" ] || [ ! -x "$PYTHON_BIN" ]; then
+        fail_user "未找到可用的 Python 3 运行环境 (/usr/bin/python3)。"
+    fi
+    if [ ! -f "$GATEWAY_SCRIPT" ]; then
+        fail_user "未找到网关主程序: $GATEWAY_SCRIPT"
+    fi
+
+    # Clean up stale pid/socket before launch
+    if [ -f "$PID_FILE" ]; then
+        local old_pid
+        old_pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+        if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+            kill -TERM "$old_pid" 2>/dev/null || true
+            sleep 1
+            kill -0 "$old_pid" 2>/dev/null && kill -KILL "$old_pid" 2>/dev/null || true
+        fi
+        rm -f "$PID_FILE"
+    fi
+    rm -f "$SOCKET_PATH" 2>/dev/null || true
+
+    export OVERDRIVE_SOCKET_PATH="$SOCKET_PATH"
+    export OVERDRIVE_CONFIG_PATH="$CONFIG_PATH"
+    export OVERDRIVE_LOG_PATH="$LOG_FILE"
+    export OVERDRIVE_PREFIX="/app/overdrive"
+
+    log_msg "Starting OverDrive Python gateway ($PYTHON_BIN)..."
+    nohup setsid "$PYTHON_BIN" -u "$GATEWAY_SCRIPT" < /dev/null >> "$LOG_FILE" 2>&1 &
+    local pid=$!
+    printf '%s\n' "$pid" > "$PID_FILE"
+
+    local i=0
+    while [ "$i" -lt 25 ]; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            fail_user "OverDrive 网关进程启动后立即退出，请查看日志: $LOG_FILE"
+        fi
+        if [ -S "$SOCKET_PATH" ]; then
+            chmod 0777 "$SOCKET_PATH" 2>/dev/null || true
+            log_msg "OverDrive gateway ready (pid=$pid, socket=$SOCKET_PATH)"
+            return 0
+        fi
+        sleep 0.2
+        i=$((i + 1))
+    done
+
+    fail_user "OverDrive 网关等待监听 Socket 超时: $SOCKET_PATH"
+}
+
+stop_app() {
+    log_msg "Stopping OverDrive gateway..."
+    if [ -f "$PID_FILE" ]; then
+        local pid
+        pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            kill -TERM "$pid" 2>/dev/null || true
+            local i=0
+            while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 10 ]; do
+                sleep 0.5
+                i=$((i + 1))
+            done
+            if kill -0 "$pid" 2>/dev/null; then
+                kill -KILL "$pid" 2>/dev/null || true
+            fi
+        fi
+        rm -f "$PID_FILE"
+    fi
+    pkill -15 -f "$GATEWAY_SCRIPT" 2>/dev/null || true
+    rm -f "$SOCKET_PATH" 2>/dev/null || true
+    return 0
+}
+
+case "${1:-}" in
+start)
+    start_app
+    ;;
+stop)
+    stop_app
+    ;;
+status)
+    if is_running; then
+        exit 0
+    fi
+    exit 3
+    ;;
+restart)
+    stop_app
+    sleep 0.5
+    start_app
+    ;;
+*)
+    exit 1
+    ;;
+esac

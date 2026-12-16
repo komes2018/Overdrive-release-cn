@@ -1,0 +1,38 @@
+[
+    {
+        "stepTitle": "使用说明",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": "OverDrive 哨兵网关通过飞牛原生 gatewaySocket 通道将车机 Web 控制台与 360° 实时画面接入飞牛桌面；外网通过 FN Connect 或反向代理打开飞牛即可直接看车，无需手机端另开 VPN。"
+            },
+            {
+                "type": "tips",
+                "helpText": "纯 Python 3 零依赖，零遥测与隐私收集。车机地址可在下一步预先填写，也可留空完成安装后直接在应用内的可视化设置页填写并一键测速。"
+            }
+        ]
+    },
+    {
+        "stepTitle": "车机地址设置（可选）",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": "支持填写虚拟局域网地址（如 Tailscale/EasyTier：http://100.x.y.z:8080）、家庭局域网 IP（如 http://192.168.1.50:8080）或 HTTPS 公网穿透地址（如 https://your-car.example.com）。若留空，首次打开应用会自动进入可视化配置向导。"
+            },
+            {
+                "type": "text",
+                "field": "primary_url",
+                "label": "主车机地址",
+                "initValue": "",
+                "placeholder": "http://100.x.y.z:8080 或 https://car.example.com（可留空）"
+            },
+            {
+                "type": "text",
+                "field": "backup_url",
+                "label": "备用车机地址（可选）",
+                "initValue": "",
+                "placeholder": "主通道不可达时自动切换的备用地址（可留空）"
+            }
+        ]
+    }
+]
