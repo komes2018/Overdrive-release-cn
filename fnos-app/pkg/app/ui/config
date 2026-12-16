@@ -1,16 +1,16 @@
 {
     ".url": {
-        "overdrive.Application": {
-            "title": "OverDrive 哨兵",
+        "overdrive-fnos.Application": {
+            "title": "OverDrive比亚迪哨兵",
             "desc": "比亚迪车机 OverDrive 哨兵与车辆控制中心",
             "icon": "images/icon_{0}.png",
             "type": "iframe",
             "protocol": "http",
             "port": "",
-            "url": "/app/overdrive/",
+            "url": "/app/overdrive-fnos/",
             "allUsers": false,
             "gatewaySocket": "overdrive.sock",
-            "gatewayPrefix": "/app/overdrive",
+            "gatewayPrefix": "/app/overdrive-fnos",
             "control": {
                 "accessPerm": "readonly"
             },

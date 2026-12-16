@@ -1,6 +1,6 @@
 #!/bin/bash
 
-APPNAME="${TRIM_APPNAME:-overdrive}"
+APPNAME="${TRIM_APPNAME:-overdrive-fnos}"
 APP_DIR="${TRIM_APPDEST:-/var/apps/${APPNAME}/target}"
 VAR_DIR="${TRIM_PKGVAR:-/var/apps/${APPNAME}/var}"
 GATEWAY_SCRIPT="${APP_DIR}/server/overdrive_gateway.py"

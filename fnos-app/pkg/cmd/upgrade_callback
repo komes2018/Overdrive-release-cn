@@ -1,6 +1,6 @@
 #!/bin/bash
 
-APPNAME="${TRIM_APPNAME:-overdrive}"
+APPNAME="${TRIM_APPNAME:-overdrive-fnos}"
 APP_DIR="${TRIM_APPDEST:-/var/apps/${APPNAME}/target}"
 chmod +x "${APP_DIR}/server/overdrive_gateway.py" 2>/dev/null || true
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-APPNAME="${TRIM_APPNAME:-overdrive}"
+APPNAME="${TRIM_APPNAME:-overdrive-fnos}"
 VAR_DIR="${TRIM_PKGVAR:-/var/apps/${APPNAME}/var}"
 
 if [ "${wizard_delete_data:-keep}" = "delete" ]; then

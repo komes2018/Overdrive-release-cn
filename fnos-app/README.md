@@ -1,4 +1,4 @@
-# OverDrive 飞牛 fnOS 桌面应用 (`overdrive.fpk`)
+# OverDrive 飞牛 fnOS 桌面应用 (`overdrive-fnos-2.0.0.fpk`)
 
 专为比亚迪 OverDrive 车友打造的飞牛 fnOS 原生应用包，基于飞牛 `gatewaySocket` 统一鉴权与反向代理体系，让你无论是在局域网还是出门用手机 **FN Connect**（无需手机开 VPN / Tailscale 客户端），都能直接安全访问停在楼下或路边的车机 OverDrive 控制台与哨兵监控。
 

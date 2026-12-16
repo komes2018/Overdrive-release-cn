@@ -83,21 +83,22 @@ class GatewayPureTests(unittest.TestCase):
             '<script src="../shared/core.js"></script></head>'
             "<body><script>let redirectUrl = '/';</script></body></html>"
         )
-        out_index = gw.transform_html(sample_html, "/app/overdrive", is_fnos_app=True, is_login_page=False)
+        out_index = gw.transform_html(sample_html, "/app/overdrive-fnos", is_fnos_app=True, is_login_page=False)
         self.assertIn("overdrive-fnos-adapter", out_index)
-        self.assertIn('href="/app/overdrive/manifest.json"', out_index)
-        self.assertIn('/app/overdrive/shared/core.js?gw=', out_index)
-        self.assertIn("let redirectUrl = '/app/overdrive/';", out_index)
+        self.assertIn(r"app\/overdrive-fnos\/", out_index)
+        self.assertIn('href="/app/overdrive-fnos/manifest.json"', out_index)
+        self.assertIn('/app/overdrive-fnos/shared/core.js?gw=', out_index)
+        self.assertIn("let redirectUrl = '/app/overdrive-fnos/';", out_index)
         self.assertNotIn("overdrive-gateway-setup-fab", out_index)
 
-        out_login = gw.transform_html(sample_html, "/app/overdrive", is_fnos_app=True, is_login_page=True)
+        out_login = gw.transform_html(sample_html, "/app/overdrive-fnos", is_fnos_app=True, is_login_page=True)
         self.assertIn("overdrive-gateway-setup-fab", out_login)
-        self.assertIn("/app/overdrive/_gateway/setup", out_login)
+        self.assertIn("/app/overdrive-fnos/_gateway/setup", out_login)
 
         js_in = "fetch('../shared/i18n.js'); window.location.href='/login.html?x=1'; navigator.serviceWorker.register('/sw.js');"
-        js_out = gw.transform_js(js_in, "/app/overdrive", is_fnos_app=True)
-        self.assertIn("'/app/overdrive/shared/i18n.js'", js_out)
-        self.assertIn("'/app/overdrive/login.html?x=1'", js_out)
+        js_out = gw.transform_js(js_in, "/app/overdrive-fnos", is_fnos_app=True)
+        self.assertIn("'/app/overdrive-fnos/shared/i18n.js'", js_out)
+        self.assertIn("'/app/overdrive-fnos/login.html?x=1'", js_out)
         self.assertIn("Promise.resolve(null)", js_out)
 
     def test_apply_wizard_preserves_extra_channels(self) -> None:
@@ -139,7 +140,7 @@ class GatewayIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.mock_url = f"http://127.0.0.1:{self.mock_port}"
 
         self.gw = gw.GatewayServer(
-            socket_path=self.sock_path, config_path=self.cfg_path, prefix="/app/overdrive"
+            socket_path=self.sock_path, config_path=self.cfg_path, prefix="/app/overdrive-fnos"
         )
         await self.gw.start()
 
@@ -241,19 +242,21 @@ class GatewayIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_full_gateway_flow(self) -> None:
         # 1. Unconfigured redirects to setup UI
-        code, hdrs, _ = await unix_http_request(self.sock_path, "GET", "/app/overdrive/")
+        code, hdrs, _ = await unix_http_request(self.sock_path, "GET", "/app/overdrive-fnos/")
         self.assertEqual(code, 302)
-        self.assertEqual(gw.get_header(hdrs, "location"), "/app/overdrive/_gateway/setup")
+        self.assertEqual(gw.get_header(hdrs, "location"), "/app/overdrive-fnos/_gateway/setup")
 
         # 2. Setup page renders 200
-        code, _, body = await unix_http_request(self.sock_path, "GET", "/app/overdrive/_gateway/setup")
+        code, _, body = await unix_http_request(self.sock_path, "GET", "/app/overdrive-fnos/_gateway/setup")
         self.assertEqual(code, 200)
-        self.assertIn("OverDrive 飞牛网关设置", body.decode("utf-8"))
+        setup_html = body.decode("utf-8")
+        self.assertIn("OverDrive 飞牛网关设置", setup_html)
+        self.assertIn('"/app/overdrive-fnos"', setup_html)
 
         # 3. Reject bad config
         bad_payload = json.dumps({"candidates": [{"label": "bad", "url": "ftp://1.2.3.4"}]}).encode("utf-8")
         code, _, _ = await unix_http_request(
-            self.sock_path, "POST", "/app/overdrive/_gateway/api/config",
+            self.sock_path, "POST", "/app/overdrive-fnos/_gateway/api/config",
             headers={"Content-Type": "application/json"}, body=bad_payload
         )
         self.assertEqual(code, 400)
@@ -267,7 +270,7 @@ class GatewayIntegrationTests(unittest.IsolatedAsyncioTestCase):
             ]
         }).encode("utf-8")
         code, _, body = await unix_http_request(
-            self.sock_path, "POST", "/app/overdrive/_gateway/api/test",
+            self.sock_path, "POST", "/app/overdrive-fnos/_gateway/api/test",
             headers={"Content-Type": "application/json"}, body=test_payload
         )
         self.assertEqual(code, 200)
@@ -278,7 +281,7 @@ class GatewayIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         # 5. Save failover config -> automatically switches to healthy candidate #2
         code, _, body = await unix_http_request(
-            self.sock_path, "POST", "/app/overdrive/_gateway/api/config",
+            self.sock_path, "POST", "/app/overdrive-fnos/_gateway/api/config",
             headers={"Content-Type": "application/json"}, body=test_payload
         )
         self.assertEqual(code, 200)
@@ -289,7 +292,7 @@ class GatewayIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         # 6. HTML rewrite & gzip response + strip X-Frame-Options
         code, hdrs, body = await unix_http_request(
-            self.sock_path, "GET", "/app/overdrive/login.html",
+            self.sock_path, "GET", "/app/overdrive-fnos/login.html",
             headers={"Accept-Encoding": "gzip"}
         )
         self.assertEqual(code, 200)
@@ -297,34 +300,34 @@ class GatewayIntegrationTests(unittest.IsolatedAsyncioTestCase):
         html_text = gzip.decompress(body).decode("utf-8")
         self.assertIn("overdrive-fnos-adapter", html_text)
         self.assertIn("overdrive-gateway-setup-fab", html_text)
-        self.assertIn('/app/overdrive/manifest.json', html_text)
+        self.assertIn('/app/overdrive-fnos/manifest.json', html_text)
 
         # 7. JS rewrite
-        code, _, body = await unix_http_request(self.sock_path, "GET", "/app/overdrive/shared/app.js")
+        code, _, body = await unix_http_request(self.sock_path, "GET", "/app/overdrive-fnos/shared/app.js")
         self.assertEqual(code, 200)
         js_text = body.decode("utf-8")
-        self.assertIn("'/app/overdrive/login.html'", js_text)
-        self.assertIn("'/app/overdrive/shared/x.js'", js_text)
+        self.assertIn("'/app/overdrive-fnos/login.html'", js_text)
+        self.assertIn("'/app/overdrive-fnos/shared/x.js'", js_text)
         self.assertIn("Promise.resolve(null)", js_text)
 
         # 8. Multiple Set-Cookie & Location rewrite
-        code, hdrs, _ = await unix_http_request(self.sock_path, "POST", "/app/overdrive/auth/login")
+        code, hdrs, _ = await unix_http_request(self.sock_path, "POST", "/app/overdrive-fnos/auth/login")
         self.assertEqual(code, 302)
-        self.assertEqual(gw.get_header(hdrs, "location"), "/app/overdrive/index.html")
+        self.assertEqual(gw.get_header(hdrs, "location"), "/app/overdrive-fnos/index.html")
         cookies = [v for k, v in hdrs if k.lower() == "set-cookie"]
         self.assertEqual(len(cookies), 2)
-        self.assertTrue(all("Path=/app/overdrive" in c for c in cookies))
+        self.assertTrue(all("Path=/app/overdrive-fnos" in c for c in cookies))
 
         # 9. POST body forwarding
         code, _, body = await unix_http_request(
-            self.sock_path, "POST", "/app/overdrive/api/echo", body=b"hello-byd-fnos"
+            self.sock_path, "POST", "/app/overdrive-fnos/api/echo", body=b"hello-byd-fnos"
         )
         self.assertEqual(code, 200)
         self.assertEqual(body, b"hello-byd-fnos")
 
         # 10. Video Range + If-None-Match stripping (never 304, returns 206 + X-Accel-Buffering: no)
         code, hdrs, body = await unix_http_request(
-            self.sock_path, "GET", "/app/overdrive/video/event_1.mp4",
+            self.sock_path, "GET", "/app/overdrive-fnos/video/event_1.mp4",
             headers={
                 "Range": "bytes=0-9",
                 "If-None-Match": '"stale-etag"',
@@ -342,7 +345,7 @@ class GatewayIntegrationTests(unittest.IsolatedAsyncioTestCase):
         reader, writer = await asyncio.open_unix_connection(str(self.sock_path))
         try:
             writer.write(
-                b"GET /app/overdrive/ws/cam HTTP/1.1\r\n"
+                b"GET /app/overdrive-fnos/ws/cam HTTP/1.1\r\n"
                 b"Host: localhost\r\n"
                 b"Upgrade: websocket\r\n"
                 b"Connection: Upgrade\r\n"
