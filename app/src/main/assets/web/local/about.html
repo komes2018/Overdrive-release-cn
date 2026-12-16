@@ -23,8 +23,7 @@
             color: var(--text-secondary);
             margin: 0 0 4px;
         }
-        /* Inner subheads (Contributors / Supporters) inside the same section
-           — visually distinct from the top-level overline above. */
+        /* Inner subheads inside sections — visually distinct from the top-level overline above. */
         .about-subhead {
             font-size: 11px; font-weight: 600;
             letter-spacing: 0.08em; text-transform: uppercase;
@@ -86,206 +85,10 @@
             border: 1px solid var(--border-subtle);
             border-radius: 12px;
             padding: 6px 4px;
-            /* Cap the list at ~6 rows so a long contributor/supporter list
-               scrolls inside the card instead of stretching the whole page.
-               Sized off the tallest row (patron, 56px avatar) so the cap still
-               shows ~6 rows once tiers enlarge some avatars. */
+            /* Shared scrollable list container (used by #diagDaemonList in send-logs.js). */
             max-height: 440px;
             overflow-y: auto;
             -webkit-overflow-scrolling: touch;
-        }
-
-        .credit-row {
-            display: flex; align-items: center; gap: 14px;
-            padding: 12px 14px;
-            border-bottom: 1px solid var(--border-subtle);
-            text-decoration: none;
-            color: var(--text-primary);
-            transition: background 0.15s ease;
-        }
-        .credit-row:last-child { border-bottom: 0; }
-        .credit-row[href]:hover { background: var(--bg-hover); }
-        .credit-row[href]:active { background: var(--bg-active, var(--bg-hover)); }
-
-        .credit-avatar {
-            width: 36px; height: 36px;
-            border-radius: 50%;
-            flex-shrink: 0;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 15px; font-weight: 700;
-            color: #fff;
-            object-fit: cover;
-            background: var(--bg-hover);
-            border: 1px solid var(--border-subtle);
-        }
-
-        .credit-name {
-            flex: 1; min-width: 0;
-            font-size: 15px; font-weight: 500;
-            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        }
-
-        .credit-chev {
-            width: 18px; height: 18px;
-            color: var(--text-muted);
-            flex-shrink: 0;
-        }
-
-        .credits-empty {
-            padding: 18px 14px;
-            font-size: 13px;
-            color: var(--text-muted);
-            text-align: center;
-        }
-
-        /* ── Supporter medals ─────────────────────────────────────────────
-           Gold / silver / bronze. Avatar size is untouched — the medal is a
-           ring on the avatar plus a labelled pip, so rows stay uniform.
-
-           These are NOT the classic metal hexes: #D4AF37/#C0C0C0/#CD7F32 put
-           gold and bronze at ΔE 12.2 (below the 15 normal-vision floor) and
-           collapse further under deuteranopia. The steps below are
-           lightness-separated (light gold / mid steel / dark bronze) so the
-           worst all-pairs distance is ΔE 17.5 dark / 20.7 light. Light mode
-           needs its own darker steps AND a rim: the gold and silver fills sit
-           at 2.0-3.0:1 on the light surface, so the rim (3.8:1 / 5.3:1)
-           carries the edge. Every medal also ships its name as text, so the
-           colour is never the only channel. */
-        :root {
-            --medal-diamond: #7FE0F5;
-            --medal-platinum: #D8E2EA;
-            --medal-gold: #F0C043;
-            --medal-silver: #AFBECC;
-            --medal-bronze: #B4602C;
-            --medal-diamond-rim: #7FE0F5;
-            --medal-platinum-rim: #D8E2EA;
-            --medal-gold-rim: #F0C043;
-            --medal-silver-rim: #AFBECC;
-            --medal-bronze-rim: #B4602C;
-        }
-        :root[data-theme="light"] {
-            --medal-diamond: #0E8FB0;
-            --medal-platinum: #5C6A78;
-            --medal-gold: #E0A81F;
-            --medal-silver: #8494A3;
-            --medal-bronze: #9A4A22;
-            --medal-diamond-rim: #0A6E88;
-            --medal-platinum-rim: #47535E;
-            --medal-gold-rim: #A87610;
-            --medal-silver-rim: #5C6A78;
-            --medal-bronze-rim: #7E3D1C;
-        }
-
-        /* The ring reads as a metal edge on the avatar. Two stacked shadows:
-           a surface gap, then the metal — so it never looks like a border
-           drawn on the photo. */
-        .credit-avatar.medal-diamond {
-            box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 3.5px var(--medal-diamond);
-        }
-        .credit-avatar.medal-platinum {
-            box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 3.5px var(--medal-platinum);
-        }
-        .credit-avatar.medal-gold {
-            box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 3.5px var(--medal-gold);
-        }
-        .credit-avatar.medal-silver {
-            box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 3.5px var(--medal-silver);
-        }
-        .credit-avatar.medal-bronze {
-            box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 3.5px var(--medal-bronze);
-        }
-
-        /* Labelled medal pip. The polished look comes from a soft top-left
-           highlight in the gradient, not an animation — this sits in a static
-           list and a shimmer would be noise. */
-        .credit-medal {
-            display: inline-flex; align-items: center; gap: 5px;
-            flex-shrink: 0;
-            font-size: 11px; font-weight: 600;
-            letter-spacing: 0.04em; text-transform: uppercase;
-            color: var(--text-secondary);
-        }
-        .credit-medal-pip {
-            width: 11px; height: 11px;
-            border-radius: 50%;
-            flex-shrink: 0;
-            /* Off-centre highlight = the "shiny" read. */
-            background-image: radial-gradient(circle at 32% 28%,
-                rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 58%);
-        }
-        /* Diamond and platinum are both pale and cool, and no hue pair survives
-           there: cyan↔violet collapses to ΔE 1.0 under deuteranopia. So the top
-           two tiers carry SHAPE as their primary channel — a rhombus and a
-           hollow ring — while the three metals stay filled circles. Shape is
-           the one channel CVD can't touch. */
-        .medal-diamond .credit-medal-pip {
-            background-color: var(--medal-diamond);
-            box-shadow: inset 0 0 0 1px var(--medal-diamond-rim);
-            border-radius: 2px;
-            transform: rotate(45deg) scale(0.86);
-        }
-        .medal-platinum .credit-medal-pip {
-            /* Hollow: a thick ring, no fill. Distinct at a glance from every
-               filled pip regardless of colour. */
-            background-color: transparent;
-            background-image: none;
-            box-shadow: inset 0 0 0 3px var(--medal-platinum);
-        }
-        .medal-gold .credit-medal-pip {
-            background-color: var(--medal-gold);
-            box-shadow: inset 0 0 0 1px var(--medal-gold-rim);
-        }
-        .medal-silver .credit-medal-pip {
-            background-color: var(--medal-silver);
-            box-shadow: inset 0 0 0 1px var(--medal-silver-rim);
-        }
-        .medal-bronze .credit-medal-pip {
-            background-color: var(--medal-bronze);
-            box-shadow: inset 0 0 0 1px var(--medal-bronze-rim);
-        }
-
-        .credit-text { flex: 1; min-width: 0; }
-        .credit-text .credit-name { display: block; }
-
-        /* ×N repeat badge. Tabular figures because these align vertically down
-           the list. Hidden at N=1 — "×1" reads as "only once". */
-        .credit-count {
-            flex-shrink: 0;
-            margin-left: 10px;
-            font-family: var(--family-mono);
-            font-variant-numeric: tabular-nums;
-            font-size: 11px; font-weight: 600;
-            padding: 3px 7px;
-            border-radius: var(--radius-full);
-            /* Neutral — the medal owns the colour on this row, so the count
-               doesn't compete with it. */
-            background: color-mix(in srgb, var(--text-secondary) 12%, transparent);
-            color: var(--text-secondary);
-        }
-
-        /* Legend: tells the reader what the sizes and ×N mean. Required —
-           without it the encoding is a private joke. */
-        .credits-legend {
-            display: flex; flex-wrap: wrap;
-            align-items: center; gap: 8px 16px;
-            margin: 10px 2px 0;
-            font-size: 12px;
-            color: var(--text-muted);
-        }
-        .credits-legend-item {
-            display: inline-flex; align-items: center; gap: 6px;
-        }
-        /* Legend keys reuse the row pip so the mark is literally identical. */
-        .credits-legend-item .credit-medal-pip {
-            width: 12px; height: 12px;
-        }
-        /* Full-width so it wraps under the keys instead of beside them. */
-        .credits-legend-note {
-            flex-basis: 100%;
-            margin: 0;
-            font-size: 12px;
-            line-height: 1.5;
-            color: var(--text-muted);
         }
 
         /* Tiered support cards mirror the native About fragment: free → social
@@ -538,10 +341,7 @@
                         <p class="vehicle-info-privacy" data-i18n="about.vehicle_vin_private">出于隐私保护，车架号 (VIN) 仅在车端“关于”页面显示，绝不会发送至浏览器。</p>
                     </section>
 
-                    <!-- Sequence mirrors the native About fragment: section
-                         overline first ("Powered by people like you"), then
-                         the Thanks card (recognition leads), then the three
-                         tier asks (free → social → monetary). -->
+                    <!-- Support section overline and voluntary donation / support cards. -->
                     <section class="about-section">
                         <h2 data-i18n="about.support.section">由像你一样的人推动</h2>
                         <p class="about-section-sub" data-i18n="about.thanks_subtitle">在贡献者和支持者的帮助下打造。</p>
@@ -578,21 +378,6 @@
                             </div>
                             <p class="donate-qr-note" data-i18n="about.support.donate_note">点击二维码可放大扫码 · 打赏完全自愿，不影响任何功能。</p>
                         </div>
-                    </section>
-
-                    <section class="about-section">
-                        <h3 class="about-subhead" data-i18n="about.contributors_title">贡献者</h3>
-                        <p class="about-section-sub" data-i18n="about.contributors_sub">为 OverDrive 提交代码的人。</p>
-                        <div class="credits-card" id="contributorsList"></div>
-                    </section>
-
-                    <section class="about-section">
-                        <h3 class="about-subhead" data-i18n="about.supporters_title">支持者</h3>
-                        <p class="about-section-sub" data-i18n="about.supporters_sub">在深夜代码提交时为咖啡因续命的人。</p>
-                        <div class="credits-card" id="supportersList"></div>
-                        <!-- Explains the ring/size + ×N encoding. Built by
-                             renderLegend() from the data that's actually present. -->
-                        <div class="credits-legend" id="supportersLegend"></div>
                     </section>
 
                     <!-- Backup & Restore: settings export/import (same device).
@@ -729,126 +514,6 @@
             renderVehicleInfo();
         }
 
-        // Avatar palette mirrors the native fragment so the same name gets the
-        // same colour across web and head-unit.
-        const AVATAR_PALETTE = [
-            '#6366F1', '#EC4899', '#14B8A6', '#F59E0B',
-            '#8B5CF6', '#06B6D4', '#EF4444', '#22C55E'
-        ];
-
-        function hashStr(s) {
-            let h = 0;
-            for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-            return Math.abs(h);
-        }
-
-        function avatarColor(name) {
-            return AVATAR_PALETTE[hashStr(name) % AVATAR_PALETTE.length];
-        }
-
-        // Pick a reasonable initial. Letter/number first; otherwise the first
-        // codepoint (handles CJK, emoji surrogate pairs cleanly via Array.from).
-        function initial(name) {
-            const m = name.match(/[A-Za-z0-9]/);
-            if (m) return m[0].toUpperCase();
-            const cp = Array.from(name)[0];
-            return cp ? cp.toUpperCase() : '?';
-        }
-
-        // Build a single row as a real DOM element (avoids HTML-attribute
-        // injection on names containing quotes/angle brackets and lets us bind
-        // the avatar `error` handler programmatically).
-        // Medal order is also the display order — credits.json ships sorted
-        // gold → silver → bronze, so the list needs no client-side sort.
-        const MEDALS = ['diamond', 'platinum', 'gold', 'silver', 'bronze'];
-        const TIER_CLASS = {
-            diamond: 'medal-diamond', platinum: 'medal-platinum',
-            gold: 'medal-gold', silver: 'medal-silver', bronze: 'medal-bronze'
-        };
-
-        function buildRow(entry) {
-            const name = (entry.name || '').toString();
-            if (!name) return null;
-            const gh = (entry.github || '').toString().trim();
-            const tierClass = TIER_CLASS[String(entry.tier || '').toLowerCase()] || '';
-            // Guard against a malformed count: must be a finite integer > 1.
-            const rawCount = Number(entry.count);
-            const count = Number.isFinite(rawCount) && rawCount > 1
-                ? Math.floor(rawCount) : 0;
-
-            const row = document.createElement(gh ? 'a' : 'div');
-            row.className = 'credit-row';
-            if (gh) {
-                row.href = 'https://github.com/' + encodeURIComponent(gh);
-                row.target = '_blank';
-                row.rel = 'noopener noreferrer';
-            }
-
-            // Avatar: GitHub CDN for contributors, initial-circle for supporters
-            // and as a graceful fallback when the CDN 404s / is offline.
-            let avatar;
-            if (gh) {
-                avatar = document.createElement('img');
-                avatar.className = 'credit-avatar';
-                avatar.loading = 'lazy';
-                avatar.alt = '';
-                avatar.src = 'https://github.com/' + encodeURIComponent(gh) + '.png?size=72';
-                avatar.addEventListener('error', () => {
-                    // Preserve the tier class — replaceWith drops the old node.
-                    const fb = makeFallbackAvatar(name);
-                    if (tierClass) fb.classList.add(tierClass);
-                    avatar.replaceWith(fb);
-                }, { once: true });
-            } else {
-                avatar = makeFallbackAvatar(name);
-            }
-            if (tierClass) avatar.classList.add(tierClass);
-            row.appendChild(avatar);
-
-            // Name + optional tier label share a column so the label sits
-            // directly under the name rather than pushing the row wider.
-            const textWrap = document.createElement('span');
-            textWrap.className = 'credit-text';
-            const nameEl = document.createElement('span');
-            nameEl.className = 'credit-name';
-            nameEl.textContent = name;
-            textWrap.appendChild(nameEl);
-            row.appendChild(textWrap);
-
-            // Medal pip + its name. The name is what makes the colour legible
-            // to everyone, so the two always ship together.
-            if (tierClass) {
-                const medal = document.createElement('span');
-                medal.className = 'credit-medal ' + tierClass;
-                const pip = document.createElement('span');
-                pip.className = 'credit-medal-pip';
-                medal.appendChild(pip);
-                const label = document.createElement('span');
-                label.textContent = tierLabel(entry.tier);
-                medal.appendChild(label);
-                row.appendChild(medal);
-            }
-
-            if (count) {
-                const badge = document.createElement('span');
-                badge.className = 'credit-count';
-                badge.textContent = '×' + count;
-                // The glyph alone reads as "times N" to sighted users; spell it
-                // out for screen readers.
-                badge.setAttribute('aria-label', tSafe('about.support_count', 'Supported {n} times')
-                    .replace('{n}', String(count)));
-                row.appendChild(badge);
-            }
-
-            if (gh) {
-                // Chevron rendered via innerHTML — content is static, no user data.
-                const chev = document.createElement('span');
-                chev.innerHTML = '<svg class="credit-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>';
-                row.appendChild(chev.firstChild);
-            }
-            return row;
-        }
-
         // i18n lookup that survives the pre-hydration window: BYD.i18n.t()
         // returns null until the catalog loads, so fall back to the English
         // literal rather than rendering a raw key.
@@ -856,117 +521,6 @@
             const t = window.BYD && window.BYD.i18n && window.BYD.i18n.t
                 ? window.BYD.i18n.t(key) : null;
             return t || fallback;
-        }
-
-        const TIER_FALLBACK = {
-            diamond: 'Diamond', platinum: 'Platinum',
-            gold: 'Gold', silver: 'Silver', bronze: 'Bronze'
-        };
-
-        function tierLabel(tier) {
-            const k = String(tier || '').toLowerCase();
-            if (!TIER_FALLBACK[k]) return '';
-            return tSafe('about.tier_' + k, TIER_FALLBACK[k]);
-        }
-
-        function makeFallbackAvatar(name) {
-            const span = document.createElement('span');
-            span.className = 'credit-avatar';
-            span.style.background = avatarColor(name);
-            span.style.borderColor = 'transparent';
-            span.textContent = initial(name);
-            return span;
-        }
-
-        function renderList(container, entries, emptyKey) {
-            container.replaceChildren();
-            if (!entries || entries.length === 0) {
-                const t = (window.BYD && window.BYD.i18n && window.BYD.i18n.t)
-                    ? window.BYD.i18n.t(emptyKey)
-                    : 'List populates as people pitch in.';
-                const empty = document.createElement('div');
-                empty.className = 'credits-empty';
-                empty.textContent = t;
-                container.appendChild(empty);
-                return;
-            }
-            for (const entry of entries) {
-                const row = buildRow(entry);
-                if (row) container.appendChild(row);
-            }
-        }
-
-        // Build the size/×N legend. Only shows the rows that actually occur in
-        // the data, so a list with no patrons doesn't advertise a patron tier.
-        function renderLegend(entries) {
-            const host = document.getElementById('supportersLegend');
-            if (!host) return;
-            host.replaceChildren();
-            const hasCount = entries.some(e => Number(e.count) > 1);
-            const present = MEDALS.filter(m =>
-                entries.some(e => String(e.tier || '').toLowerCase() === m));
-            if (!present.length && !hasCount) return;
-
-            for (const m of present) {
-                const item = document.createElement('span');
-                item.className = 'credits-legend-item ' + TIER_CLASS[m];
-                const pip = document.createElement('span');
-                pip.className = 'credit-medal-pip';
-                item.appendChild(pip);
-                const txt = document.createElement('span');
-                txt.textContent = tierLabel(m);
-                item.appendChild(txt);
-                host.appendChild(item);
-            }
-            if (hasCount) {
-                const item = document.createElement('span');
-                item.className = 'credits-legend-item';
-                const badge = document.createElement('span');
-                badge.className = 'credit-count';
-                badge.textContent = '×2';
-                item.appendChild(badge);
-                const txt = document.createElement('span');
-                txt.textContent = tSafe('about.legend_count', 'Supported more than once');
-                item.appendChild(txt);
-                host.appendChild(item);
-            }
-
-            // Spell out what the encoding means, once, below the keys.
-            const note = document.createElement('p');
-            note.className = 'credits-legend-note';
-            note.textContent = tSafe('about.tiers_explainer',
-                'Bigger avatars and a teal ring mark larger lifetime contributions; ×N shows how many times someone has chipped in.');
-            host.appendChild(note);
-        }
-
-        // Cached so an i18n locale change can re-render tier labels + legend
-        // without re-fetching.
-        let creditsData = null;
-
-        function renderCredits() {
-            const contribEl = document.getElementById('contributorsList');
-            const supportEl = document.getElementById('supportersList');
-            const supporters = (creditsData && creditsData.supporters) || [];
-            renderList(contribEl, (creditsData && creditsData.contributors) || [], 'about.empty');
-            renderList(supportEl, supporters, 'about.empty');
-            renderLegend(supporters);
-        }
-
-        async function loadCredits() {
-            try {
-                // no-cache: the daemon serves /credits.json with
-                // `public, max-age=86400`, so without it a browser can hold a
-                // day-old copy and miss tier/count fields added by an update.
-                const resp = await fetch('/credits.json', {
-                    credentials: 'same-origin', cache: 'no-cache'
-                });
-                if (!resp.ok) throw new Error('HTTP ' + resp.status);
-                creditsData = await resp.json();
-            } catch (e) {
-                console.warn('[About] credits.json load failed:', e);
-                creditsData = null;
-            }
-            renderCredits();
         }
 
         // Pull tier URLs from i18n catalog so they can be overridden per-locale
@@ -1055,7 +609,6 @@
                 });
             }
 
-            loadCredits();
             loadVehicleInfo();
             // Re-bind on every i18n change so tier URLs/copy follow locale.
             bindSupportTiers();
@@ -1063,10 +616,6 @@
             if (window.BYD && BYD.i18n && BYD.i18n.onChange) {
                 BYD.i18n.onChange(() => {
                     bindSupportTiers();
-                    // Tier labels and the legend are imperative text with no
-                    // data-i18n attribute, so hydrate() can't repair them —
-                    // re-render from the cached data instead.
-                    if (creditsData) renderCredits();
                     renderVehicleInfo();
                 });
             }

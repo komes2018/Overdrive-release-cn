@@ -32,18 +32,23 @@ class VehicleVersionInfoWebAssetTest {
     }
 
     @Test
-    fun vehicleInformationDoesNotInterruptContributorIntroduction() {
+    fun webAboutOmitsContributorsAndSupportersSections() {
         val html = readRepositoryFile("app/src/main/assets/web/local/about.html")
 
         val vehicleInfo = html.indexOf("id=\"vehicleInfoSection\"")
         val poweredByPeople = html.indexOf("data-i18n=\"about.support.section\"")
-        val contributors = html.indexOf("id=\"contributorsList\"")
+        val donateQr = html.indexOf("id=\"donateQrSection\"")
 
-        assertTrue("Vehicle information should remain prominent above the people section", vehicleInfo >= 0)
+        assertTrue("Vehicle information should remain prominent above the support section", vehicleInfo >= 0)
         assertTrue("Missing Powered by people like you section", poweredByPeople >= 0)
-        assertTrue("Missing contributors list", contributors >= 0)
-        assertTrue("Vehicle information should appear before the people introduction", vehicleInfo < poweredByPeople)
-        assertTrue("The people introduction should lead directly into contributors", poweredByPeople < contributors)
+        assertTrue("Missing donate QR section", donateQr >= 0)
+        assertTrue("Vehicle information should appear before the support section", vehicleInfo < poweredByPeople)
+        assertTrue("Support introduction should appear before the donate QR section", poweredByPeople < donateQr)
+
+        assertFalse("Contributors list must be removed from web About", html.contains("id=\"contributorsList\""))
+        assertFalse("Supporters list must be removed from web About", html.contains("id=\"supportersList\""))
+        assertFalse("Supporters legend must be removed from web About", html.contains("id=\"supportersLegend\""))
+        assertFalse("Web About must not fetch /credits.json", html.contains("fetch('/credits.json'"))
     }
 
     private fun readRepositoryFile(relative: String): String {

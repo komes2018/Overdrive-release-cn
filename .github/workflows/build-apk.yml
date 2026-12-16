@@ -209,6 +209,8 @@ jobs:
           --tests "com.overdrive.app.launcher.DaemonActiveSessionRecoveryContractTest"
           --tests "com.overdrive.app.ui.daemon.DaemonStopGateTest"
           --tests "com.overdrive.app.ui.daemon.DaemonHealthCheckIsolationTest"
+          --tests "com.overdrive.app.ui.about.VehicleVersionInfoWebAssetTest"
+          --tests "com.overdrive.app.server.BydCloudApiHandlerContractTest"
           --stacktrace --no-daemon
 
       - name: Run Web JS Asset & Harness Checks
