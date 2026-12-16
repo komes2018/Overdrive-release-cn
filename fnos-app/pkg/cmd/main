@@ -1,6 +1,6 @@
 #!/bin/bash
 
-APPNAME="${TRIM_APPNAME:-overdrive}"
+APPNAME="${TRIM_APPNAME:-overdrive-fnos}"
 APP_DIR="${TRIM_APPDEST:-/var/apps/${APPNAME}/target}"
 VAR_DIR="${TRIM_PKGVAR:-/var/apps/${APPNAME}/var}"
 PID_FILE="${VAR_DIR}/app.pid"
@@ -80,7 +80,7 @@ start_app() {
     export OVERDRIVE_SOCKET_PATH="$SOCKET_PATH"
     export OVERDRIVE_CONFIG_PATH="$CONFIG_PATH"
     export OVERDRIVE_LOG_PATH="$LOG_FILE"
-    export OVERDRIVE_PREFIX="/app/overdrive"
+    export OVERDRIVE_PREFIX="/app/overdrive-fnos"
 
     log_msg "Starting OverDrive Python gateway ($PYTHON_BIN)..."
     nohup setsid "$PYTHON_BIN" -u "$GATEWAY_SCRIPT" < /dev/null >> "$LOG_FILE" 2>&1 &

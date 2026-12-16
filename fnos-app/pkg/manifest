@@ -1,6 +1,6 @@
-appname               = overdrive
+appname               = overdrive-fnos
 version               = 2.0.0
-display_name          = OverDrive 哨兵
+display_name          = OverDrive比亚迪哨兵
 desc                  = 比亚迪车机 OverDrive 哨兵与车辆控制中心（飞牛原生网关版，支持 FN Connect 手机外网免 VPN 看车、多通道主备自动切换与可视化配置）
 platform              = all
 source                = thirdparty
@@ -9,7 +9,7 @@ maintainer_url        = https://github.com/komes2018/Overdrive-release-cn
 distributor           = OverDrive CN
 distributor_url       = https://github.com/komes2018/Overdrive-release-cn
 desktop_uidir         = ui
-desktop_applaunchname = overdrive.Application
+desktop_applaunchname = overdrive-fnos.Application
 ctl_stop              = true
 checkport             = false
 changelog             = v2.0.0 公开通用版：纯 Python 3 零依赖（免装 Node.js/Docker，x86/ARM 全平台）；新增飞牛安装向导与应用内可视化配置/一键测速页；支持 HTTP/HTTPS 与多通道主备自动切换、H.265 录像防 304 黑屏修复、3 分钟空闲自动休眠探活。

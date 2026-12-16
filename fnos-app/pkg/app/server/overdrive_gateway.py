@@ -26,7 +26,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 GATEWAY_APP_VERSION = "2.0.0"
-DEFAULT_PREFIX = "/app/overdrive"
+DEFAULT_PREFIX = "/app/overdrive-fnos"
 DEFAULT_PROBE_INTERVAL_SEC = 15
 DEFAULT_IDLE_TIMEOUT_SEC = 180
 WAKE_STALE_SEC = 30
@@ -252,6 +252,7 @@ def apply_wizard_config(
 
 
 def build_adapter_script(prefix: str, is_login_page: bool = False) -> str:
+    prefix_js_regex = re.sub(r"([.*+?^${}()|[\]\\/])", r"\\\1", prefix.lstrip("/"))
     login_setup_widget = ""
     if is_login_page:
         login_setup_widget = f"""
@@ -332,7 +333,7 @@ def build_adapter_script(prefix: str, is_login_page: bool = False) -> str:
 
     function rewriteHtmlString(html) {{
       if (typeof html !== 'string') return html;
-      return html.replace(/\\b(src|href)=("|\\')\\/(?!\\/|app\\/overdrive\\/)([^"\\']*)\\2/gi, '$1=$2' + prefix + '/$3$2');
+      return html.replace(/\\b(src|href)=("|\\')\\/(?!\\/|{prefix_js_regex}\\/)([^"\\']*)\\2/gi, '$1=$2' + prefix + '/$3$2');
     }}
     var origInnerHTMLDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
     if (origInnerHTMLDesc && origInnerHTMLDesc.set) {{
@@ -692,7 +693,8 @@ def render_setup_html(prefix_base: str) -> str:
 
   <script>
   (function() {{
-    var base = window.location.pathname.indexOf('/app/overdrive') === 0 ? '/app/overdrive' : '';
+    var prefixBase = {json.dumps(prefix_base)};
+    var base = (prefixBase && window.location.pathname.indexOf(prefixBase) === 0) ? prefixBase : '';
     var candidates = [];
 
     function renderRows() {{
@@ -1948,10 +1950,10 @@ class GatewayServer:
 
 async def run_forever() -> None:
     socket_path = Path(
-        os.environ.get("OVERDRIVE_SOCKET_PATH", "/vol1/@appcenter/overdrive/overdrive.sock")
+        os.environ.get("OVERDRIVE_SOCKET_PATH", "/vol1/@appcenter/overdrive-fnos/overdrive.sock")
     )
     config_path = Path(
-        os.environ.get("OVERDRIVE_CONFIG_PATH", "/var/apps/overdrive/var/config.json")
+        os.environ.get("OVERDRIVE_CONFIG_PATH", "/var/apps/overdrive-fnos/var/config.json")
     )
     prefix = os.environ.get("OVERDRIVE_PREFIX", DEFAULT_PREFIX)
 
@@ -1973,7 +1975,7 @@ async def run_forever() -> None:
 def main() -> int:
     if "--apply-wizard" in sys.argv:
         config_path = Path(
-            os.environ.get("OVERDRIVE_CONFIG_PATH", "/var/apps/overdrive/var/config.json")
+            os.environ.get("OVERDRIVE_CONFIG_PATH", "/var/apps/overdrive-fnos/var/config.json")
         )
         apply_wizard_config(
             config_path,
