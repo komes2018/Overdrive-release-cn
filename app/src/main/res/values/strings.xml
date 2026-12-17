@@ -1002,6 +1002,7 @@
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_section_recording">Recording</string>
     <string name="settings_section_surveillance">Surveillance</string>
+    <string name="settings_section_blindspot">Blind Spot</string>
     <string name="settings_section_daemons">Daemons</string>
     <string name="settings_section_privacy">Privacy &amp; data</string>
     <string name="settings_section_overlay">Status overlay</string>
@@ -1394,6 +1395,7 @@
     <!-- Section row subtitles (portrait) -->
     <string name="settings_section_recording_subtitle">Pre/post buffers, codec, storage limits.</string>
     <string name="settings_section_surveillance_subtitle">Detection zones, schedule, motion sensitivity.</string>
+    <string name="settings_section_blindspot_subtitle">Turn-signal side camera overlay, speed window, placement.</string>
     <string name="settings_section_daemons_subtitle">Cloudflared, Zrok, Telegram, MQTT runners.</string>
 
     <!-- About / data row subtitles -->

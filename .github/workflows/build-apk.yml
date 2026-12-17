@@ -211,6 +211,10 @@ jobs:
           --tests "com.overdrive.app.ui.daemon.DaemonHealthCheckIsolationTest"
           --tests "com.overdrive.app.ui.about.VehicleVersionInfoWebAssetTest"
           --tests "com.overdrive.app.server.BydCloudApiHandlerContractTest"
+          --tests "com.overdrive.app.wecom.WeComChargingReportTest"
+          --tests "com.overdrive.app.ui.BlindSpotEntryAssetTest"
+          --tests "com.overdrive.app.storage.SurveillanceQuotaAndFallbackTest"
+          --tests "com.overdrive.app.safekeep.LocalRecordingLockTest"
           --stacktrace --no-daemon
 
       - name: Run Web JS Asset & Harness Checks
@@ -222,6 +226,9 @@ jobs:
           node --check app/src/main/assets/web/shared/surveillance.js
           node --check app/src/main/assets/web/shared/charging.js
           node --check app/src/main/assets/web/shared/performance.js
+          node --check app/src/main/assets/web/shared/road-sense.js
+          node --check app/src/main/assets/web/shared/recording.js
+          node --check app/src/main/assets/web/shared/app-shell.js
           node app/src/test/js/events_delete_front_harness.js
           node app/src/test/js/events_video_error_harness.js
           node app/src/test/js/charging_behavior_harness.js

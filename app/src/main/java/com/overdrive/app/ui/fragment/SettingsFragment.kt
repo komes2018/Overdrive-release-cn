@@ -26,6 +26,7 @@ import com.overdrive.app.ui.MainActivity
 import com.overdrive.app.updater.AppUpdater
 import com.overdrive.app.ui.dialog.LanguagePickerDialog
 import com.overdrive.app.ui.fragment.settings.SettingsAppearanceFragment
+import com.overdrive.app.ui.fragment.settings.SettingsBlindSpotFragment
 import com.overdrive.app.ui.fragment.settings.SettingsDaemonsFragment
 import com.overdrive.app.ui.fragment.settings.SettingsOverlayFragment
 import com.overdrive.app.ui.fragment.settings.SettingsPrivacyFragment
@@ -80,6 +81,7 @@ class SettingsFragment : Fragment() {
         APPEARANCE(R.string.settings_section_appearance, R.drawable.ic_dashboard),
         RECORDING(R.string.settings_section_recording, R.drawable.ic_recording, navigates = true),
         SURVEILLANCE(R.string.settings_section_surveillance, R.drawable.ic_sentry, navigates = true),
+        BLINDSPOT(R.string.settings_section_blindspot, R.drawable.ic_camera_select, navigates = true),
         OVERLAY(R.string.settings_section_overlay, R.drawable.ic_overlay_rec_active),
         SECURITY(R.string.settings_section_security, R.drawable.ic_security_lock),
         DAEMONS(R.string.settings_section_daemons, R.drawable.ic_services),
@@ -257,6 +259,7 @@ class SettingsFragment : Fragment() {
         Section.APPEARANCE -> SettingsAppearanceFragment()
         Section.RECORDING -> SettingsRecordingFragment()
         Section.SURVEILLANCE -> SettingsSurveillanceFragment()
+        Section.BLINDSPOT -> SettingsBlindSpotFragment()
         Section.OVERLAY -> SettingsOverlayFragment()
         Section.SECURITY -> SettingsSecurityFragment()
         Section.DAEMONS -> SettingsDaemonsFragment()
@@ -344,6 +347,9 @@ class SettingsFragment : Fragment() {
         }
         view.findViewById<View>(R.id.cardSectionSurveillance)?.setOnClickListener {
             findNavController().navigateDrillDown(R.id.surveillanceSettingsWebFragment)
+        }
+        view.findViewById<View>(R.id.cardSectionBlindSpot)?.setOnClickListener {
+            findNavController().navigateDrillDown(R.id.blindSpotSettingsWebFragment)
         }
         view.findViewById<View>(R.id.cardSectionSecurity)?.setOnClickListener {
             findNavController().navigateDrillDown(R.id.settingsSecurityFragment)

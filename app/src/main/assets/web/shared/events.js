@@ -39,6 +39,7 @@ BYD.events = {
     // Surfaces clips across every storage location and lets the user narrow to
     // one (e.g. "only what's on the SD card").
     storageFilter: '',
+    lockedOnly: false,
 
     // Free-text place substring filter — separate from actorFilter.place
     // (which is the exact-match chip selection). Routed through
@@ -965,8 +966,17 @@ BYD.events = {
     setStorageFilter(value) {
         this.storageFilter = value || '';
         document.querySelectorAll('.filter-tabs[data-filter-row="storage"] .filter-chip').forEach(chip => {
+            if (chip.hasAttribute('data-locked')) return;
             chip.classList.toggle('active', (chip.dataset.storage || '') === (value || ''));
         });
+        this.currentPage = 1;
+        this.loadRecordings();
+    },
+
+    toggleLockedFilter() {
+        this.lockedOnly = !this.lockedOnly;
+        const chip = document.getElementById('lockedFilterChip');
+        if (chip) chip.classList.toggle('active', this.lockedOnly);
         this.currentPage = 1;
         this.loadRecordings();
     },
@@ -1511,6 +1521,7 @@ BYD.events = {
             if (this.placeContainsQuery)                        params.push('placeContains=' + encodeURIComponent(this.placeContainsQuery));
             // Storage-volume narrowing — '' = all volumes.
             if (this.storageFilter)                             params.push('storage=' + encodeURIComponent(this.storageFilter));
+            if (this.lockedOnly)                                params.push('locked=true');
             // Parking Intelligence deep-link (?parkingSessionId=…): only the
             // sentry clips stamped with that session.
             if (this.parkingSessionId)                          params.push('parkingSessionId=' + encodeURIComponent(this.parkingSessionId));
@@ -1715,6 +1726,9 @@ BYD.events = {
                 : sev === 'NOTICE' ? BYD.i18n.t('events.severity_notice')
                 : sev;
             const sevBadge = sev ? '<span class="recording-badge sev-' + sev.toLowerCase() + '">' + sevLabel + '</span>' : '';
+            const lockBadgeText = (BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('events.locked_badge') : '';
+            const lockBadgeTitle = (lockBadgeText && lockBadgeText !== 'events.locked_badge') ? lockBadgeText : '已锁定防覆盖';
+            const lockBadge = rec.locked ? '<span class="lock-badge" title="' + this._esc(lockBadgeTitle) + '">🔒</span>' : '';
             const thumbUrl = rec.heroThumbnailUrl || rec.thumbnailUrl || '';
             const personCount  = rec.personCount  || rec.personSpans  || 0;
             const vehicleCount = rec.vehicleCount || rec.vehicleSpans || 0;
@@ -1762,7 +1776,7 @@ BYD.events = {
                 placeRow = '<div class="recording-place">📍 ' + escaped + '</div>';
             }
 
-            return '<div class="recording-card' + (isSelected ? ' selected' : '') + (sevClass ? ' ' + sevClass : '') + (rec.watched ? ' watched' : '') + '" data-recording-key="' + this._esc(recordingKey) + '" data-filename="' + this._esc(rec.filename) + '" onclick="' + this._esc(cardClick) + '">' +
+            return '<div class="recording-card' + (isSelected ? ' selected' : '') + (sevClass ? ' ' + sevClass : '') + (rec.watched ? ' watched' : '') + (rec.locked ? ' locked' : '') + '" data-recording-key="' + this._esc(recordingKey) + '" data-filename="' + this._esc(rec.filename) + '" onclick="' + this._esc(cardClick) + '">' +
                 checkbox +
                 '<div class="recording-thumbnail" id="' + thumbId + '" data-thumb="' + thumbUrl + '">' +
                 '<div class="thumb-placeholder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg></div>' +
@@ -1772,13 +1786,14 @@ BYD.events = {
                 '<div class="recording-info">' +
                 '<span class="clip-watch-state clip-watch-state--unwatched"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="6"/></svg>' + this._esc(BYD.i18n.t('events.unwatched_clip')) + '</span>' +
                 '<span class="clip-watch-state clip-watch-state--watched"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>' + this._esc(BYD.i18n.t('events.watched_clip')) + '</span>' +
-                '<div class="recording-name" title="' + this._esc(rec.filename) + '"><span class="recording-badge ' + rec.type + '">' + badge + '</span>' + sevBadge + this._esc(fname) + '</div>' +
+                '<div class="recording-name" title="' + this._esc(rec.filename) + '"><span class="recording-badge ' + rec.type + '">' + badge + '</span>' + sevBadge + lockBadge + this._esc(fname) + '</div>' +
                 '<div class="recording-meta"><span>' + rec.dateFormatted + '</span><span>' + rec.timeFormatted + '</span><span>' + rec.sizeFormatted + '</span>' + storageChip + '</div>' +
                 placeRow +
                 actorRow +
                 '</div>' +
                 (this.selectMode ? '' : 
                 '<div class="recording-actions">' +
+                '<button class="action-btn lock' + (rec.locked ? ' is-locked' : '') + '" onclick="event.stopPropagation(); BYD.events.toggleLock(\'' + this._jsStr(recordingKey) + '\')" title="' + this._esc(rec.locked ? ((BYD.i18n && BYD.i18n.t && BYD.i18n.t('events.unlock_clip') !== 'events.unlock_clip') ? BYD.i18n.t('events.unlock_clip') : '解除防覆盖锁定') : ((BYD.i18n && BYD.i18n.t && BYD.i18n.t('events.lock_clip') !== 'events.lock_clip') ? BYD.i18n.t('events.lock_clip') : '锁定防覆盖')) + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></button>' +
                 '<button class="action-btn" onclick="event.stopPropagation(); BYD.events.createIncidentPack(\'' + this._jsStr(recordingKey) + '\')" title="Create AI evidence pack"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/><path d="M5 5l14 14"/></svg></button>' +
                 '<button class="action-btn" onclick="event.stopPropagation(); BYD.events.downloadVideo(\'' + this._jsStr(recordingKey) + '\')" title="' + BYD.i18n.t('common.download') + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>' +
                 '<button class="action-btn delete" onclick="event.stopPropagation(); BYD.events.deleteRecording(\'' + this._jsStr(recordingKey) + '\')" title="' + BYD.i18n.t('common.delete') + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>' +
@@ -2305,6 +2320,7 @@ BYD.events = {
         const downloadBtn = document.getElementById('downloadBtn');
         downloadBtn.href = file.videoUrl;
         downloadBtn.download = file.filename;
+        this._paintVideoLockBtn(rec);
         
         const player = document.getElementById('videoPlayer');
         this._cancelWatchedTimer();
@@ -2482,9 +2498,83 @@ BYD.events = {
         }
     },
     
+    _paintVideoLockBtn(rec) {
+        const btn = document.getElementById('videoLockBtn');
+        if (!btn) return;
+        const locked = !!(rec && rec.locked);
+        btn.classList.toggle('is-locked', locked);
+        const key = locked ? 'events.unlock_clip' : 'events.lock_clip';
+        const fallback = locked ? '🔓 解锁防覆盖' : '🔒 锁定防覆盖';
+        const label = (window.BYD && BYD.i18n && typeof BYD.i18n.t === 'function') ? BYD.i18n.t(key) : '';
+        btn.textContent = (label && label !== key) ? label : fallback;
+    },
+
+    async toggleActiveVideoLock() {
+        if (!this._activeRecordingKey) return;
+        await this.toggleLock(this._activeRecordingKey);
+    },
+
+    async toggleLock(recordingKey) {
+        const rec = this.findRecording(recordingKey);
+        if (!rec) return;
+        const wantLock = !rec.locked;
+        try {
+            const res = await fetch('/api/safekeep/lock', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    path: rec.path || rec.filename,
+                    file: rec.filename,
+                    locked: wantLock,
+                    reason: 'user'
+                })
+            });
+            const data = await res.json();
+            if (data && data.success) {
+                rec.locked = !!data.locked;
+                if (this._activeRecording && this.recordingKey(this._activeRecording) === this.recordingKey(rec)) {
+                    this._activeRecording.locked = rec.locked;
+                    this._paintVideoLockBtn(this._activeRecording);
+                }
+                if (this.lockedOnly && !rec.locked) {
+                    await this.loadRecordings();
+                } else {
+                    this.renderRecordings();
+                }
+                const msgKey = rec.locked ? 'events.toast_locked' : 'events.toast_unlocked';
+                const fallback = rec.locked ? '已锁定，循环覆盖将跳过此录像' : '已解除防覆盖锁定';
+                const txt = (BYD.i18n && BYD.i18n.t && BYD.i18n.t(msgKey) !== msgKey) ? BYD.i18n.t(msgKey) : fallback;
+                if (BYD.core && BYD.core.toast) BYD.core.toast(txt, 'success');
+                else if (BYD.core && BYD.core.showToast) BYD.core.showToast(txt, 'success');
+            } else {
+                const errCode = data && data.error ? data.error : '';
+                let errMsg = (data && data.message) ? data.message : '';
+                if (!errMsg) {
+                    if (errCode === 'lock_count_limit') errMsg = BYD.i18n.t('events.toast_lock_count_limit');
+                    else if (errCode === 'lock_quota') errMsg = BYD.i18n.t('events.toast_lock_quota');
+                    else errMsg = errCode || BYD.i18n.t('errors.generic');
+                }
+                if (BYD.core && BYD.core.toast) BYD.core.toast(errMsg, 'error');
+                else alert(errMsg);
+            }
+        } catch (e) {
+            console.error('Toggle lock failed:', e);
+        }
+    },
+
     async deleteRecording(recordingKey) {
         const rec = this.findRecording(recordingKey);
         if (!rec) return;
+        if (rec.locked) {
+            const lockedMsgKey = 'events.toast_locked_cannot_delete';
+            const lockedMsg = (BYD.i18n && BYD.i18n.t && BYD.i18n.t(lockedMsgKey) !== lockedMsgKey)
+                ? BYD.i18n.t(lockedMsgKey)
+                : '该录像已防覆盖锁定，请先解锁后再删除';
+            if (BYD.core && BYD.core.toast) BYD.core.toast(lockedMsg, 'warning');
+            else if (BYD.core && BYD.core.showToast) BYD.core.showToast(lockedMsg, 'warning');
+            else alert(lockedMsg);
+            return;
+        }
         if (!confirm(BYD.i18n.t('events.confirm_delete_one', {filename: rec.filename}))) return;
 
         // If the modal player is currently showing this recording, pause it

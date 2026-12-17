@@ -1019,6 +1019,35 @@
         .action-btn.delete:hover {
             background: var(--danger);
         }
+
+        .action-btn.lock.is-locked {
+            background: rgba(245, 158, 11, 0.22);
+            color: #fbbf24;
+            border: 1px solid rgba(245, 158, 11, 0.45);
+        }
+        .action-btn.lock:hover {
+            background: #f59e0b;
+            color: #0b0f17;
+        }
+        .recording-card.locked {
+            border-color: rgba(245, 158, 11, 0.45);
+        }
+        .lock-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 700;
+            background: rgba(245, 158, 11, 0.20);
+            color: #fbbf24;
+            border: 1px solid rgba(245, 158, 11, 0.35);
+        }
+        .filter-chip.locked-chip.active {
+            background: rgba(245, 158, 11, 0.22);
+            border-color: rgba(245, 158, 11, 0.55);
+            color: #fbbf24;
+        }
         
         /* Pagination */
         .pagination {
@@ -1704,6 +1733,27 @@
         @media (min-width: 480px) {
             .vp-delete-one { margin-top: 0; margin-left: 8px; width: auto; }
         }
+        .vp-lock-btn {
+            margin-top: 8px;
+            padding: 10px 14px;
+            border-radius: var(--radius-md);
+            border: 1px solid rgba(245, 158, 11, 0.40);
+            background: rgba(245, 158, 11, 0.12);
+            color: #fbbf24;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            width: 100%;
+            text-align: center;
+            white-space: nowrap;
+        }
+        .vp-lock-btn.is-locked {
+            background: rgba(245, 158, 11, 0.28);
+            border-color: rgba(245, 158, 11, 0.70);
+        }
+        @media (min-width: 480px) {
+            .vp-lock-btn { margin-top: 0; width: auto; }
+        }
         
         .video-details {
             padding: 12px 16px;
@@ -2193,6 +2243,7 @@
                         <button class="filter-chip storage-internal" data-storage="INTERNAL" onclick="BYD.events.setStorageFilter('INTERNAL')" data-i18n="events.storage_internal">内部存储</button>
                         <button class="filter-chip storage-sd" data-storage="SD_CARD" onclick="BYD.events.setStorageFilter('SD_CARD')" data-i18n="events.storage_sd_card">SD 卡</button>
                         <button class="filter-chip storage-usb" data-storage="USB" onclick="BYD.events.setStorageFilter('USB')" data-i18n="events.storage_usb">USB</button>
+                        <button class="filter-chip locked-chip" id="lockedFilterChip" data-locked="true" onclick="BYD.events.toggleLockedFilter()" data-i18n="events.filter_locked">🔒 已锁定</button>
                     </div>
                     <!--
                       Place chip row — dynamically populated from
@@ -2429,6 +2480,7 @@
                         --
                     </span>
                 </div>
+                <button type="button" class="vp-lock-btn" id="videoLockBtn" onclick="BYD.events.toggleActiveVideoLock()" data-i18n="events.lock_clip">🔒 锁定防覆盖</button>
                 <a class="download-btn" id="downloadBtn" href="#" download>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>

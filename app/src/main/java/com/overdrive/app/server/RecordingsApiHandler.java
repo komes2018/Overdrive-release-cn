@@ -14,6 +14,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -162,10 +163,12 @@ public class RecordingsApiHandler {
             String camera = params.get("camera");
             String minConfidence = params.get("minConfidence");
             String group = params.get("group");
+            String lockedParam = params.get("locked");
+            boolean lockedOnly = "true".equalsIgnoreCase(lockedParam) || "1".equals(lockedParam);
             listRecordings(out, type, date, page, pageSize,
                     classes, severities, proximities, place,
                     placeContains, country, storage,
-                    parkingSessionId, camera, minConfidence, group);
+                    parkingSessionId, camera, minConfidence, group, lockedOnly);
             return true;
         }
 
@@ -655,6 +658,23 @@ public class RecordingsApiHandler {
         return null;
     }
 
+    /** Resolve a recording file by managed path or filename for local overwrite-lock quota checks. */
+    static File resolveRecordingFileForLock(String pathOrFilename) {
+        if (pathOrFilename == null || pathOrFilename.trim().isEmpty()) return null;
+        String trimmed = pathOrFilename.trim();
+        if (trimmed.contains("/")) {
+            try {
+                File f = new File(trimmed);
+                if (f.isFile() && isAllowedRecordingPath(f.getCanonicalFile())) {
+                    return f;
+                }
+            } catch (Exception ignored) {}
+        }
+        String name = new File(trimmed).getName();
+        if (name.isEmpty() || name.contains("..") || name.contains("/")) return null;
+        return findVideoFile(name);
+    }
+
     /**
      * Find a video file across all storage locations.
      * Uses StorageManager to get all possible directories without hardcoding paths.
@@ -917,7 +937,7 @@ public class RecordingsApiHandler {
                                        String storageFilter) throws Exception {
         listRecordings(out, typeFilter, dateFilter, page, pageSize, classFilter, severityFilter,
                 proximityFilter, placeFilter, placeContainsFilter, countryFilter, storageFilter,
-                null, null, null, null);
+                null, null, null, null, false);
     }
 
     /** Full variant including the Parking Intelligence and event-pairing params. */
@@ -933,6 +953,24 @@ public class RecordingsApiHandler {
                                        String cameraFilter,
                                        String minConfidenceFilter,
                                        String groupFilter) throws Exception {
+        listRecordings(out, typeFilter, dateFilter, page, pageSize, classFilter, severityFilter,
+                proximityFilter, placeFilter, placeContainsFilter, countryFilter, storageFilter,
+                parkingSessionIdFilter, cameraFilter, minConfidenceFilter, groupFilter, false);
+    }
+
+    private static void listRecordings(OutputStream out, String typeFilter, String dateFilter,
+                                       int page, int pageSize,
+                                       String classFilter, String severityFilter,
+                                       String proximityFilter,
+                                       String placeFilter,
+                                       String placeContainsFilter,
+                                       String countryFilter,
+                                       String storageFilter,
+                                       String parkingSessionIdFilter,
+                                       String cameraFilter,
+                                       String minConfidenceFilter,
+                                       String groupFilter,
+                                       boolean lockedOnly) throws Exception {
         RecordingsIndex idx = RecordingsIndex.getInstance();
 
         // Index down (H2 closed the store and it could not be re-opened).
@@ -968,13 +1006,44 @@ public class RecordingsApiHandler {
                 placeContainsFilter, countryFilter, storageFilter);
         applyParkingExtras(f, parkingSessionIdFilter, cameraFilter, minConfidenceFilter);
 
-        int totalCount = idx.queryCount(f);
-        int totalPages = (int) Math.ceil((double) totalCount / pageSize);
-        if (totalPages == 0) totalPages = 1;
-        page = Math.max(1, Math.min(page, totalPages));
+        int totalCount;
+        int totalPages;
+        List<JSONObject> rows;
+        if (lockedOnly) {
+            Set<String> lockedNames =
+                    com.overdrive.app.safekeep.SafeKeepLocksManager.getInstance().getLockedFilenames();
+            if (lockedNames.isEmpty()) {
+                totalCount = 0;
+                totalPages = 1;
+                page = 1;
+                rows = Collections.emptyList();
+            } else {
+                List<JSONObject> candidates = idx.queryRecordings(f, 500, 0);
+                List<JSONObject> filtered = new ArrayList<>();
+                for (JSONObject r : candidates) {
+                    if (lockedNames.contains(r.optString("filename"))
+                            || com.overdrive.app.safekeep.SafeKeepLocksManager.isLocallyLocked(
+                                    r.optString("path", ""))) {
+                        filtered.add(r);
+                    }
+                }
+                totalCount = filtered.size();
+                totalPages = Math.max(1, (int) Math.ceil((double) totalCount / pageSize));
+                page = Math.max(1, Math.min(page, totalPages));
+                int offset = (page - 1) * pageSize;
+                int end = Math.min(offset + pageSize, totalCount);
+                rows = (offset < totalCount) ? new ArrayList<>(filtered.subList(offset, end))
+                        : Collections.emptyList();
+            }
+        } else {
+            totalCount = idx.queryCount(f);
+            totalPages = (int) Math.ceil((double) totalCount / pageSize);
+            if (totalPages == 0) totalPages = 1;
+            page = Math.max(1, Math.min(page, totalPages));
 
-        int offset = (page - 1) * pageSize;
-        List<JSONObject> rows = idx.queryRecordings(f, pageSize, offset);
+            int offset = (page - 1) * pageSize;
+            rows = idx.queryRecordings(f, pageSize, offset);
+        }
 
         boolean eventGroup = "event".equalsIgnoreCase(groupFilter);
         if (!rows.isEmpty()) {
@@ -993,6 +1062,14 @@ public class RecordingsApiHandler {
             DualViewPairMatcher.enrichPage(rows, windowRows, eventGroup);
         }
 
+        for (JSONObject r : rows) {
+            boolean locked = com.overdrive.app.safekeep.SafeKeepLocksManager.isLocallyLocked(
+                    r.optString("path", ""))
+                    || com.overdrive.app.safekeep.SafeKeepLocksManager.isLocallyLocked(
+                    r.optString("filename", ""));
+            r.put("locked", locked);
+        }
+
         // Repair-on-read: if a request expected at least one row but the
         // index is empty AND the filesystem actually has files, kick a
         // background reconcile — covers the case where a FileObserver
@@ -1003,7 +1080,7 @@ public class RecordingsApiHandler {
         // can't see the filter, so a narrowed query that legitimately matches
         // nothing (e.g. type=sentry on a device that has only dashcam clips) would
         // otherwise kick a full stat-walk on every poll.
-        boolean unfiltered = isEmptyFilterValue(typeFilter) && isEmptyFilterValue(dateFilter)
+        boolean unfiltered = !lockedOnly && isEmptyFilterValue(typeFilter) && isEmptyFilterValue(dateFilter)
                 && isEmptyFilterValue(classFilter) && isEmptyFilterValue(severityFilter)
                 && isEmptyFilterValue(proximityFilter) && isEmptyFilterValue(placeFilter)
                 && isEmptyFilterValue(placeContainsFilter) && isEmptyFilterValue(countryFilter)
@@ -1493,6 +1570,8 @@ public class RecordingsApiHandler {
         byType.put("proximity", typeBlock(s.proximityCount, s.proximityBytes, s.proximityToday));
         byType.put("replay", typeBlock(s.replayCount, s.replayBytes, s.replayToday));
         response.put("byType", byType);
+        response.put("lockedCount",
+                com.overdrive.app.safekeep.SafeKeepLocksManager.getInstance().getLockedFilenames().size());
 
         // Index health surface — clients can detect a still-warming index.
         RecordingsIndex.WarmupSnapshot snap = RecordingsIndex.getInstance().warmupState();
@@ -1656,7 +1735,16 @@ public class RecordingsApiHandler {
             HttpResponse.sendJsonError(out, Messages.get("errors.recordings_not_found"));
             return;
         }
-        
+
+        if (com.overdrive.app.safekeep.SafeKeepLocksManager.isLocallyLocked(file)) {
+            JSONObject resp = new JSONObject();
+            resp.put("success", false);
+            resp.put("locked", true);
+            resp.put("error", "该录像已防覆盖锁定，请先解锁后再删除");
+            HttpResponse.sendJson(out, resp.toString());
+            return;
+        }
+
         boolean deleted = file.delete();
         if (deleted) {
             deleteSidecars(file, filename);
@@ -1691,6 +1779,14 @@ public class RecordingsApiHandler {
         // contained path is a DIRECTORY named *.mp4 must not be deletable.
         if (file.exists() && !file.isFile()) {
             HttpResponse.sendJsonError(out, Messages.get("errors.recordings_not_found"));
+            return;
+        }
+        if (com.overdrive.app.safekeep.SafeKeepLocksManager.isLocallyLocked(file)) {
+            JSONObject resp = new JSONObject();
+            resp.put("success", false);
+            resp.put("locked", true);
+            resp.put("error", "该录像已防覆盖锁定，请先解锁后再删除");
+            HttpResponse.sendJson(out, resp.toString());
             return;
         }
         boolean deleted = file.delete();
@@ -1909,7 +2005,13 @@ public class RecordingsApiHandler {
                     errors.put((recordingId != null ? recordingId : filename) + ": not found");
                     continue;
                 }
-                
+                if (com.overdrive.app.safekeep.SafeKeepLocksManager.isLocallyLocked(file)) {
+                    failed++;
+                    errors.put((resolvedFilename != null ? resolvedFilename : filename)
+                            + ": 已锁定防覆盖，请先解锁");
+                    continue;
+                }
+
                 boolean success = file.delete();
                 if (success) {
                     deleted++;

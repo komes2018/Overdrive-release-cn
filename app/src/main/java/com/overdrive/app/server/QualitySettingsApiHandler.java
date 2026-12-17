@@ -305,6 +305,10 @@ public class QualitySettingsApiHandler {
         response.put("surveillanceStorageType", storage.getSurveillanceStorageType().name());
         response.put("recordingsStorageTypeActive", storage.getActiveRecordingsStorageType().name());
         response.put("surveillanceStorageTypeActive", storage.getActiveSurveillanceStorageType().name());
+        response.put("recordingsFallbackActive", storage.isCategoryFallbackActive("recordings"));
+        response.put("surveillanceFallbackActive", storage.isCategoryFallbackActive("surveillance"));
+        response.put("recordingsFallbackReason", storage.getCategoryFallbackReason("recordings"));
+        response.put("surveillanceFallbackReason", storage.getCategoryFallbackReason("surveillance"));
 
         // SD card info. Each get*Space() builds a fresh StatFs (plus an
         // exists()/isDirectory() pair), so the raw + formatted pairs below read

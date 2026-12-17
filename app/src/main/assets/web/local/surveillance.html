@@ -1624,7 +1624,11 @@
                                      mounted (often because USB power is off and the SD rides that
                                      rail) or is full, so clips silently land on internal storage.
                                      Shown by surveillance.js updateStorageTypeUI; hidden otherwise. -->
-                                <div class="setting-desc storage-fallback-warning" id="survStorageFallbackWarning" style="display:none"></div>
+                                <div class="storage-fallback-banner storage-fallback-banner--strong" id="survStorageFallbackWarning" style="display:none" role="alert" aria-live="polite"></div>
+                                <div class="storage-mismatch-hint" id="survStorageMismatchHint" style="display:none;" role="status">
+                                    <span id="survStorageMismatchText">提示：哨兵录像与行车录像存储位置分开设置，当前行车录像仍保存在内置存储。</span>
+                                    <a href="recording.html#storage" data-i18n="storage.goto_recording_storage">前往行车录像存储设置 →</a>
+                                </div>
                             </div>
                         </div>
                         <div class="storage-bar">

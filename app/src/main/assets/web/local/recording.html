@@ -717,9 +717,13 @@
                              are actually landing on internal storage. Without
                              this, a fallback is silent and the user assumes
                              clips are on the SD/USB they chose. -->
-                        <div class="storage-fallback-banner" id="recStorageFallbackBanner" style="display:none;" role="status" aria-live="polite">
-                            <span class="sd-status-dot" style="background:#f0a020;"></span>
-                            <span id="recStorageFallbackText" data-i18n="recording.storage_fallback_internal">SD/USB 无法使用 — 正在存储至内部存储空间</span>
+                        <div class="storage-fallback-banner storage-fallback-banner--strong" id="recStorageFallbackBanner" style="display:none;" role="alert" aria-live="polite">
+                            <span class="sd-status-dot" style="background:#ef4444;margin-top:5px;flex-shrink:0;"></span>
+                            <span id="recStorageFallbackText" data-i18n="recording.storage_fallback_internal">外置存储不可用 — 已回落保存至内置存储空间</span>
+                        </div>
+                        <div class="storage-mismatch-hint" id="recStorageMismatchHint" style="display:none;" role="status">
+                            <span id="recStorageMismatchText">提示：行车录像与哨兵录像存储位置分开设置，当前哨兵录像仍保存在内置存储。</span>
+                            <a href="surveillance.html#storage" data-i18n="storage.goto_surveillance_storage">前往哨兵存储设置 →</a>
                         </div>
                         <!-- SD Card Status -->
                         <div class="sd-card-status" id="recSdCardStatus" style="display:none;">

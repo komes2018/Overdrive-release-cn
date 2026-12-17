@@ -84,67 +84,132 @@ public final class WeComSink implements NotificationBus.Sink {
         }
     }
 
+    /**
+     * Webhook 是否处于 charging 相关分类（同时兼容历史 vehicle.charge.* 与标准 vehicle.charging.*）。
+     */
+    public static boolean isChargingCategory(String category) {
+        return category != null && (category.startsWith("vehicle.charging.") || category.startsWith("vehicle.charge."));
+    }
+
+    /**
+     * Webhook 路由决策结果（供发送路径与单测共同复用）。
+     */
+    public static final class RouteDecision {
+        public final boolean forward;
+        public final boolean durable;
+        public final String icon;
+        public final String formattedText;
+        public final String dropReason;
+
+        public RouteDecision(boolean forward, boolean durable, String icon, String formattedText, String dropReason) {
+            this.forward = forward;
+            this.durable = durable;
+            this.icon = icon;
+            this.formattedText = formattedText;
+            this.dropReason = dropReason;
+        }
+    }
+
+    /**
+     * 评估单条通知事件是否应转发至企微/Webhook，以及是否进入离线持久化重试队列。
+     */
+    public static RouteDecision evaluateEvent(NotificationEvent event, JSONObject cfg) {
+        if (event == null) {
+            return new RouteDecision(false, false, "", "", "null_event");
+        }
+        JSONObject safeCfg = cfg != null ? cfg : new JSONObject();
+
+        // 哨兵摄像头事件：由 WeComNotifier 直投，此处跳过避免重复（驻车碰撞告警除外）
+        if (event.category != null && event.category.startsWith("surveillance.")
+                && !"surveillance.impact".equals(event.category)) {
+            return new RouteDecision(false, false, "", "", "surveillance_direct");
+        }
+
+        // 门锁开关：Web Push 专属，不推企微
+        if (event.category != null && event.category.startsWith("vehicle.security.door.")) {
+            return new RouteDecision(false, false, "", "", "door_webpush_only");
+        }
+
+        // 胎压类告警
+        if (event.category != null && event.category.startsWith("vehicle.health.tyre.")) {
+            if (!safeCfg.optBoolean("tyre", true)) {
+                return new RouteDecision(false, false, "", "", "tyre_disabled");
+            }
+        }
+
+        // 充电类事件（兼容 vehicle.charging.* 与历史 vehicle.charge.* 前缀）
+        boolean isCharging = isChargingCategory(event.category);
+        if (isCharging) {
+            if (!safeCfg.optBoolean("charging", true)) {
+                return new RouteDecision(false, false, "", "", "charging_disabled");
+            }
+        }
+
+        // 行程报告类事件（每次行程结束车熄火后推送）
+        boolean isTrip = event.category != null && event.category.startsWith("vehicle.trip.");
+        if (isTrip) {
+            if (!safeCfg.optBoolean("trips", true)) {
+                return new RouteDecision(false, false, "", "", "trips_disabled");
+            }
+        }
+
+        // 驻车耗电报告类事件（每次点火启动后推送）
+        boolean isParkingDrain = "vehicle.parking.drain".equals(event.category);
+        if (isParkingDrain) {
+            if (!safeCfg.optBoolean("parkingDrain", true)) {
+                return new RouteDecision(false, false, "", "", "parking_drain_disabled");
+            }
+        }
+
+        // 等级门控
+        boolean userAuthored = "automation.action".equals(event.category);
+        if (event.severity == NotificationEvent.Severity.CRITICAL) {
+            if (!safeCfg.optBoolean("tierCritical", true)) {
+                return new RouteDecision(false, false, "", "", "tier_critical_disabled");
+            }
+        } else if (event.severity == NotificationEvent.Severity.WARN) {
+            if (!safeCfg.optBoolean("tierAlerts", true)) {
+                return new RouteDecision(false, false, "", "", "tier_alerts_disabled");
+            }
+        } else if (event.severity == NotificationEvent.Severity.INFO) {
+            if (!userAuthored && !isTrip && !isParkingDrain && !isCharging
+                    && !safeCfg.optBoolean("tierNotices", false)) {
+                return new RouteDecision(false, false, "", "", "tier_notices_disabled");
+            }
+        }
+
+        // 组装消息文本
+        String icon = isParkingDrain ? "🅿️"
+                : (isTrip ? "🚗"
+                : (isCharging ? "⚡"
+                : (event.severity == NotificationEvent.Severity.CRITICAL ? "🚨"
+                : (event.severity == NotificationEvent.Severity.INFO ? "🔔" : "⚠️"))));
+        StringBuilder msg = new StringBuilder();
+        msg.append(icon).append("【").append(safe(event.title)).append("】");
+        if (event.body != null && !event.body.isEmpty()) {
+            msg.append("\n").append(safe(event.body));
+        }
+
+        boolean isDurable = isTrip || isParkingDrain || isCharging
+                || event.severity == NotificationEvent.Severity.CRITICAL;
+        return new RouteDecision(true, isDurable, icon, msg.toString(), null);
+    }
+
     @Override
     public void onNotification(NotificationEvent event) {
         if (event == null || !isEnabled()) return;
         try {
-            // 哨兵摄像头事件：由 WeComNotifier 直投，此处跳过避免重复（驻车碰撞告警除外）
-            if (event.category != null && event.category.startsWith("surveillance.")
-                    && !"surveillance.impact".equals(event.category)) return;
-
-            // 门锁开关：Web Push 专属，不推企微
-            if (event.category != null && event.category.startsWith("vehicle.security.door.")) return;
-
             JSONObject cfg = UnifiedConfigManager.getWeCom();
+            RouteDecision decision = evaluateEvent(event, cfg);
+            if (!decision.forward) return;
 
-            // 胎压类告警
-            if (event.category != null && event.category.startsWith("vehicle.health.tyre.")) {
-                if (!cfg.optBoolean("tyre", true)) return;
-            }
-
-            // 充电类事件
-            if (event.category != null && event.category.startsWith("vehicle.charge.")) {
-                if (!cfg.optBoolean("charging", true)) return;
-            }
-
-            // 行程报告类事件（每次行程结束车熄火后推送）
-            boolean isTrip = event.category != null && event.category.startsWith("vehicle.trip.");
-            if (isTrip) {
-                if (!cfg.optBoolean("trips", true)) return;
-            }
-
-            // 驻车耗电报告类事件（每次点火启动后推送）
-            boolean isParkingDrain = event.category != null && event.category.equals("vehicle.parking.drain");
-            if (isParkingDrain) {
-                if (!cfg.optBoolean("parkingDrain", true)) return;
-            }
-
-            // 等级门控
-            boolean userAuthored = "automation.action".equals(event.category);
-            if (event.severity == NotificationEvent.Severity.CRITICAL) {
-                if (!cfg.optBoolean("tierCritical", true)) return;
-            } else if (event.severity == NotificationEvent.Severity.WARN) {
-                if (!cfg.optBoolean("tierAlerts", true)) return;
-            } else if (event.severity == NotificationEvent.Severity.INFO) {
-                if (!userAuthored && !isTrip && !isParkingDrain && !cfg.optBoolean("tierNotices", false)) return;
-            }
-
-            // 组装消息文本
-            String icon = isParkingDrain ? "🅿️" : (isTrip ? "🚗" : (event.severity == NotificationEvent.Severity.CRITICAL ? "🚨"
-                    : (event.severity == NotificationEvent.Severity.INFO ? "🔔" : "⚠️")));
-            StringBuilder msg = new StringBuilder();
-            msg.append(icon).append("【").append(safe(event.title)).append("】");
-            if (event.body != null && !event.body.isEmpty()) {
-                msg.append("\n").append(safe(event.body));
-            }
-
-            final String text = msg.toString();
+            final String text = decision.formattedText;
             final String eventId = (event.tag != null && !event.tag.isEmpty())
                     ? event.tag
                     : (event.category + ":" + (event.title != null ? event.title.hashCode() : System.currentTimeMillis()));
-            final boolean isDurable = isTrip || isParkingDrain || event.severity == NotificationEvent.Severity.CRITICAL;
+            final boolean isDurable = decision.durable;
 
-            // 关键报告（行程结算、驻车耗电、严重告警）：发送前先持久化落盘，彻底免疫进程被系统杀或断网丢失
+            // 关键报告（行程结算、充电总结/状态、驻车耗电、严重告警）：发送前先持久化落盘，彻底免疫进程被系统杀或断网丢失
             if (isDurable) {
                 enqueuePending(eventId, text);
             }

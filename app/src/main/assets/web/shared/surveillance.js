@@ -557,6 +557,10 @@ BYD.surveillance = {
                 // their clips are NOT landing on the SD/USB they picked.
                 this.storageInfo.surveillanceStorageTypeActive =
                     data.surveillanceStorageTypeActive || this.config.surveillanceStorageType;
+                this.storageInfo.surveillanceEffectiveLimitMb = data.surveillanceEffectiveLimitMb || 0;
+                this.storageInfo.recordingsStorageType = data.recordingsStorageType || 'INTERNAL';
+                this.storageInfo.surveillanceFallbackActive = !!data.surveillanceFallbackActive;
+                this.storageInfo.surveillanceFallbackReason = data.surveillanceFallbackReason || '';
 
                 // SD card info
                 this.storageInfo.sdCardAvailable = data.sdCardAvailable || false;
@@ -904,15 +908,48 @@ BYD.surveillance = {
         if (fallbackEl) {
             const configured = this.config.surveillanceStorageType || 'INTERNAL';
             const active = this.storageInfo.surveillanceStorageTypeActive || configured;
-            if (configured !== 'INTERNAL' && active === 'INTERNAL') {
+            const fellBack = this.storageInfo.surveillanceFallbackActive
+                || (configured !== 'INTERNAL' && active === 'INTERNAL');
+            if (fellBack) {
                 const volName = configured === 'SD_CARD'
                     ? (BYD.i18n.t('events.storage_sd_card') || 'SD card')
                     : (BYD.i18n.t('events.storage_usb') || 'USB');
-                fallbackEl.textContent = BYD.i18n.t('surveillance.storage_fallback_warning', {volume: volName})
+                const reasonCode = this.storageInfo.surveillanceFallbackReason || '';
+                const reasonKey = 'storage.fallback_reason_' + (reasonCode || 'unavailable');
+                let reasonText = BYD.i18n.t(reasonKey);
+                if (!reasonText || reasonText === reasonKey) {
+                    reasonText = reasonCode === 'enospc' ? '所选外置存储剩余空间不足'
+                        : (reasonCode === 'sd_unmounted' ? 'SD 卡未挂载或电源已断开'
+                        : (reasonCode === 'usb_unmounted' ? 'U 盘未挂载或电源已断开' : '所选外置存储不可用'));
+                }
+                const eff = this.storageInfo.surveillanceEffectiveLimitMb || 0;
+                const cfg = this.config.surveillanceLimitMb || 0;
+                const baseMsg = BYD.i18n.t('surveillance.storage_fallback_warning', {volume: volName})
                     || (volName + ' unavailable — saving to internal storage');
-                fallbackEl.style.display = 'block';
+                const capSuffix = (eff > 0 && cfg > 0 && eff < cfg)
+                    ? ('（内置回落有效上限 ' + eff + ' MB）') : '';
+                fallbackEl.textContent = '⚠️ ' + reasonText + ' — ' + baseMsg + capSuffix;
+                fallbackEl.style.display = 'flex';
             } else {
                 fallbackEl.style.display = 'none';
+            }
+        }
+        const mismatchEl = document.getElementById('survStorageMismatchHint');
+        if (mismatchEl) {
+            const survCfg = this.config.surveillanceStorageType || 'INTERNAL';
+            const survAct = this.storageInfo.surveillanceStorageTypeActive || survCfg;
+            const recCfg = this.storageInfo.recordingsStorageType || 'INTERNAL';
+            const extReady = (survCfg === 'SD_CARD' && this.storageInfo.sdCardAvailable)
+                || (survCfg === 'USB' && this.storageInfo.usbAvailable);
+            const showMismatch = (survCfg === 'SD_CARD' || survCfg === 'USB')
+                && survAct === survCfg && extReady && recCfg === 'INTERNAL';
+            mismatchEl.style.display = showMismatch ? 'flex' : 'none';
+            if (showMismatch) {
+                const mTxt = document.getElementById('survStorageMismatchText');
+                const tr = BYD.i18n.t('storage.mismatch_hint_rec_internal');
+                if (mTxt && tr && tr !== 'storage.mismatch_hint_rec_internal') {
+                    mTxt.textContent = tr;
+                }
             }
         }
     },
