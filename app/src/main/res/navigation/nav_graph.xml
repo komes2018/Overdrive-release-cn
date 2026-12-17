@@ -80,6 +80,18 @@
             android:defaultValue="/recording" />
     </fragment>
 
+    <!-- Blind Spot settings (web) — turn-signal side view overlay -->
+    <fragment
+        android:id="@+id/blindSpotSettingsWebFragment"
+        android:name="com.overdrive.app.ui.fragment.WebViewFragment"
+        android:label="@string/settings_section_blindspot"
+        tools:layout="@layout/fragment_webview">
+        <argument
+            android:name="page_path"
+            app:argType="string"
+            android:defaultValue="/blindspot" />
+    </fragment>
+
     <!-- Vehicle (web canonical) -->
     <fragment
         android:id="@+id/vehicleControlFragment"

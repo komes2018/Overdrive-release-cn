@@ -2536,9 +2536,33 @@ public class SocHistoryDatabase {
                     (isDc == 1 ? "DC" : isDc == 0 ? "AC" : "?") + ", " +
                     String.format("%.0f", packTemp) + "°C)");
 
+                final com.overdrive.app.notifications.ChargingReportNotifier.SessionSummary completedSummary =
+                    new com.overdrive.app.notifications.ChargingReportNotifier.SessionSummary(
+                        chargingStartTime,
+                        persistedEndTime,
+                        chargingStartSoc,
+                        persistedEndSoc,
+                        persistedEnergyAdded,
+                        persistedAvgPower,
+                        persistedPeakPower,
+                        rangeGained,
+                        isDc,
+                        chargingGunState,
+                        cost,
+                        curr,
+                        pd.tariffLabel,
+                        tAvg > -999 ? tAvg : Double.NaN
+                    );
+
                 // Publish the committed close to memory only after both the row and daily rollup are
                 // durable. Retain the final counter solely as the next session's stale-value fence.
                 resetLiveChargingState(true);
+
+                try {
+                    com.overdrive.app.notifications.ChargingReportNotifier.notifyChargingCompleted(completedSummary);
+                } catch (Throwable t) {
+                    logger.warn("Failed to dispatch charging completion report: " + t.getMessage());
+                }
             }
 
             wasCharging = isCharging;

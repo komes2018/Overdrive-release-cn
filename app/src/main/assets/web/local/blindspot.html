@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title data-i18n="blindspot.page_title">转向盲区影像 - OverDrive</title>
+    <link rel="icon" type="image/webp" href="../shared/app-icon-dark.webp">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="apple-touch-icon" href="../shared/app-icon-dark.webp">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#00876C">
+    <script src="../shared/theme.js?v=8"></script>
+    <script src="../shared/app-shell.js?v=8"></script>
+    <link rel="stylesheet" href="../shared/styles.css?v=34">
+    <style>
+        .bs-speed-range { display: flex; align-items: center; gap: 8px; }
+        .bs-speed-num {
+            width: 76px; min-width: 0; height: 38px;
+            box-sizing: border-box;
+            padding: 0 8px;
+            text-align: center;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 14px;
+            -moz-appearance: textfield;
+        }
+        .bs-speed-num::-webkit-outer-spin-button,
+        .bs-speed-num::-webkit-inner-spin-button {
+            -webkit-appearance: none; margin: 0;
+        }
+        .bs-speed-unit { color: var(--text-muted); font-size: 13px; white-space: nowrap; }
+        .bs-speed-dash { color: var(--text-muted); }
+        .bs-speed-hint { margin-top: 6px; }
+        .bs-speed-hint.is-error { color: var(--error); }
+        .bs-speed-row { border-bottom: none; padding-bottom: 8px; }
+        .bs-apply-row {
+            justify-content: flex-end;
+            padding-top: 0;
+        }
+        .bs-perf-notice {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            margin-bottom: 16px;
+            padding: 12px 16px;
+            border-radius: var(--radius-md);
+            background: rgba(240, 160, 32, 0.12);
+            border: 1px solid rgba(240, 160, 32, 0.35);
+            color: var(--text-primary);
+            font-size: 13px;
+            line-height: 1.5;
+        }
+        .bs-perf-notice svg {
+            width: 18px;
+            height: 18px;
+            flex-shrink: 0;
+            margin-top: 2px;
+            color: #f0a020;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-layout">
+        <!-- App shell sidebar (rendered by ../shared/app-shell.js) -->
+        <div id="app-shell-mount"></div>
+        <!-- Main Content -->
+        <main class="main-content" aria-busy="true" inert style="pointer-events:none">
+            <div class="mobile-header">
+                <button class="menu-toggle" onclick="toggleSidebar()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>
+                    </svg>
+                </button>
+                <span style="font-weight:600;" data-i18n="nav.blindspot">盲区影像</span>
+                <div style="width:40px;"></div>
+            </div>
+
+            <header class="page-header">
+                <h1 class="page-title" data-i18n="blindspot.heading">转向盲区影像</h1>
+                <p class="page-subtitle" data-i18n="blindspot.subtitle">打左右转向灯时自动弹出侧后方盲区画面，支持中控屏或仪表盘显示</p>
+            </header>
+
+            <div class="page-body">
+                <div class="bs-perf-notice" role="note">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+                    </svg>
+                    <span data-i18n="blindspot.perf_notice">性能提示：开启后行车期间将保持 360 环视相机热备，老款车机如感觉发热或卡顿可随时关闭。</span>
+                </div>
+
+                <!-- Blind Spot: enable -->
+                <div class="card" data-tab="blindspot">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                            <span data-i18n="road_sense.bs_title">盲区</span>
+                        </div>
+                        <span class="status-badge inactive" id="bsStatusBadge" data-i18n="status.off">关</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="road_sense.bs_enable">启用盲区监测</div>
+                                <div class="setting-desc" data-i18n="road_sense.bs_enable_desc">当你打开转向灯时，在浮动窗口中显示一个合并的后方+侧摄像头视图。 尺寸和位置设置在下方。左侧信号显示后方+左；右侧信号显示右侧+后方。</div>
+                            </div>
+                            <div class="setting-control">
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="bsEnabled" onchange="RoadSenseSettings.bsToggleEnabled()">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <!-- Camera selection: merge both, or show a single camera. -->
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="road_sense.bs_merge_title">显示摄像头</div>
+                                <div class="setting-desc" data-i18n="road_sense.bs_merge_desc">将后方摄像头和侧边摄像头合并为一个视图，或只显示一个摄像头。 单摄像头视图用摄像头的整个视场填充窗口；混合点和混合软滑块只适用于合并视图。</div>
+                            </div>
+                            <div class="setting-control" style="display:flex;flex-wrap:wrap;">
+                                <button class="btn btn-secondary" id="bsMergeBoth" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetMergeMode('both')" data-i18n="road_sense.bs_merge_both">后端 + 侧面</button>
+                                <button class="btn btn-secondary" id="bsMergeSide" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetMergeMode('side')" data-i18n="road_sense.bs_merge_side">仅侧面</button>
+                                <button class="btn btn-secondary" id="bsMergeRear" style="margin:0 0 8px 0;" onclick="RoadSenseSettings.bsSetMergeMode('rear')" data-i18n="road_sense.bs_merge_rear">仅后端</button>
+                            </div>
+                        </div>
+                        <div class="setting-row" id="bsRotationLeftRow" style="display:none;">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="road_sense.bs_rotation_left_title">旋转视图 — 左侧</div>
+                                <div class="setting-desc" data-i18n="road_sense.bs_rotation_left_desc">旋转屏幕上左转（左侧摄像头）的视图。当左侧摄像头竖过来更易于查看时很有用。窗口会随旋转调整形状。40° 与 310° 是现成的盲区取景默认，各自已内置裁剪、镜像与缩放，无需再做其他调整。</div>
+                            </div>
+                            <div class="setting-control" style="display:flex;flex-wrap:wrap;">
+                                <button class="btn btn-secondary" id="bsRotL0" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotation('left', 0)" data-i18n="road_sense.bs_rotation_0">0°</button>
+                                <button class="btn btn-secondary" id="bsRotL40" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotation('left', 40)" data-i18n="road_sense.bs_rotation_40">40° (盲区默认角度)</button>
+                                <button class="btn btn-secondary" id="bsRotL90" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotation('left', 90)" data-i18n="road_sense.bs_rotation_90">90°</button>
+                                <button class="btn btn-secondary" id="bsRotL180" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotation('left', 180)" data-i18n="road_sense.bs_rotation_180">180°</button>
+                                <button class="btn btn-secondary" id="bsRotL270" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotation('left', 270)" data-i18n="road_sense.bs_rotation_270">270°</button>
+                                <button class="btn btn-secondary" id="bsRotL310" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotation('left', 310)" data-i18n="road_sense.bs_rotation_310">310° (盲区默认角度)</button>
+                                <button class="btn btn-secondary" id="bsRotLAuto" style="margin:0 0 8px 0;" onclick="RoadSenseSettings.bsSetRotation('left', 'auto')" data-i18n="road_sense.bs_rotation_auto">自动</button>
+                            </div>
+                        </div>
+                        <div class="setting-row" id="bsAutoBaseLeftRow" style="display:none;">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="road_sense.bs_auto_base_left_title">前进方向 — 左侧</div>
+                                <div class="setting-desc" data-i18n="road_sense.bs_auto_base_desc">前进行驶时使用的角度。挂入倒挡时画面翻转 180°，倒车时看起来更自然。</div>
+                            </div>
+                            <div class="setting-control" style="display:flex;flex-wrap:wrap;">
+                                <button class="btn btn-secondary" id="bsBaseL0" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotationBase('left', 0)" data-i18n="road_sense.bs_rotation_0">0°</button>
+                                <button class="btn btn-secondary" id="bsBaseL90" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotationBase('left', 90)" data-i18n="road_sense.bs_rotation_90">90°</button>
+                                <button class="btn btn-secondary" id="bsBaseL180" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotationBase('left', 180)" data-i18n="road_sense.bs_rotation_180">180°</button>
+                                <button class="btn btn-secondary" id="bsBaseL270" style="margin:0 0 8px 0;" onclick="RoadSenseSettings.bsSetRotationBase('left', 270)" data-i18n="road_sense.bs_rotation_270">270°</button>
+                            </div>
+                        </div>
+                        <div class="setting-row" id="bsRotationRightRow" style="display:none;">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="road_sense.bs_rotation_right_title">旋转视图 — 右侧</div>
+                                <div class="setting-desc" data-i18n="road_sense.bs_rotation_right_desc">旋转屏幕上右转（右侧摄像头）的视图。右侧摄像头与左侧呈镜像，因此通常需要不同的角度。窗口会随旋转调整形状。40° 与 310° 是现成的盲区取景默认，各自已内置裁剪、镜像与缩放，无需再做其他调整。</div>
+                            </div>
+                            <div class="setting-control" style="display:flex;flex-wrap:wrap;">
+                                <button class="btn btn-secondary" id="bsRotR0" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotation('right', 0)" data-i18n="road_sense.bs_rotation_0">0°</button>
+                                <button class="btn btn-secondary" id="bsRotR40" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotation('right', 40)" data-i18n="road_sense.bs_rotation_40">40° (盲区默认角度)</button>
+                                <button class="btn btn-secondary" id="bsRotR90" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotation('right', 90)" data-i18n="road_sense.bs_rotation_90">90°</button>
+                                <button class="btn btn-secondary" id="bsRotR180" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotation('right', 180)" data-i18n="road_sense.bs_rotation_180">180°</button>
+                                <button class="btn btn-secondary" id="bsRotR270" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotation('right', 270)" data-i18n="road_sense.bs_rotation_270">270°</button>
+                                <button class="btn btn-secondary" id="bsRotR310" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotation('right', 310)" data-i18n="road_sense.bs_rotation_310">310° (盲区默认角度)</button>
+                                <button class="btn btn-secondary" id="bsRotRAuto" style="margin:0 0 8px 0;" onclick="RoadSenseSettings.bsSetRotation('right', 'auto')" data-i18n="road_sense.bs_rotation_auto">自动</button>
+                            </div>
+                        </div>
+                        <div class="setting-row" id="bsAutoBaseRightRow" style="display:none;">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="road_sense.bs_auto_base_right_title">前进方向 — 右侧</div>
+                                <div class="setting-desc" data-i18n="road_sense.bs_auto_base_desc">前进行驶时使用的角度。挂入倒挡时画面翻转 180°，倒车时看起来更自然。</div>
+                            </div>
+                            <div class="setting-control" style="display:flex;flex-wrap:wrap;">
+                                <button class="btn btn-secondary" id="bsBaseR0" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotationBase('right', 0)" data-i18n="road_sense.bs_rotation_0">0°</button>
+                                <button class="btn btn-secondary" id="bsBaseR90" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotationBase('right', 90)" data-i18n="road_sense.bs_rotation_90">90°</button>
+                                <button class="btn btn-secondary" id="bsBaseR180" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetRotationBase('right', 180)" data-i18n="road_sense.bs_rotation_180">180°</button>
+                                <button class="btn btn-secondary" id="bsBaseR270" style="margin:0 0 8px 0;" onclick="RoadSenseSettings.bsSetRotationBase('right', 270)" data-i18n="road_sense.bs_rotation_270">270°</button>
+                            </div>
+                        </div>
+                        <div class="setting-row" id="bsRectifyRow" style="border-bottom:none;display:none;">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="road_sense.bs_rectify_title">鱼眼校正</div>
+                                <div class="setting-desc" data-i18n="road_sense.bs_rectify_desc">校正单摄像头侧方与后方视图的鱼眼／桶形畸变。数值越高，凸起越平，但边缘会略有裁剪。仅适用于单摄像头视图，不适用于合并视图。</div>
+                            </div>
+                            <div class="setting-control"><div class="slider-control">
+                                <span class="slider-value" id="bsRectifyVal">0</span>
+                                <input type="range" class="slider" id="bsRectify" min="0" max="100" step="1" value="0" oninput="RoadSenseSettings.bsRectifyInput(this.value)" onchange="RoadSenseSettings.bsSetRectify(this.value)">
+                            </div></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Blind Spot: WHEN it appears (speed window + reverse suppression) -->
+                <div class="card" data-tab="blindspot">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                            <span data-i18n="road_sense.bs_when_title">呈现时机与触发条件</span>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="setting-row bs-speed-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="road_sense.bs_speed_range_title">触发车速区间</div>
+                                <div class="setting-desc" data-i18n="road_sense.bs_speed_range_desc">仅在设置的行车速度区间内开启转向盲区影像。两处均设为 0 (不限) 表示在任何车速下打转向灯都弹出。可用于在高速巡航或低速跟车时避免频繁打扰。</div>
+                                <div class="setting-desc bs-speed-hint" id="bsSpeedConv"></div>
+                            </div>
+                            <div class="setting-control bs-speed-range">
+                                <input class="text-input bs-speed-num" id="bsMinSpeed" type="number" inputmode="numeric"
+                                       min="0" max="300" step="1"
+                                       data-i18n-attr="aria-label:road_sense.bs_speed_min_aria"
+                                       aria-label="最低车速 (km/h，0 表示不限制)"
+                                       oninput="RoadSenseSettings.bsSpeedInput()">
+                                <span class="bs-speed-dash">–</span>
+                                <input class="text-input bs-speed-num" id="bsMaxSpeed" type="number" inputmode="numeric"
+                                       min="0" max="300" step="1"
+                                       data-i18n-attr="aria-label:road_sense.bs_speed_max_aria"
+                                       aria-label="最高车速 (km/h，0 表示不限制)"
+                                       oninput="RoadSenseSettings.bsSpeedInput()">
+                                <span class="bs-speed-unit">km/h</span>
+                            </div>
+                        </div>
+                        <div class="setting-row bs-apply-row">
+                            <button class="btn btn-primary" id="bsSpeedApplyBtn" disabled onclick="RoadSenseSettings.bsApplySpeedWindow()" data-i18n="common.apply_changes">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;vertical-align:middle;margin-right:6px;"><polyline points="20 6 9 17 4 12"/></svg>
+                                应用更改</button>
+                        </div>
+                        <div class="setting-row" style="border-bottom:none;">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="road_sense.bs_reverse_title">倒车时自动隐藏</div>
+                                <div class="setting-desc" data-i18n="road_sense.bs_reverse_desc">倒车挂入 R 挡时自动隐藏盲区影像浮窗，避免遮挡原厂倒车影像及雷达。</div>
+                            </div>
+                            <div class="setting-control">
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="bsSuppressReverse" onchange="RoadSenseSettings.bsToggleSuppressReverse()">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Blind Spot: on-screen size + position -->
+                <div class="card" data-tab="blindspot">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+                            <span data-i18n="road_sense.bs_layout_title">大小和位置</span>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="setting-row"><div class="setting-info">
+                                <div class="setting-name" data-i18n="road_sense.bs_display">显示</div>
+                                <div class="setting-desc" data-i18n="road_sense.bs_display_desc">盲区影像的显示位置。液晶仪表盘方式会在方向盘后方的仪表屏上显示；当打转向灯时会临时覆盖仪表显示，关闭转向灯后自动恢复。</div>
+                            </div>
+                            <div class="setting-control" style="display:flex;flex-wrap:wrap;">
+                                <button class="btn btn-secondary" id="bsTargetHeadunit" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetTarget('head_unit')" data-i18n="road_sense.bs_display_headunit">中控大屏</button>
+                                <button class="btn btn-secondary" id="bsTargetCluster" style="margin:0 0 8px 0;" onclick="RoadSenseSettings.bsSetTarget('cluster')" data-i18n="road_sense.bs_display_cluster">液晶仪表盘</button>
+                            </div>
+                        </div>
+                        <div class="setting-row" id="bsClusterLayoutRow" style="display:none;"><div class="setting-info">
+                                <div class="setting-name" data-i18n="road_sense.bs_cluster_layout">仪表屏布局</div>
+                                <div class="setting-desc" data-i18n="road_sense.bs_cluster_layout_desc">匹配你的液晶仪表盘尺寸。若投屏画面出现拉伸或裁剪，请尝试切换其他分辨率布局。</div>
+                            </div>
+                            <div class="setting-control">
+                                <select id="bsClusterLayout" class="text-input" onchange="RoadSenseSettings.bsSetClusterLayout(this.value)">
+                                    <option value="31" data-i18n="road_sense.bs_layout_1025">10.25 英寸仪表屏</option>
+                                    <option value="30" data-i18n="road_sense.bs_layout_123">12.3 英寸仪表屏</option>
+                                    <option value="29" data-i18n="road_sense.bs_layout_88">8.8 英寸仪表屏</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="setting-row"><div class="setting-info"><div class="setting-name" data-i18n="road_sense.bs_size">叠加层尺寸</div></div>
+                            <div class="setting-control"><div class="slider-control">
+                                <span class="slider-value" id="bsSizeVal">40%</span>
+                                <input type="range" class="slider" id="bsSize" min="15" max="90" step="1" value="40" oninput="RoadSenseSettings.bsSetSize(this.value)">
+                            </div></div>
+                        </div>
+                        <div class="setting-row"><div class="setting-info"><div class="setting-name" data-i18n="road_sense.bs_position_left">位置 — 左侧</div></div>
+                            <div class="setting-control" style="display:flex;flex-wrap:wrap;">
+                                <button class="btn btn-secondary" id="bsCornerLTl" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetCorner('left', 'tl')" data-i18n="road_sense.bs_corner_tl">左上</button>
+                                <button class="btn btn-secondary" id="bsCornerLTr" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetCorner('left', 'tr')" data-i18n="road_sense.bs_corner_tr">右上</button>
+                                <button class="btn btn-secondary" id="bsCornerLBl" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetCorner('left', 'bl')" data-i18n="road_sense.bs_corner_bl">左下</button>
+                                <button class="btn btn-secondary" id="bsCornerLBr" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetCorner('left', 'br')" data-i18n="road_sense.bs_corner_br">右下</button>
+                                <button class="btn btn-secondary" id="bsCornerLCenter" style="margin:0 0 8px 0;" onclick="RoadSenseSettings.bsSetCorner('left', 'center')" data-i18n="road_sense.bs_corner_center">居中</button>
+                            </div>
+                        </div>
+                        <div class="setting-row" style="border-bottom:none;"><div class="setting-info"><div class="setting-name" data-i18n="road_sense.bs_position_right">位置 — 右侧</div></div>
+                            <div class="setting-control" style="display:flex;flex-wrap:wrap;">
+                                <button class="btn btn-secondary" id="bsCornerRTl" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetCorner('right', 'tl')" data-i18n="road_sense.bs_corner_tl">左上</button>
+                                <button class="btn btn-secondary" id="bsCornerRTr" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetCorner('right', 'tr')" data-i18n="road_sense.bs_corner_tr">右上</button>
+                                <button class="btn btn-secondary" id="bsCornerRBl" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetCorner('right', 'bl')" data-i18n="road_sense.bs_corner_bl">左下</button>
+                                <button class="btn btn-secondary" id="bsCornerRBr" style="margin:0 8px 8px 0;" onclick="RoadSenseSettings.bsSetCorner('right', 'br')" data-i18n="road_sense.bs_corner_br">右下</button>
+                                <button class="btn btn-secondary" id="bsCornerRCenter" style="margin:0 0 8px 0;" onclick="RoadSenseSettings.bsSetCorner('right', 'center')" data-i18n="road_sense.bs_corner_center">居中</button>
+                            </div>
+                        </div>
+                        <div class="setting-row" style="border-bottom:none;justify-content:flex-end;">
+                            <button class="btn btn-primary" id="bsApplyBtn" disabled onclick="RoadSenseSettings.bsApplyDisplay()" data-i18n="common.apply_changes">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;vertical-align:middle;margin-right:6px;"><polyline points="20 6 9 17 4 12"/></svg>
+                                应用更改</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Blind Spot: calibration (debug) -->
+                <div class="card" data-tab="blindspot">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                            <span data-i18n="road_sense.bs_calib_title">对齐</span>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div id="bsPreviewControls" style="display:none;flex-direction:column;align-items:stretch;padding:16px 0;border-bottom:1px solid var(--border-subtle);">
+                            <div class="setting-info" style="margin-bottom:12px;">
+                                <div class="setting-name" data-i18n="road_sense.bs_calib_debug">实时对齐</div>
+                                <div class="setting-desc" data-i18n="road_sense.bs_calib_desc">点击任意一侧，即可在车机屏幕上打开实时预览窗口，然后拖动下方滑块进行对齐。预览窗口悬浮在本页面之上——若遮挡了控件，可点击“隐藏预览”，或用上方的位置设置移动它并按“应用更改”。对齐合适后点击应用。</div>
+                            </div>
+                            <div style="display:flex;flex-wrap:wrap;">
+                                <button class="btn btn-secondary" style="margin:0 10px 10px 0;" onclick="RoadSenseSettings.bsPreview(7)" data-i18n="road_sense.bs_preview_left">显示左侧视图</button>
+                                <button class="btn btn-secondary" style="margin:0 10px 10px 0;" onclick="RoadSenseSettings.bsPreview(8)" data-i18n="road_sense.bs_preview_right">显示右侧视图</button>
+                                <button class="btn btn-secondary" style="margin:0 0 10px 0;" onclick="RoadSenseSettings.bsPreviewStop()" data-i18n="road_sense.bs_preview_stop">隐藏预览</button>
+                            </div>
+                        </div>
+
+                        <div class="setting-row"><div class="setting-info"><div class="setting-name" data-i18n="road_sense.bs_rear_fov">宽度 A</div></div>
+                            <div class="setting-control"><div class="slider-control">
+                                <span class="slider-value" id="bsRearFovVal">1.66</span>
+                                <input type="range" class="slider" id="bsRearFov" min="1.0" max="2.2" step="0.02" value="1.66" oninput="RoadSenseSettings.bsTune()">
+                            </div></div>
+                        </div>
+                        <div class="setting-row"><div class="setting-info"><div class="setting-name" data-i18n="road_sense.bs_side_fov">宽度 B</div></div>
+                            <div class="setting-control"><div class="slider-control">
+                                <span class="slider-value" id="bsSideFovVal">1.98</span>
+                                <input type="range" class="slider" id="bsSideFov" min="1.0" max="2.2" step="0.02" value="1.98" oninput="RoadSenseSettings.bsTune()">
+                            </div></div>
+                        </div>
+                        <div class="setting-row"><div class="setting-info"><div class="setting-name" data-i18n="road_sense.bs_yaw">融合点</div></div>
+                            <div class="setting-control"><div class="slider-control">
+                                <span class="slider-value" id="bsYawVal">1.23</span>
+                                <input type="range" class="slider" id="bsYaw" min="0" max="1.4" step="0.01" value="1.23" oninput="RoadSenseSettings.bsTune()">
+                            </div></div>
+                        </div>
+                        <div class="setting-row"><div class="setting-info"><div class="setting-name" data-i18n="road_sense.bs_roll">平移</div></div>
+                            <div class="setting-control"><div class="slider-control">
+                                <span class="slider-value" id="bsRollVal">0.25</span>
+                                <input type="range" class="slider" id="bsRoll" min="-0.4" max="0.4" step="0.005" value="0.25" oninput="RoadSenseSettings.bsTune()">
+                            </div></div>
+                        </div>
+                        <div class="setting-row"><div class="setting-info"><div class="setting-name" data-i18n="road_sense.bs_pitch">高度</div></div>
+                            <div class="setting-control"><div class="slider-control">
+                                <span class="slider-value" id="bsPitchVal">-0.275</span>
+                                <input type="range" class="slider" id="bsPitch" min="-0.4" max="0.4" step="0.005" value="-0.275" oninput="RoadSenseSettings.bsTune()">
+                            </div></div>
+                        </div>
+                        <div class="setting-row"><div class="setting-info"><div class="setting-name" data-i18n="road_sense.bs_feather">融合软度</div></div>
+                            <div class="setting-control"><div class="slider-control">
+                                <span class="slider-value" id="bsFeatherVal">0.38</span>
+                                <input type="range" class="slider" id="bsFeather" min="0" max="1.0" step="0.02" value="0.38" oninput="RoadSenseSettings.bsTune()">
+                            </div></div>
+                        </div>
+                        <div class="setting-row"><div class="setting-info"><div class="setting-name" data-i18n="road_sense.bs_proj_exp">平面传播</div></div>
+                            <div class="setting-control"><div class="slider-control">
+                                <span class="slider-value" id="bsProjExpVal">1.00</span>
+                                <input type="range" class="slider" id="bsProjExp" min="0.4" max="1.6" step="0.02" value="1.0" oninput="RoadSenseSettings.bsTune()">
+                            </div></div>
+                        </div>
+                        <div class="setting-row"><div class="setting-info"><div class="setting-name" data-i18n="road_sense.bs_rear_roll">后台级别</div></div>
+                            <div class="setting-control"><div class="slider-control">
+                                <span class="slider-value" id="bsRearRollVal">0.00</span>
+                                <input type="range" class="slider" id="bsRearRoll" min="-0.4" max="0.4" step="0.005" value="0.0" oninput="RoadSenseSettings.bsTune()">
+                            </div></div>
+                        </div>
+                        <div class="setting-row"><div class="setting-info"><div class="setting-name" data-i18n="road_sense.bs_rear_pitch">后倾斜线</div></div>
+                            <div class="setting-control"><div class="slider-control">
+                                <span class="slider-value" id="bsRearPitchVal">0.00</span>
+                                <input type="range" class="slider" id="bsRearPitch" min="-0.4" max="0.4" step="0.005" value="0.0" oninput="RoadSenseSettings.bsTune()">
+                            </div></div>
+                        </div>
+
+                        <div style="display:flex;flex-wrap:wrap;padding-top:20px;margin-top:8px;border-top:1px solid var(--border-subtle);">
+                            <button class="btn btn-primary" style="margin:0 10px 0 0;" onclick="RoadSenseSettings.bsSave()" data-i18n="road_sense.bs_save">应用对齐</button>
+                            <button class="btn btn-secondary" onclick="RoadSenseSettings.bsResetDefaults()" data-i18n="road_sense.bs_reset">重置为默认值</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+    <div id="toastContainer" class="toast-container"></div>
+
+    <script src="../shared/auth.js"></script>
+    <script src="../shared/pwa-init.js?v=index1"></script>
+    <script src="../shared/core.js?v=20"></script>
+    <script src="../shared/settings-hydration.js?v=1"></script>
+    <script src="../shared/update-flow.js"></script>
+    <script src="../shared/road-sense.js?v=chimevolume7"></script>
+    <script>
+        function toggleSidebar() {
+            document.getElementById('sidebar').classList.toggle('open');
+            document.getElementById('sidebarOverlay').classList.toggle('show');
+        }
+        BYD.i18n.init().then(function () {
+            BYD.core.init();
+            RoadSenseSettings.init();
+        });
+    </script>
+</body>
+</html>

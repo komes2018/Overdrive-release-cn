@@ -83,6 +83,15 @@
       "note": "驻车熄火 (ACC 关闭) 状态下任何车门、前机盖或后备箱关闭时触发"
     },
     {
+      "id": "vehicle.charging.completed",
+      "label": "充电完成报告",
+      "group": "充电",
+      "defaultEnabled": true,
+      "severity": "info",
+      "defaultClickUrl": "/charging.html",
+      "note": "单次充电会话正常结束后，汇总推送充电方式、时间、电量变化、充入度数、均峰功率及预估电费。"
+    },
+    {
       "id": "vehicle.charging.started",
       "label": "充电开始",
       "group": "充电",

@@ -34,6 +34,13 @@
             </div>
 
             <div class="dashboard-page-body">
+                <div class="storage-fallback-banner storage-fallback-banner--strong" id="dashStorageFallbackBanner" style="display:none;margin:0 0 14px 0;justify-content:space-between;align-items:center;flex-wrap:wrap;" role="alert" aria-live="polite">
+                    <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:220px;">
+                        <span class="sd-status-dot" style="background:#ef4444;flex-shrink:0;"></span>
+                        <span id="dashStorageFallbackText">外置存储不可用 — 已回落保存至车机内置存储</span>
+                    </div>
+                    <a id="dashStorageFallbackLink" href="recording.html#storage" style="color:var(--brand-primary);font-weight:600;text-decoration:none;white-space:nowrap;" data-i18n="dashboard.storage_fallback_action">查看存储设置 →</a>
+                </div>
                 <section class="dash-hero">
                     <div class="dash-hero-main">
                         <div class="dash-hero-copy">
@@ -3312,6 +3319,66 @@
             document.addEventListener('pointermove', moveDrag);
             document.addEventListener('pointerup', endDrag);
             document.addEventListener('pointercancel', endDrag);
+        })();
+
+        // Storage fallback alert poller (surfacing external SD/USB -> INTERNAL fallback on Dashboard).
+        (function () {
+            var banner = document.getElementById('dashStorageFallbackBanner');
+            var textEl = document.getElementById('dashStorageFallbackText');
+            var linkEl = document.getElementById('dashStorageFallbackLink');
+            if (!banner || !textEl) return;
+
+            function reasonLabel(code) {
+                if (window.BYD && BYD.i18n && typeof BYD.i18n.t === 'function') {
+                    var k = 'storage.fallback_reason_' + (code || 'unavailable');
+                    var v = BYD.i18n.t(k);
+                    if (v && v !== k) return v;
+                }
+                if (code === 'enospc') return '外置存储空间已满';
+                if (code === 'sd_unmounted') return 'SD 卡未挂载或电源已断';
+                if (code === 'usb_unmounted') return 'U 盘未挂载或电源已断';
+                return '外置存储不可用';
+            }
+
+            function refreshStorageFallbackAlert() {
+                if (document.hidden) return;
+                fetch('/api/settings/storage')
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (!d || !d.success) return;
+                        var recFb = !!d.recordingsFallbackActive;
+                        var survFb = !!d.surveillanceFallbackActive;
+                        if (!recFb && !survFb) {
+                            banner.style.display = 'none';
+                            return;
+                        }
+                        var targets = [];
+                        if (recFb) targets.push('行车录像');
+                        if (survFb) targets.push('哨兵录像');
+                        var reason = (recFb && d.recordingsFallbackReason)
+                            ? d.recordingsFallbackReason
+                            : (d.surveillanceFallbackReason || 'unavailable');
+                        var prefix = (window.BYD && BYD.i18n && typeof BYD.i18n.t === 'function')
+                            ? BYD.i18n.t('dashboard.storage_fallback_title')
+                            : null;
+                        if (!prefix || prefix === 'dashboard.storage_fallback_title') {
+                            prefix = '存储回落告警';
+                        }
+                        textEl.textContent = '⚠️ ' + prefix + '：' + targets.join('、')
+                            + '因「' + reasonLabel(reason) + '」正回落保存至车机内置存储';
+                        if (linkEl) {
+                            linkEl.href = (!recFb && survFb) ? 'surveillance.html#storage' : 'recording.html#storage';
+                        }
+                        banner.style.display = 'flex';
+                    })
+                    .catch(function () {});
+            }
+
+            setTimeout(refreshStorageFallbackAlert, 1500);
+            setInterval(refreshStorageFallbackAlert, 60000);
+            document.addEventListener('visibilitychange', function () {
+                if (!document.hidden) refreshStorageFallbackAlert();
+            });
         })();
     </script>
 </body>

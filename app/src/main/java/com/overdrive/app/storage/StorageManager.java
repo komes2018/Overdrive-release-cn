@@ -431,6 +431,7 @@ public class StorageManager {
     // resolveTargetWithEnospcFallback at each segment-target resolution; read by
     // getActiveRecordingsStorageType() so the existing UI banner surfaces it.
     private volatile boolean recordingsEnospcFallbackActive = false;
+    private volatile boolean surveillanceEnospcFallbackActive = false;
 
     // SD card state.
     // volatile: (re)assigned by discoverVolumes/ensureVolumeMounted on the
@@ -3693,6 +3694,12 @@ public class StorageManager {
             }
 
             if (targetFree >= reserveBytes) {
+                if (surveillanceEnospcFallbackActive && targetFree >= ENOSPC_FALLBACK_RECOVER_BYTES) {
+                    surveillanceEnospcFallbackActive = false;
+                    markStorageDirty();
+                    logInfo("ENOSPC-fallback(surveillance) recovered: external target " + targetPath
+                        + " now has " + formatSize(targetFree) + " free");
+                }
                 return targetDir;  // external has room for THIS clip
             }
 
@@ -3708,11 +3715,34 @@ public class StorageManager {
             }
 
             if (!internalDir.exists()) internalDir.mkdirs();
+            boolean newlyFallback = !surveillanceEnospcFallbackActive;
+            surveillanceEnospcFallbackActive = true;
+            markStorageDirty();
             logWarn("ENOSPC-fallback(surveillance): external target " + targetPath + " is full ("
                 + formatSize(targetFree) + " free < " + formatSize(reserveBytes)
                 + " reserve) — redirecting THIS event to internal surveillance "
                 + internalDir.getAbsolutePath() + " (" + formatSize(internalFree)
                 + " free) so the event is not lost");
+            if (newlyFallback) {
+                try {
+                    asyncCleanupExecutor.execute(() -> {
+                        synchronized (surveillanceCleanupLock) {
+                            try {
+                                long cur = scopedSizeForCategory("surveillance");
+                                long lim = scopedLimitBytesForCategory("surveillance");
+                                if (lim > 0 && cur > lim
+                                        && !deferIfEncoderBusy(DEFERRED_SURVEILLANCE, cur, lim)) {
+                                    ensureSpace("surveillance", getReapableDirs("surveillance"),
+                                        getLiveSurveillanceDir(), namePrefixForCategory("surveillance"),
+                                        rawLimitBytesForCategory("surveillance"), 0);
+                                }
+                            } catch (Exception e) {
+                                logWarn("Async surveillance ENOSPC-fallback reap error: " + e.getMessage());
+                            }
+                        }
+                    });
+                } catch (Throwable ignored) {}
+            }
             return internalDir;
         } catch (Throwable t) {
             logWarn("resolveSurveillanceTargetWithEnospcFallback failed, using target as-is: " + t.getMessage());
@@ -4095,7 +4125,8 @@ public class StorageManager {
     }
     
     public String getSurveillancePath() {
-        return surveillanceDir.getAbsolutePath();
+        File live = getLiveSurveillanceDir();
+        return (live != null ? live : surveillanceDir).getAbsolutePath();
     }
     
     public String getProximityPath() {
@@ -4458,6 +4489,10 @@ public class StorageManager {
     }
 
     public StorageType getActiveSurveillanceStorageType() {
+        if (surveillanceEnospcFallbackActive
+                && surveillanceStorageType != StorageType.INTERNAL) {
+            return StorageType.INTERNAL;
+        }
         return normalizeStorageType(surveillanceStorageType);
     }
 
@@ -5708,6 +5743,28 @@ public class StorageManager {
     private boolean isFallbackActiveForCategory(String category) {
         return activeTypeForCategory(category) == StorageType.INTERNAL
             && configuredTypeForCategory(category) != StorageType.INTERNAL;
+    }
+
+    /** Public status accessor for API handlers surfacing fallback banners. */
+    public boolean isCategoryFallbackActive(String category) {
+        return isFallbackActiveForCategory(category);
+    }
+
+    /** Concrete fallback reason code ("sd_unmounted" | "usb_unmounted" | "enospc" | "unavailable" | ""). */
+    public String getCategoryFallbackReason(String category) {
+        if (!isFallbackActiveForCategory(category)) return "";
+        StorageType cfg = configuredTypeForCategory(category);
+        if (cfg == StorageType.SD_CARD && (!sdCardAvailable || !isSdCardLikelyMounted())) {
+            return "sd_unmounted";
+        }
+        if (cfg == StorageType.USB && (!usbAvailable || !isUsbLikelyMounted())) {
+            return "usb_unmounted";
+        }
+        if (("recordings".equals(category) && recordingsEnospcFallbackActive)
+                || ("surveillance".equals(category) && surveillanceEnospcFallbackActive)) {
+            return "enospc";
+        }
+        return "unavailable";
     }
 
     /** The byte size to compare against the limit when deciding whether a reap is
@@ -7291,13 +7348,25 @@ public class StorageManager {
     // Return values of {@link #cleanupGateDuringRecording}: how a caller should
     // proceed when it wants to reap a category.
     /** Encoder idle (or no over-limit) — run the normal UNLIMITED reap. */
-    private static final int REAP_FULL = 0;
+    public static final int REAP_FULL = 0;
     /** Encoder writing, usage in the 0–5% over-cap band — run a BOUNDED trim
      *  ({@link #RECORDING_TRIM_MAX_FILES}) so the limit still converges mid-drive
      *  without a disk-writer-starving burst. */
-    private static final int REAP_BOUNDED = 1;
+    public static final int REAP_BOUNDED = 1;
     /** Encoder writing, usage under cap (or category empty) — defer to idle drain. */
-    private static final int REAP_DEFER = 2;
+    public static final int REAP_DEFER = 2;
+
+    /**
+     * Decide whether post-save cleanup should run FULL, run a BOUNDED trim, or DEFER.
+     * Enforces a +5% hard-overlimit escape even while an encoder is writing so
+     * repeated sentry triggers cannot silently outrun the configured quota.
+     */
+    public static int evaluatePostSaveReapDecision(boolean encoderWriting, long currentSize, long limitBytes) {
+        if (limitBytes <= 0 || currentSize <= limitBytes) return REAP_DEFER;
+        if (!encoderWriting) return REAP_FULL;
+        boolean hardOverLimit = currentSize > (limitBytes * 21L) / 20L;
+        return hardOverLimit ? REAP_FULL : REAP_BOUNDED;
+    }
 
     /**
      * If a recording is in flight, defer the cleanup so it runs on the next
@@ -7576,9 +7645,11 @@ public class StorageManager {
                     scopedLimitBytesForCategory("surveillance"))) {
                 return true;
             }
-            return ensureSpace("surveillance", getReapableDirs("surveillance"), surveillanceDir,
+            File liveDir = getLiveSurveillanceDir();
+            return ensureSpace("surveillance", getReapableDirs("surveillance"),
+                liveDir != null ? liveDir : surveillanceDir,
                 namePrefixForCategory("surveillance"),
-                surveillanceLimitMb * 1024 * 1024, reserveBytes);
+                rawLimitBytesForCategory("surveillance"), reserveBytes);
         }
     }
 
@@ -8069,6 +8140,8 @@ public class StorageManager {
 
         int deletedCount = 0;
         long deletedSize = 0;
+        int skippedLockedCount = 0;
+        long skippedLockedBytes = 0;
         boolean reapedFromInactive = false;
         boolean budgetExhausted = false;
 
@@ -8099,6 +8172,14 @@ public class StorageManager {
             if (protectedTripPath != null
                     && protectedTripPath.equals(file.getAbsolutePath())) {
                 logDebug("Skipping in-flight trip file: " + file.getName());
+                continue;
+            }
+
+            // Honor user overwrite locks independently of SafeKeep cloud toggle.
+            if (!"trips".equals(category)
+                    && com.overdrive.app.safekeep.SafeKeepLocksManager.isLocallyLocked(file)) {
+                skippedLockedCount++;
+                skippedLockedBytes += file.length();
                 continue;
             }
 
@@ -8194,6 +8275,13 @@ public class StorageManager {
             } else {
                 logWarn("Failed to delete: " + file.getAbsolutePath());
             }
+        }
+
+        if (skippedLockedCount > 0 && currentSize > targetSize && deletedCount == 0) {
+            logWarn(category + " over target (" + formatSize(currentSize) + "/"
+                + formatSize(targetSize) + ") — " + skippedLockedCount
+                + " locked clip(s) (" + formatSize(skippedLockedBytes)
+                + ") protected from overwrite");
         }
 
         if (deletedCount > 0) {
@@ -8620,23 +8708,8 @@ public class StorageManager {
     public void onSurveillanceFileSaved() {
         markStorageDirty();  // idle gate: a new clip can put the pool over cap
         // Fix directory permissions in case they were reset
-        fixDirectoryPermissions(surveillanceDir);
-
-        // FIX: Removed broadcastRecentFiles() call that re-scanned ALL files modified
-        // in the last 60 seconds. This caused duplicate MediaScanner broadcasts —
-        // if two events saved 20 seconds apart, the second save re-broadcast the first.
-        // Over days of parking, this list grows to hundreds of files, causing massive
-        // CPU spikes on every new event. The specific file is already broadcast by
-        // onFileSaved() → broadcastFile(file) before this method is called.
-
-        // Defer destructive cleanup if encoder is mid-write. See onRecordingFileSaved
-        // for rationale — SD card I/O contention against the encoder's disk writer
-        // is what produces the freeze+skip artifact in the recorded MP4.
-        if (isEncoderWriting()) {
-            deferredCleanupDirs.add(DEFERRED_SURVEILLANCE);
-            logDebug("Surveillance file saved during active write — deferring cleanup");
-            return;
-        }
+        File initialDir = getLiveSurveillanceDir();
+        fixDirectoryPermissions(initialDir != null ? initialDir : surveillanceDir);
 
         asyncCleanupExecutor.execute(() -> {
             synchronized (surveillanceCleanupLock) {
@@ -8644,16 +8717,37 @@ public class StorageManager {
                     long currentSize = scopedSizeForCategory("surveillance");
                     long limitBytes = scopedLimitBytesForCategory("surveillance");
 
-                    if (currentSize > limitBytes) {
-                        logInfo("Surveillance file saved - triggering cleanup (current=" +
-                            formatSize(currentSize) + ", limit=" + formatSize(limitBytes) + ")");
-                        ensureSpace("surveillance", getReapableDirs("surveillance"), surveillanceDir,
-                            namePrefixForCategory("surveillance"),
-                            limitBytes, 0);
-                    } else {
+                    if (limitBytes <= 0 || currentSize <= limitBytes) {
                         logDebug("Surveillance file saved - within limits (" +
                             formatSize(currentSize) + "/" + formatSize(limitBytes) + ")");
+                        return;
                     }
+
+                    boolean writing = isEncoderWriting();
+                    int decision = evaluatePostSaveReapDecision(writing, currentSize, limitBytes);
+                    if (decision == REAP_DEFER) {
+                        deferredCleanupDirs.add(DEFERRED_SURVEILLANCE);
+                        logDebug("Surveillance file saved during active write — deferring cleanup");
+                        return;
+                    }
+
+                    File liveDir = getLiveSurveillanceDir();
+                    if (decision == REAP_BOUNDED) {
+                        deferredCleanupDirs.add(DEFERRED_SURVEILLANCE);
+                        logInfo("Surveillance file saved while writing - bounded trim (current=" +
+                            formatSize(currentSize) + ", limit=" + formatSize(limitBytes) +
+                            ", <=" + RECORDING_TRIM_MAX_FILES + " files)");
+                    } else {
+                        logInfo("Surveillance file saved" + (writing ? " (HARD over-limit)" : "") +
+                            " - triggering cleanup (current=" +
+                            formatSize(currentSize) + ", limit=" + formatSize(limitBytes) + ")");
+                    }
+
+                    ensureSpace("surveillance", getReapableDirs("surveillance"),
+                        liveDir != null ? liveDir : surveillanceDir,
+                        namePrefixForCategory("surveillance"),
+                        rawLimitBytesForCategory("surveillance"), 0,
+                        decision == REAP_BOUNDED ? RECORDING_TRIM_MAX_FILES : UNLIMITED_REAP);
                 } catch (Exception e) {
                     logWarn("Async surveillance cleanup error: " + e.getMessage());
                 }
@@ -9305,7 +9399,9 @@ public class StorageManager {
                 }
 
                 synchronized (surveillanceCleanupLock) {
-                    runPeriodicCategoryCleanup("surveillance", DEFERRED_SURVEILLANCE, surveillanceDir,
+                    File liveSurv = getLiveSurveillanceDir();
+                    runPeriodicCategoryCleanup("surveillance", DEFERRED_SURVEILLANCE,
+                        liveSurv != null ? liveSurv : surveillanceDir,
                         forceFull, survBytesSnap, survLimSnap);
                 }
 
@@ -9387,8 +9483,11 @@ public class StorageManager {
             try {
                 synchronized (surveillanceCleanupLock) {
                     if (scopedSizeForCategory("surveillance") > scopedLimitBytesForCategory("surveillance")) {
-                        ensureSpace("surveillance", getReapableDirs("surveillance"), surveillanceDir,
-                            namePrefixForCategory("surveillance"), surveillanceLimitMb * 1024 * 1024, 0);
+                        File liveSurv = getLiveSurveillanceDir();
+                        ensureSpace("surveillance", getReapableDirs("surveillance"),
+                            liveSurv != null ? liveSurv : surveillanceDir,
+                            namePrefixForCategory("surveillance"),
+                            rawLimitBytesForCategory("surveillance"), 0);
                     }
                 }
             } catch (Exception e) {
@@ -9674,6 +9773,10 @@ public class StorageManager {
             }
             // Never the in-flight trip file (defensive; trips not in the pool).
             if (isProtectedTripFile(c.file)) {
+                continue;
+            }
+            // Respect user overwrite locks (40% lock cap ensures unlocked pool remains reapable).
+            if (com.overdrive.app.safekeep.SafeKeepLocksManager.isLocallyLocked(c.file)) {
                 continue;
             }
             // Never a fresh .tmp partial a writer may still hold open.

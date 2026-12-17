@@ -2020,6 +2020,44 @@ select.md-input ~ .md-label {
     color: var(--text-primary);
 }
 
+.storage-fallback-banner--strong {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background: rgba(239, 68, 68, 0.12);
+    border: 1.5px solid rgba(239, 68, 68, 0.45);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    margin: 10px 0 16px 0;
+    font-size: 13px;
+    line-height: 1.5;
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.storage-mismatch-hint {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: rgba(59, 130, 246, 0.10);
+    border: 1px solid rgba(59, 130, 246, 0.30);
+    border-radius: var(--radius-md);
+    padding: 10px 12px;
+    margin: 6px 0 14px 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-secondary);
+}
+
+.storage-mismatch-hint a {
+    color: var(--brand-primary);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
 .sd-status-row {
     display: flex;
     align-items: center;

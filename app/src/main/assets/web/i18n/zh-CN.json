@@ -70,7 +70,8 @@
         "parking": "停车",
         "remote_access": "靠近感知",
         "safekeep": "防冲锁存",
-        "widgets": "桌面微件"
+        "widgets": "桌面微件",
+        "blindspot": "盲区影像"
     },
     "road_sense": {
         "page_title": "RoadSense 设置",
@@ -472,7 +473,7 @@
         "wecom_start_ping": "动检即时预警",
         "wecom_start_ping_desc": "检测到移动即刻发送文字预警；默认关闭（推荐合并为录像完成后发送汇总消息+抓拍图）。",
         "wecom_charging": "充电与电量告警",
-        "wecom_charging_desc": "推送充电完成、充电中断或低电量保护事件。",
+        "wecom_charging_desc": "推送充电完成汇总报告（时长、电量、充入度数、功率与费用）、充电状态变化及低电量保护告警。",
         "wecom_tyre": "胎压告警",
         "wecom_tyre_desc": "当轮胎胎压过低、过高或异常漏气时发送告警通知。",
         "wecom_trips": "行程结束报告",
@@ -1739,7 +1740,16 @@
         "player_error_title": "当前浏览器无法播放此录像",
         "player_error_codec_hint": "该录像可能为 H.265 (HEVC) 编码，当前浏览器不支持解码。请点击右下角「下载」后用本地播放器观看，或在「行车记录 / 哨兵」设置中将视频编码改为 H.264。",
         "player_error_network_hint": "视频加载时发生网络错误，请检查车机远程连接状态后重试。",
-        "player_error_generic_hint": "视频播放失败（错误码 {code}），可尝试点击右下角「下载」后在本地播放器打开。"
+        "player_error_generic_hint": "视频播放失败（错误码 {code}），可尝试点击右下角「下载」后在本地播放器打开。",
+        "filter_locked": "🔒 已锁定",
+        "lock_clip": "🔒 锁定防覆盖",
+        "unlock_clip": "🔓 解锁防覆盖",
+        "locked_badge": "已锁定防覆盖",
+        "toast_locked": "已锁定，循环覆盖将跳过此录像",
+        "toast_unlocked": "已解除防覆盖锁定",
+        "toast_lock_quota": "锁定录像已达配额上限（40%），请先解锁部分旧录像",
+        "toast_lock_count_limit": "已达到单类别最多锁定 50 条录像上限，请先解锁旧录像",
+        "toast_locked_cannot_delete": "该录像已防覆盖锁定，请先解锁后再删除"
     },
     "surveillance": {
         "tab_general": "常规",
@@ -3506,7 +3516,9 @@
         "glance_windows_open": "{n} 扇未关",
         "range_breakdown": "纯电 {ev} · 燃油 {fuel}",
         "cmd_parking": "停车记录",
-        "drag_reorder": "拖拽调整卡片顺序"
+        "drag_reorder": "拖拽调整卡片顺序",
+        "storage_fallback_title": "存储回落告警",
+        "storage_fallback_action": "查看存储设置 →"
     },
     "oem_dashcam": {
         "title": "原厂行车记录仪",
@@ -4016,7 +4028,15 @@
         "budget_over_capacity": "你设置的存储限额在 {volume} 上合计达到 {total}，而该卷总容量仅为 {capacity}。请调低限额，否则 {others} 中最旧的文件可能会早于限额预期被系统自动清除。",
         "budget_over_capacity_solo": "你设置的存储限额为 {total}，超过了存储介质 {volume} 的总容量 ({capacity})。最早的视频片段可能会比预期更早被循环覆盖删除。",
         "budget_over_free": "你在 {volume} 上分配的各项存储限额合计为 {total}，但当前可用剩余空间仅有 {capacity}。请降低限额或清理空间，否则 {others} 中最早的片段可能会提前被循环删除。",
-        "budget_over_free_solo": "你设置的存储限额为 {total}，超过了存储介质 {volume} 当前的可用剩余空间 ({capacity})。请降低限额或清理空间，否则最早的片段可能会提前被覆盖删除。"
+        "budget_over_free_solo": "你设置的存储限额为 {total}，超过了存储介质 {volume} 当前的可用剩余空间 ({capacity})。请降低限额或清理空间，否则最早的片段可能会提前被覆盖删除。",
+        "fallback_reason_enospc": "所选外置存储剩余空间不足",
+        "fallback_reason_sd_unmounted": "SD 卡未挂载或电源已断开",
+        "fallback_reason_usb_unmounted": "U 盘未挂载或电源已断开",
+        "fallback_reason_unavailable": "所选外置存储不可用",
+        "mismatch_hint_surv_internal": "提示：行车录像与哨兵录像存储位置分开设置，当前哨兵录像仍保存在内置存储。",
+        "mismatch_hint_rec_internal": "提示：哨兵录像与行车录像存储位置分开设置，当前行车录像仍保存在内置存储。",
+        "goto_surveillance_storage": "前往哨兵存储设置 →",
+        "goto_recording_storage": "前往行车录像存储设置 →"
     },
     "seatpos": {
         "page_title": "座椅位置记忆",
@@ -5610,5 +5630,11 @@
     "assistant": {
         "open_details": "查看详情",
         "results_capped": "搜索结果已达上限，缩小时间范围可获取更精准的结果。"
+    },
+    "blindspot": {
+        "page_title": "转向盲区影像 - OverDrive",
+        "heading": "转向盲区影像",
+        "subtitle": "打左右转向灯时自动弹出侧后方盲区画面，支持中控屏或仪表盘显示",
+        "perf_notice": "性能提示：开启后行车期间将保持 360 环视相机热备，老款车机如感觉发热或卡顿可随时关闭。"
     }
 }

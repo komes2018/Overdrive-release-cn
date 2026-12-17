@@ -930,6 +930,10 @@ public class HttpServer {
                 if (!serveStaticFile(out, "local/road-sense.html")) {
                     HttpResponse.sendError(out, 404, "road-sense.html not found");
                 }
+            } else if (path.equals("/blindspot.html") || path.equals("/blindspot")) {
+                if (!serveStaticFile(out, "local/blindspot.html")) {
+                    HttpResponse.sendError(out, 404, "blindspot.html not found");
+                }
             } else if (path.equals("/network.html") || path.equals("/network")) {
                 if (!serveStaticFile(out, "local/network.html")) {
                     HttpResponse.sendError(out, 404, "network.html not found");

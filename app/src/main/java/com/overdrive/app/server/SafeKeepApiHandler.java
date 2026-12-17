@@ -2,6 +2,7 @@ package com.overdrive.app.server;
 
 import com.overdrive.app.logging.DaemonLogger;
 import com.overdrive.app.safekeep.SafeKeepLocksManager;
+import com.overdrive.app.storage.StorageManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -120,21 +121,83 @@ public class SafeKeepApiHandler {
 
     private static void handleLock(OutputStream out, String body) throws Exception {
         JSONObject req = new JSONObject(body != null && !body.isEmpty() ? body : "{}");
-        String path = req.optString("path", req.optString("file"));
+        String path = req.optString("path", req.optString("file", "")).trim();
         // Support both "lock" and "locked" parameter names (frontend sends "locked: false" on unlock)
         boolean lock = req.has("locked") ? req.optBoolean("locked", true) : req.optBoolean("lock", true);
         String reason = req.optString("reason", "user");
 
-        boolean ok;
-        if (lock) {
-            ok = SafeKeepLocksManager.getInstance().lock(path, reason);
-        } else {
-            ok = SafeKeepLocksManager.getInstance().unlock(path);
+        if (path.isEmpty()) {
+            JSONObject resp = new JSONObject();
+            resp.put("success", false);
+            resp.put("locked", false);
+            resp.put("error", "invalid_path");
+            HttpResponse.sendJson(out, resp.toString());
+            return;
         }
 
+        SafeKeepLocksManager mgr = SafeKeepLocksManager.getInstance();
+        if (lock) {
+            File resolved = RecordingsApiHandler.resolveRecordingFileForLock(path);
+            String lockPath = (resolved != null) ? resolved.getAbsolutePath() : path;
+            long fileSize = (resolved != null && resolved.isFile()) ? resolved.length() : 0L;
+            String category = SafeKeepLocksManager.inferCategory(lockPath);
+
+            if (SafeKeepLocksManager.isLocallyLocked(lockPath)) {
+                JSONObject resp = new JSONObject();
+                resp.put("success", true);
+                resp.put("locked", true);
+                resp.put("path", lockPath);
+                resp.put("lockedCount", mgr.getLockedCountForCategory(category));
+                resp.put("lockedBytes", mgr.getLockedBytesForCategory(category));
+                HttpResponse.sendJson(out, resp.toString());
+                return;
+            }
+
+            long limitBytes = 0L;
+            try {
+                long limitMb = StorageManager.getInstance().getEffectiveLimitMb(category);
+                if (limitMb > 0L) {
+                    limitBytes = limitMb * 1024L * 1024L;
+                }
+            } catch (Throwable ignored) {}
+
+            long currentLockedBytes = mgr.getLockedBytesForCategory(category);
+            int currentLockedCount = mgr.getLockedCountForCategory(category);
+            SafeKeepLocksManager.LockQuotaCheck check = SafeKeepLocksManager.evaluateLockQuota(
+                    currentLockedBytes, fileSize, limitBytes, currentLockedCount);
+
+            if (!check.allowed) {
+                JSONObject resp = new JSONObject();
+                resp.put("success", false);
+                resp.put("locked", false);
+                resp.put("error", check.errorCode);
+                resp.put("message", "lock_count_limit".equals(check.errorCode)
+                        ? "已达到单类别最多锁定 50 条录像上限，请先解锁旧录像"
+                        : "锁定录像已达配额上限（40%），请先解锁部分旧录像");
+                resp.put("lockedCount", check.currentLockedCount);
+                resp.put("maxLockedCount", check.maxLockedCount);
+                resp.put("lockedBytes", currentLockedBytes);
+                resp.put("maxLockedBytes", check.maxLockedBytes);
+                HttpResponse.sendJson(out, resp.toString());
+                return;
+            }
+
+            boolean ok = mgr.lock(lockPath, reason, fileSize, category);
+            JSONObject resp = new JSONObject();
+            resp.put("success", ok);
+            resp.put("locked", ok);
+            resp.put("path", lockPath);
+            resp.put("lockedCount", mgr.getLockedCountForCategory(category));
+            resp.put("lockedBytes", mgr.getLockedBytesForCategory(category));
+            resp.put("maxLockedBytes", check.maxLockedBytes);
+            HttpResponse.sendJson(out, resp.toString());
+            return;
+        }
+
+        mgr.unlock(path);
         JSONObject resp = new JSONObject();
-        resp.put("success", ok);
-        resp.put("locked", lock);
+        resp.put("success", true);
+        resp.put("locked", false);
         resp.put("path", path);
         HttpResponse.sendJson(out, resp.toString());
     }

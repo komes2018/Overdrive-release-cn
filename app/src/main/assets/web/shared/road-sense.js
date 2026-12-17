@@ -174,7 +174,10 @@ BYD.roadSense = {
     async init() {
         await this.loadConfig();
         this.updateUI(false);
-        await Promise.all([this.loadRoutingStatus(), this.loadClusterStatus()]);
+        await Promise.all([
+            document.getElementById('rsRoutingCard') ? this.loadRoutingStatus() : Promise.resolve(),
+            document.getElementById('rsClusterProjectCard') ? this.loadClusterStatus() : Promise.resolve()
+        ]);
         this._hydrated = true;
         if (BYD.utils && BYD.utils.unlockSettingsHydration) {
             BYD.utils.unlockSettingsHydration();

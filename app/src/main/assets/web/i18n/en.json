@@ -70,7 +70,8 @@
         "parking": "Parking",
         "remote_access": "Proximity",
         "safekeep": "SafeKeep",
-        "widgets": "Widgets"
+        "widgets": "Widgets",
+        "blindspot": "Blind Spot"
     },
     "parking": {
         "page_title": "Parking",
@@ -719,7 +720,7 @@
         "wecom_start_ping": "Instant Motion Ping",
         "wecom_start_ping_desc": "Send instant text ping when motion is first detected; off by default (recommended to merge into final summary + snapshot).",
         "wecom_charging": "Charging & Power Alerts",
-        "wecom_charging_desc": "Notifications for charge completed, charge interrupted, or critical low battery.",
+        "wecom_charging_desc": "Send charging completion summary reports (duration, SOC, kWh, power & cost), charging state alerts, and low-battery protection notices.",
         "wecom_tyre": "Tyre Pressure Alerts",
         "wecom_tyre_desc": "Alert when tyre pressure falls below or exceeds safe thresholds.",
         "wecom_trips": "Trip Completion Reports",
@@ -1980,7 +1981,16 @@
         "player_error_title": "Unable to play this video in current browser",
         "player_error_codec_hint": "This recording may use H.265 (HEVC), which is not supported by your browser. Tap Download at bottom-right to play locally, or switch Video Codec to H.264 in Recording / Surveillance settings.",
         "player_error_network_hint": "Network error while loading video. Check the car remote connection and try again.",
-        "player_error_generic_hint": "Playback failed (code {code}). Try tapping Download at bottom-right to open locally."
+        "player_error_generic_hint": "Playback failed (code {code}). Try tapping Download at bottom-right to open locally.",
+        "filter_locked": "🔒 Locked",
+        "lock_clip": "🔒 Lock Clip",
+        "unlock_clip": "🔓 Unlock Clip",
+        "locked_badge": "Locked against overwrite",
+        "toast_locked": "Clip locked — loop cleanup will skip it",
+        "toast_unlocked": "Overwrite lock removed",
+        "toast_lock_quota": "Locked clips reached the 40% quota cap — unlock older clips first",
+        "toast_lock_count_limit": "Reached max 50 locked clips per category — unlock older clips first",
+        "toast_locked_cannot_delete": "This clip is locked against overwrite — unlock it before deleting"
     },
     "surveillance": {
         "tab_general": "General",
@@ -2223,10 +2233,10 @@
         "approach_trigger_desc": "Record sooner when the camera AI confirms a real person or vehicle approaching — without waiting out the full loitering time",
         "approach_trigger_hint": "Set to Off to require the full loitering time for every event. Lower values record walk-ups faster (only fires when the AI sees a real person/vehicle).",
         "approach_off": "Off",
-    "critical_dwell": "Critical Dwell",
-    "critical_dwell_desc": "How long a person must stay very close to the car before the event is Critical",
-    "critical_dwell_hint": "Raise it when the car is parked along a busy sidewalk: people walking past stay at Alert, someone who stops at the car still becomes Critical.",
-    "critical_dwell_instant": "Instant",
+        "critical_dwell": "Critical Dwell",
+        "critical_dwell_desc": "How long a person must stay very close to the car before the event is Critical",
+        "critical_dwell_hint": "Raise it when the car is parked along a busy sidewalk: people walking past stay at Alert, someone who stops at the car still becomes Critical.",
+        "critical_dwell_instant": "Instant",
         "shadow_filter": "Shadow Filter",
         "shadow_filter_desc": "Filters out tree shadows, cloud shadows, and other lighting changes that cause false recordings",
         "motion_salience": "Record on strong motion",
@@ -3747,7 +3757,9 @@
         "tunnel_tile_failed": "Tunnel error",
         "tunnel_tile_stopping": "Stopping…",
         "view_all": "View all",
-        "drag_reorder": "Drag to reorder"
+        "drag_reorder": "Drag to reorder",
+        "storage_fallback_title": "Storage Fallback Alert",
+        "storage_fallback_action": "Storage Settings →"
     },
     "oem_dashcam": {
         "title": "OEM Dashcam",
@@ -4657,7 +4669,15 @@
         "budget_over_capacity": "Your storage limits add up to {total} on {volume}, which only holds {capacity}. Lower a limit, or the oldest clips across {others} may be deleted sooner than your limits promise.",
         "budget_over_capacity_solo": "Your storage limit of {total} is larger than {volume}, which only holds {capacity}. The oldest clips will be deleted sooner than your limit promises.",
         "budget_over_free": "Your storage limits add up to {total} on {volume}, but only {capacity} is available there. Lower a limit or free up space, or the oldest clips across {others} may be deleted sooner than your limits promise.",
-        "budget_over_free_solo": "Your storage limit of {total} exceeds the {capacity} available on {volume}. Lower the limit or free up space, or the oldest clips will be deleted sooner than your limit promises."
+        "budget_over_free_solo": "Your storage limit of {total} exceeds the {capacity} available on {volume}. Lower the limit or free up space, or the oldest clips will be deleted sooner than your limit promises.",
+        "fallback_reason_enospc": "Selected external volume is out of free space",
+        "fallback_reason_sd_unmounted": "SD card is unmounted or unpowered",
+        "fallback_reason_usb_unmounted": "USB drive is unmounted or unpowered",
+        "fallback_reason_unavailable": "Selected external volume is unavailable",
+        "mismatch_hint_surv_internal": "Tip: Dashcam and Sentry storage locations are configured separately; Sentry clips are currently still saving to Internal Storage.",
+        "mismatch_hint_rec_internal": "Tip: Sentry and Dashcam storage locations are configured separately; Dashcam clips are currently still saving to Internal Storage.",
+        "goto_surveillance_storage": "Sentry storage settings →",
+        "goto_recording_storage": "Dashcam storage settings →"
     },
     "wireguard": {
         "page_title": "WireGuard Tunnel",
@@ -5610,5 +5630,11 @@
     "assistant": {
         "open_details": "Open details",
         "results_capped": "Results were capped; narrow the time range for an exact search."
+    },
+    "blindspot": {
+        "page_title": "Turn-Signal Blind Spot - OverDrive",
+        "heading": "Turn-Signal Blind Spot",
+        "subtitle": "Automatically display rear-side camera overlay when signaling turns on the head unit or instrument cluster",
+        "perf_notice": "Performance tip: Enabling this keeps 360° surround cameras warm while driving. Turn it off anytime on older head units if you notice heat or UI lag."
     }
 }
