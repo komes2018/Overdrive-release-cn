@@ -671,6 +671,7 @@
     <string name="settings_section_appearance">外观</string>
     <string name="settings_section_recording">录制</string>
     <string name="settings_section_surveillance">监控</string>
+    <string name="settings_section_blindspot">转向盲区影像</string>
     <string name="settings_section_daemons">后台守护进程</string>
     <string name="settings_section_privacy">隐私与数据</string>
     <string name="settings_section_overlay">状态悬浮层</string>
@@ -960,6 +961,7 @@
     <string name="settings_quick_language_label">语言</string>
     <string name="settings_section_recording_subtitle">录制前后缓冲、编码格式与存储上限。</string>
     <string name="settings_section_surveillance_subtitle">检测区域、计划时段与移动检测灵敏度。</string>
+    <string name="settings_section_blindspot_subtitle">转向灯侧后方盲区画面、车速范围与悬浮位置。</string>
     <string name="settings_section_daemons_subtitle">Cloudflared、Zrok、Telegram、MQTT 运行程序。</string>
     <string name="settings_about_row_title">关于 OverDrive</string>
     <string name="settings_about_row_subtitle">版本、更新与支持开发。</string>
