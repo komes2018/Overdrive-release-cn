@@ -159,6 +159,7 @@ class DiagnosticsFragment : Fragment() {
         daemonsViewModel.cloudflaredController.tunnelUrl.observe(viewLifecycleOwner, tunnelObserver)
         daemonsViewModel.zrokController.tunnelUrl.observe(viewLifecycleOwner, tunnelObserver)
         daemonsViewModel.tailscaleController.tunnelUrl.observe(viewLifecycleOwner, tunnelObserver)
+        daemonsViewModel.wireguardController.tunnelUrl.observe(viewLifecycleOwner, tunnelObserver)
         daemonsViewModel.daemonStates.observe(viewLifecycleOwner) { _ ->
             updateNetworkTile()
             // Camera tile depends on whether the camera daemon is RUNNING — refresh
@@ -330,17 +331,20 @@ class DiagnosticsFragment : Fragment() {
      * any tunnel daemon STARTING → connecting (warning), else offline (neutral).
      */
     private fun computeTunnelState(): Pair<Int, Int> {
-        val anyUrl = listOf(
-            daemonsViewModel.cloudflaredController.tunnelUrl.value,
-            daemonsViewModel.zrokController.tunnelUrl.value,
-            daemonsViewModel.tailscaleController.tunnelUrl.value
-        ).any { !it.isNullOrEmpty() }
+        val states = daemonsViewModel.daemonStates.value
+        val anyOnline = listOf(
+            daemonsViewModel.cloudflaredController.tunnelUrl.value to states?.get(DaemonType.CLOUDFLARED_TUNNEL)?.status,
+            daemonsViewModel.zrokController.tunnelUrl.value to states?.get(DaemonType.ZROK_TUNNEL)?.status,
+            daemonsViewModel.tailscaleController.tunnelUrl.value to states?.get(DaemonType.TAILSCALE_TUNNEL)?.status,
+            daemonsViewModel.wireguardController.tunnelUrl.value to states?.get(DaemonType.WIREGUARD_TUNNEL)?.status
+        ).any { (url, status) ->
+            com.overdrive.app.ui.model.TunnelDisplayPolicy.isActiveUrl(url, status)
+        }
 
-        if (anyUrl) {
+        if (anyOnline) {
             return R.string.diagnostics_tunnel_state_online to R.drawable.status_dot_online
         }
 
-        val states = daemonsViewModel.daemonStates.value
         val anyStarting = states?.values?.any {
             (it.type == DaemonType.CLOUDFLARED_TUNNEL ||
                 it.type == DaemonType.ZROK_TUNNEL ||

@@ -809,6 +809,7 @@
     <string name="tunnel_label_cloudflared">Cloudflared</string>
     <string name="tunnel_label_zrok">Zrok</string>
     <string name="tunnel_label_tailscale">Tailscale</string>
+    <string name="tunnel_label_wireguard">WireGuard</string>
 
     <!-- Daemon names — shown on the Daemons list and dashboard. -->
     <string name="daemon_name_camera">Camera Daemon</string>

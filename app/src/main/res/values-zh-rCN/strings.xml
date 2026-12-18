@@ -538,6 +538,7 @@
     <string name="tunnel_label_cloudflared">Cloudflared 穿透</string>
     <string name="tunnel_label_zrok">Zrok 穿透</string>
     <string name="tunnel_label_tailscale">Tailscale 组网</string>
+    <string name="tunnel_label_wireguard">WireGuard 隧道</string>
     <string name="daemon_name_camera">摄像头守护进程</string>
     <string name="daemon_name_surveillance">监控守护进程</string>
     <string name="daemon_name_acc_surveillance">ACC 监控</string>

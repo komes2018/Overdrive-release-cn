@@ -442,6 +442,7 @@ class DaemonsViewModel(app: Application) : AndroidViewModel(app) {
         } else if (type == DaemonType.WIREGUARD_TUNNEL) {
             wireguardController.hasConfig { configured ->
                 if (!configured) {
+                    wireguardController.clearTunnelUrl()
                     updateWireGuardNeedsConfig(appStr(R.string.daemon_config_no_wireguard))
                     if (logResult) {
                         LogManager.getInstance().debug("Daemons", "${type.name}: No config")
@@ -546,6 +547,9 @@ class DaemonsViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } else {
+                if (type == DaemonType.WIREGUARD_TUNNEL) {
+                    wireguardController.clearTunnelUrl()
+                }
                 updateState(type, DaemonStatus.STOPPED, "Not running")
                 if (logResult) {
                     LogManager.getInstance().debug("Daemons", "${type.name}: Not running")

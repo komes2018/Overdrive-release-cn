@@ -215,6 +215,8 @@ jobs:
           --tests "com.overdrive.app.ui.BlindSpotEntryAssetTest"
           --tests "com.overdrive.app.storage.SurveillanceQuotaAndFallbackTest"
           --tests "com.overdrive.app.safekeep.LocalRecordingLockTest"
+          --tests "com.overdrive.app.ui.model.TunnelDisplayPolicyTest"
+          --tests "com.overdrive.app.launcher.WireGuardLauncherContractTest"
           --stacktrace --no-daemon
 
       - name: Run Web JS Asset & Harness Checks

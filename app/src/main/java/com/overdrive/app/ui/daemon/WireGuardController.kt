@@ -1,6 +1,8 @@
 package com.overdrive.app.ui.daemon
 
 import android.content.Context
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.MutableLiveData
 import com.overdrive.app.launcher.AdbDaemonLauncher
 import com.overdrive.app.launcher.AdbShellExecutor
 import com.overdrive.app.launcher.WireGuardLauncher
@@ -22,6 +24,9 @@ class WireGuardController(
 
     override val type = DaemonType.WIREGUARD_TUNNEL
 
+    private val _tunnelUrl = MutableLiveData<String?>()
+    val tunnelUrl: LiveData<String?> = _tunnelUrl
+
     private val wireGuardLauncher by lazy {
         WireGuardLauncher(
             context,
@@ -40,6 +45,7 @@ class WireGuardController(
 
             override fun onStarted(summary: String?) {
                 ProxyHelper.invalidateCache()
+                wireGuardLauncher.readStatus { updateTunnelUrlFromStatus(it) }
                 callback.onStatusChanged(DaemonStatus.RUNNING, summary ?: "")
             }
 
@@ -47,6 +53,7 @@ class WireGuardController(
 
             override fun onError(error: String) {
                 ProxyHelper.invalidateCache()
+                _tunnelUrl.postValue(null)
                 callback.onError(error)
             }
         })
@@ -62,6 +69,7 @@ class WireGuardController(
 
             override fun onStarted(summary: String?) {
                 ProxyHelper.invalidateCache()
+                wireGuardLauncher.readStatus { updateTunnelUrlFromStatus(it) }
                 callback.onStatusChanged(DaemonStatus.RUNNING, summary ?: "")
             }
 
@@ -69,6 +77,7 @@ class WireGuardController(
 
             override fun onError(error: String) {
                 ProxyHelper.invalidateCache()
+                _tunnelUrl.postValue(null)
                 callback.onError(error)
             }
         })
@@ -85,11 +94,13 @@ class WireGuardController(
 
             override fun onStopped() {
                 ProxyHelper.invalidateCache()
+                _tunnelUrl.postValue(null)
                 callback.onStatusChanged(DaemonStatus.STOPPED, "WireGuard tunnel stopped")
             }
 
             override fun onError(error: String) {
                 ProxyHelper.invalidateCache()
+                _tunnelUrl.postValue(null)
                 callback.onError(error)
             }
         })
@@ -105,7 +116,20 @@ class WireGuardController(
 
     /** Parsed status.json written by wgproxy, or null when missing/unreadable. */
     fun readStatus(callback: (JSONObject?) -> Unit) {
-        wireGuardLauncher.readStatus(callback)
+        wireGuardLauncher.readStatus { status ->
+            updateTunnelUrlFromStatus(status)
+            callback(status)
+        }
+    }
+
+    fun clearTunnelUrl() {
+        _tunnelUrl.postValue(null)
+    }
+
+    fun updateTunnelUrlFromStatus(status: JSONObject?): String? {
+        val url = WireGuardLauncher.extractDashboardUrl(status)
+        _tunnelUrl.postValue(url)
+        return url
     }
 
     override fun cleanup() {
@@ -124,6 +148,7 @@ class WireGuardController(
                 override fun onError(error: String) {}
             }
         )
+        _tunnelUrl.postValue(null)
         ProxyHelper.invalidateCache()
     }
 }
