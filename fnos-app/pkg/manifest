@@ -1,7 +1,7 @@
 appname               = overdrive-fnos
 version               = 2.0.0
-display_name          = OverDrive比亚迪哨兵
-desc                  = 比亚迪车机 OverDrive 哨兵与车辆控制中心（飞牛原生网关版，支持 FN Connect 手机外网免 VPN 看车、多通道主备自动切换与可视化配置）
+display_name          = OverDrive 车机哨兵
+desc                  = 车机 OverDrive 哨兵与车辆控制中心（飞牛原生网关版，支持 FN Connect 手机外网免 VPN 看车、多通道主备自动切换与可视化配置）
 platform              = all
 source                = thirdparty
 maintainer            = OverDrive CN Community

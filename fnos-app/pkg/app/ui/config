@@ -1,8 +1,8 @@
 {
     ".url": {
         "overdrive-fnos.Application": {
-            "title": "OverDrive比亚迪哨兵",
-            "desc": "比亚迪车机 OverDrive 哨兵与车辆控制中心",
+            "title": "OverDrive 车机哨兵",
+            "desc": "车机 OverDrive 哨兵与车辆控制中心",
             "icon": "images/icon_{0}.png",
             "type": "iframe",
             "protocol": "http",
