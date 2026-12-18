@@ -11,20 +11,41 @@
     android:layout_height="wrap_content"
     android:background="@drawable/rail_item_indicator"
     android:clickable="true"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:focusable="true"
     android:gravity="center"
     android:minHeight="56dp"
     android:orientation="vertical"
     android:paddingVertical="6dp">
 
-    <ImageView
-        android:id="@+id/railItemIcon"
+    <FrameLayout
         android:layout_width="24dp"
         android:layout_height="24dp"
         android:layout_gravity="center"
-        android:contentDescription="@null"
-        android:duplicateParentState="true"
-        app:tint="@color/rail_item_icon_tint" />
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:duplicateParentState="true">
+
+        <ImageView
+            android:id="@+id/railItemIcon"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:duplicateParentState="true"
+            app:tint="@color/rail_item_icon_tint" />
+
+        <View
+            android:id="@+id/railItemBadgeDot"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
+            android:layout_gravity="top|end"
+            android:background="@drawable/bg_update_badge_dot"
+            android:translationX="2dp"
+            android:translationY="-2dp"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <TextView
         android:id="@+id/railItemLabel"
@@ -37,5 +58,20 @@
         android:maxLines="1"
         android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
         android:textColor="@color/rail_item_label_tint"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/railItemBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/bg_update_badge_pill"
+        android:maxLines="1"
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="2dp"
+        android:text="@string/update_badge_new"
+        android:textColor="#FFFFFF"
+        android:textSize="10sp"
+        android:textStyle="bold"
         android:visibility="gone" />
 </LinearLayout>

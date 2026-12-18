@@ -1308,6 +1308,8 @@
 
     <!-- Settings → About / Privacy actions (rows) -->
     <string name="settings_action_check_update">Check for updates</string>
+    <string name="update_badge_new">New</string>
+    <string name="settings_about_update_available_fmt">Update available: %1$s</string>
     <string name="settings_action_reset_data">Reset data…</string>
 
     <!-- Content descriptions for rail / segmented controls -->

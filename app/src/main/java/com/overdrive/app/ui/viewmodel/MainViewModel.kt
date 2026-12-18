@@ -20,6 +20,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _tunnelUrl = MutableLiveData<String?>()
     val tunnelUrl: LiveData<String?> = _tunnelUrl
 
+    private val _availableUpdateVersion = MutableLiveData<String?>(null)
+    val availableUpdateVersion: LiveData<String?> = _availableUpdateVersion
+
     init {
         _logsExpanded.value = PreferencesManager.isLogsExpanded()
         _tunnelUrl.value = PreferencesManager.getLastTunnelUrl()
@@ -47,5 +50,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setLogsExpanded(expanded: Boolean) {
         _logsExpanded.value = expanded
         PreferencesManager.setLogsExpanded(expanded)
+    }
+
+    fun setAvailableUpdateVersion(version: String?) {
+        val normalized = version?.trim()?.takeIf { it.isNotEmpty() }
+        _availableUpdateVersion.postValue(normalized)
     }
 }

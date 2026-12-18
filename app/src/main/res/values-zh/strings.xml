@@ -901,6 +901,8 @@
     <string name="integrations_byd_cloud_desc">绑定你的比亚迪 App 账号以启用远程控车，如锁车、闪灯和鸣笛。</string>
     <string name="integrations_configure_button">配置</string>
     <string name="settings_action_check_update">检查更新</string>
+    <string name="update_badge_new">新版本</string>
+    <string name="settings_about_update_available_fmt">发现 %1$s</string>
     <string name="settings_action_reset_data">重置数据…</string>
     <string name="cd_brand_logo">OverDrive</string>
     <string name="dashboard_hero_headline">守望中</string>
