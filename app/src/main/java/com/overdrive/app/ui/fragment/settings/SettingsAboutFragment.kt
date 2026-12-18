@@ -129,7 +129,7 @@ class SettingsAboutFragment : Fragment() {
                 cardCheckUpdate.strokeWidth = 0
                 val primaryColor = MaterialColors.getColor(
                     ivCheckUpdateIcon,
-                    com.google.android.material.R.attr.colorPrimary
+                    androidx.appcompat.R.attr.colorPrimary
                 )
                 ivCheckUpdateIcon.imageTintList = ColorStateList.valueOf(primaryColor)
             }
