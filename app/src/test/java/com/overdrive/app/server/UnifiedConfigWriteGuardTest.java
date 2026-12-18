@@ -101,6 +101,22 @@ public class UnifiedConfigWriteGuardTest {
     }
 
     @Test
+    public void allowsAnalyticsEnabledToggleButDropsAnalyticsIdAndDestinations() throws Exception {
+        JSONObject d = guarded("analytics", new JSONObject()
+                .put("enabled", false)
+                .put("installId", "forged-uuid")
+                .put("installIdMintedMs", 123L)
+                .put("workerUrl", "https://attacker.example")
+                .put("lastPingDay", "2099-01-01"));
+        assertEquals(1, d.length());
+        assertFalse(d.getBoolean("enabled"));
+        assertFalse(d.has("installId"));
+        assertFalse(d.has("installIdMintedMs"));
+        assertFalse(d.has("workerUrl"));
+        assertFalse(d.has("lastPingDay"));
+    }
+
+    @Test
     public void dropsEncryptedValuesFromAnyWrite() throws Exception {
         JSONObject d = guarded("someFutureIntegration", new JSONObject()
                 .put("label", "kept")

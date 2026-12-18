@@ -3761,6 +3761,21 @@ object UnifiedConfigManager {
         return setNativeShell(JSONObject().put("screenshotPrivacyMode", enabled))
     }
 
+    /**
+     * Whether anonymous daily install counting (version, DiLink generation,
+     * selected vehicle model, Android SDK) is enabled. Defaults to true and
+     * can be toggled from the setup guide, native Privacy settings, or Web About.
+     */
+    @JvmStatic
+    fun isAnalyticsEnabled(): Boolean {
+        return loadConfig().optJSONObject("analytics")?.optBoolean("enabled", true) ?: true
+    }
+
+    @JvmStatic
+    fun setAnalyticsEnabled(enabled: Boolean): Boolean {
+        return updateSection("analytics", JSONObject().put("enabled", enabled))
+    }
+
 
     /**
      * If we're NOT the shell daemon, forward this write to the daemon over the

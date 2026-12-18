@@ -1,0 +1,1136 @@
+const DEFAULT_GITHUB_REPO = "komes2018/Overdrive-release-cn";
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_PING_BYTES = 2048;
+const MAX_RELEASE_BODY_CHARS = 4096;
+const COOKIE_NAME = "od_stats_token";
+
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const TAG_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const MODEL_RE = /^[a-z0-9._-]{1,48}$/;
+const DILINK_ALLOWLIST = new Set(["dilink3", "dilink4", "dilink5", "dilink100", "unknown"]);
+
+const VEHICLE_LABELS_ZH = {
+  unset: "未选择车型",
+  seal: "海豹 (Seal)",
+  atto3: "元 PLUS (Atto 3)",
+  "atto-3": "元 PLUS (Atto 3)",
+  atto3evo: "元 PLUS EVO",
+  "atto3-evo": "元 PLUS EVO",
+  atto2: "元 UP (Atto 2)",
+  "atto-2": "元 UP (Atto 2)",
+  atto1: "海鸥 / 元 (Atto 1)",
+  han: "汉 (Han)",
+  tang: "唐 (Tang)",
+  song: "宋 (Song)",
+  qin: "秦 (Qin)",
+  dolphin: "海豚 (Dolphin)",
+  seagull: "海鸥 (Seagull)",
+  sealion6: "海狮 06 / 宋 PLUS",
+  "sealion-6": "海狮 06 / 宋 PLUS",
+  sealion7: "海狮 07 EV",
+  "sealion-7": "海狮 07 EV",
+  sealu: "宋 PLUS EV (Seal U)",
+  "seal-u": "宋 PLUS EV (Seal U)",
+  sealudmi: "宋 PLUS DM-i (Seal U DM-i)",
+  "seal-u-dmi": "宋 PLUS DM-i (Seal U DM-i)",
+  destroyer: "驱逐舰 05 / 海豹 05 DM-i",
+  destroyer05: "驱逐舰 05",
+  king: "驱逐舰 05 (King)",
+  kinggs: "驱逐舰 05 (King GS)",
+  seal6ev: "海豹 06 EV",
+  "seal6-ev": "海豹 06 EV",
+  shark: "BYD SHARK",
+  m6: "BYD M6",
+};
+
+const DILINK_LABELS_ZH = {
+  dilink3: "DiLink 3.0",
+  dilink4: "DiLink 4.0",
+  dilink5: "DiLink 5.0",
+  dilink100: "DiLink 100",
+  unknown: "未知代际",
+};
+
+const ANDROID_SDK_LABELS = {
+  0: "未上报",
+  29: "Android 10 (API 29)",
+  30: "Android 11 (API 30)",
+  31: "Android 12 (API 31)",
+  32: "Android 12L (API 32)",
+  33: "Android 13 (API 33)",
+  34: "Android 14 (API 34)",
+  35: "Android 15 (API 35)",
+  36: "Android 16 (API 36)",
+};
+
+function utcDayString(date = new Date()) {
+  return date.toISOString().slice(0, 10);
+}
+
+function parseUtcDayMs(dayStr) {
+  const m = DAY_RE.exec(dayStr);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const ms = Date.UTC(y, mo - 1, d);
+  const check = new Date(ms);
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== mo - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return ms;
+}
+
+function shiftUtcDay(dayStr, deltaDays) {
+  const ms = parseUtcDayMs(dayStr);
+  if (ms === null) return utcDayString();
+  return new Date(ms + deltaDays * 86_400_000).toISOString().slice(0, 10);
+}
+
+function jsonResponse(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ...extraHeaders,
+    },
+  });
+}
+
+export function validatePingPayload(payload, now = new Date()) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { ok: false, error: "Request body must be a JSON object" };
+  }
+
+  const rawId = typeof payload.id === "string" ? payload.id.trim() : "";
+  if (!UUID_V4_RE.test(rawId)) {
+    return { ok: false, error: "Invalid UUID v4 install id" };
+  }
+  const id = rawId.toLowerCase();
+
+  const serverToday = utcDayString(now);
+  const serverTodayMs = parseUtcDayMs(serverToday);
+  let day = serverToday;
+  if (typeof payload.day === "string") {
+    const candidate = payload.day.trim();
+    const parsedMs = parseUtcDayMs(candidate);
+    if (parsedMs !== null && Math.abs(parsedMs - serverTodayMs) <= 86_400_000) {
+      day = candidate;
+    }
+  }
+
+  let ver = "";
+  if (typeof payload.ver === "string") {
+    const cleaned = payload.ver.trim().replace(/[^A-Za-z0-9._-]/g, "").slice(0, 40);
+    if (/^[A-Za-z0-9._-]{1,40}$/.test(cleaned)) {
+      ver = cleaned;
+    }
+  }
+
+  let dilinkGen = "";
+  if (typeof payload.dilinkGen === "string") {
+    const candidate = payload.dilinkGen.trim().toLowerCase();
+    if (DILINK_ALLOWLIST.has(candidate)) {
+      dilinkGen = candidate;
+    }
+  }
+
+  let vehicleModel = "";
+  if (typeof payload.vehicleModel === "string") {
+    const candidate = payload.vehicleModel.trim().toLowerCase();
+    if (MODEL_RE.test(candidate)) {
+      vehicleModel = candidate;
+    }
+  }
+
+  let androidSdk = 0;
+  if (payload.androidSdk !== undefined && payload.androidSdk !== null && payload.androidSdk !== "") {
+    const parsed = Number(payload.androidSdk);
+    if (Number.isFinite(parsed) && Math.trunc(parsed) > 0) {
+      androidSdk = Math.min(60, Math.max(21, Math.trunc(parsed)));
+    }
+  }
+
+  return {
+    ok: true,
+    data: { id, day, ver, dilinkGen, vehicleModel, androidSdk },
+  };
+}
+
+export function rewriteReleaseAssetsForR2(assets, tagName, r2PublicBaseUrl = "") {
+  if (!Array.isArray(assets)) return [];
+  const base = typeof r2PublicBaseUrl === "string" ? r2PublicBaseUrl.trim().replace(/\/+$/, "") : "";
+  const safeTag = typeof tagName === "string" ? tagName.trim() : "";
+
+  return assets
+    .filter((asset) => asset && typeof asset === "object")
+    .map((asset) => {
+      const name = typeof asset.name === "string" ? asset.name : "";
+      let downloadUrl = typeof asset.browser_download_url === "string" ? asset.browser_download_url : "";
+      if (base && safeTag && name.toLowerCase().endsWith(".apk")) {
+        downloadUrl = `${base}/${encodeURIComponent(safeTag)}/${encodeURIComponent(name)}`;
+      }
+      return {
+        name,
+        browser_download_url: downloadUrl,
+        size: Number.isFinite(Number(asset.size)) ? Number(asset.size) : 0,
+        updated_at: typeof asset.updated_at === "string" ? asset.updated_at : "",
+        content_type: typeof asset.content_type === "string" ? asset.content_type : "",
+      };
+    });
+}
+
+export function sanitizeRelease(rel, r2PublicBaseUrl = "") {
+  if (!rel || typeof rel !== "object") return null;
+  const tagName = typeof rel.tag_name === "string" ? rel.tag_name : "";
+  const rawBody = typeof rel.body === "string" ? rel.body : "";
+  return {
+    tag_name: tagName,
+    name: typeof rel.name === "string" ? rel.name : tagName,
+    draft: Boolean(rel.draft),
+    prerelease: Boolean(rel.prerelease),
+    published_at: typeof rel.published_at === "string" ? rel.published_at : "",
+    body: rawBody.length > MAX_RELEASE_BODY_CHARS ? rawBody.slice(0, MAX_RELEASE_BODY_CHARS) : rawBody,
+    assets: rewriteReleaseAssetsForR2(rel.assets, tagName, r2PublicBaseUrl),
+  };
+}
+
+export function pickLatestApkRelease(releases) {
+  if (!Array.isArray(releases)) return null;
+  const nonDrafts = releases.filter((rel) => rel && !rel.draft);
+  if (nonDrafts.length === 0) return null;
+  const withApk = nonDrafts.find(
+    (rel) =>
+      Array.isArray(rel.assets) &&
+      rel.assets.some((a) => typeof a?.name === "string" && a.name.toLowerCase().endsWith(".apk")),
+  );
+  return withApk || nonDrafts[0];
+}
+
+function applyR2BaseToRelease(rel, r2PublicBaseUrl) {
+  if (!rel) return rel;
+  const base = typeof r2PublicBaseUrl === "string" ? r2PublicBaseUrl.trim() : "";
+  if (!base) return rel;
+  return {
+    ...rel,
+    assets: rewriteReleaseAssetsForR2(rel.assets, rel.tag_name, base),
+  };
+}
+
+export function constantTimeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length === 0 || b.length === 0) {
+    return false;
+  }
+  const encoder = new TextEncoder();
+  const bytesA = encoder.encode(a);
+  const bytesB = encoder.encode(b);
+  const len = Math.max(bytesA.length, bytesB.length);
+  let diff = bytesA.length ^ bytesB.length;
+  for (let i = 0; i < len; i++) {
+    const x = i < bytesA.length ? bytesA[i] : 0;
+    const y = i < bytesB.length ? bytesB[i] : 0;
+    diff |= x ^ y;
+  }
+  return diff === 0;
+}
+
+export function parseAdminToken(request) {
+  const authHeader = request.headers.get("Authorization") || "";
+  const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  if (bearerMatch && bearerMatch[1].trim()) {
+    return { token: bearerMatch[1].trim(), source: "bearer" };
+  }
+
+  const cookieHeader = request.headers.get("Cookie") || "";
+  if (cookieHeader) {
+    const parts = cookieHeader.split(";");
+    for (const part of parts) {
+      const idx = part.indexOf("=");
+      if (idx <= 0) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      if (k === COOKIE_NAME && v) {
+        try {
+          return { token: decodeURIComponent(v), source: "cookie" };
+        } catch {
+          return { token: v, source: "cookie" };
+        }
+      }
+    }
+  }
+
+  if (request.method === "GET") {
+    try {
+      const url = new URL(request.url);
+      if (url.pathname === "/stats") {
+        const qToken = url.searchParams.get("token");
+        if (qToken && qToken.trim()) {
+          return { token: qToken.trim(), source: "query" };
+        }
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+
+  return null;
+}
+
+function buildAuthCookie(token, maxAgeSeconds = 2_592_000) {
+  const encoded = maxAgeSeconds > 0 ? encodeURIComponent(token) : "";
+  return `${COOKIE_NAME}=${encoded}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAgeSeconds}`;
+}
+
+async function readCacheRow(db, cacheKey) {
+  if (!db) return null;
+  try {
+    return await db
+      .prepare("SELECT cache_key, body, etag, updated_at FROM release_cache WHERE cache_key = ?1")
+      .bind(cacheKey)
+      .first();
+  } catch {
+    return null;
+  }
+}
+
+async function writeCacheRow(db, cacheKey, body, etag, updatedAt) {
+  if (!db) return;
+  try {
+    await db
+      .prepare(
+        `INSERT INTO release_cache (cache_key, body, etag, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(cache_key) DO UPDATE SET
+           body = excluded.body,
+           etag = excluded.etag,
+           updated_at = excluded.updated_at`,
+      )
+      .bind(cacheKey, body, etag || "", updatedAt)
+      .run();
+  } catch {
+    // Best-effort cache write
+  }
+}
+
+async function recordUpdateCheck(db, day, endpoint) {
+  if (!db) return;
+  try {
+    await db
+      .prepare(
+        `INSERT INTO daily_update_checks (day, endpoint, hits)
+         VALUES (?1, ?2, 1)
+         ON CONFLICT(day, endpoint) DO UPDATE SET hits = daily_update_checks.hits + 1`,
+      )
+      .bind(day, endpoint)
+      .run();
+  } catch {
+    // Best-effort counter update
+  }
+}
+
+async function fetchGithubJson(url, etag, fetchImpl = fetch) {
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "Overdrive-Edge/1.0",
+  };
+  if (etag) {
+    headers["If-None-Match"] = etag;
+  }
+  return fetchImpl(url, { headers });
+}
+
+async function getCachedReleases(env, nowMs = Date.now(), fetchImpl = fetch) {
+  const repo = (env.GITHUB_REPO || DEFAULT_GITHUB_REPO).trim();
+  const r2Base = env.R2_PUBLIC_BASE_URL || "";
+  const cacheKey = "releases_list";
+  const row = await readCacheRow(env.DB, cacheKey);
+
+  if (row && row.body && nowMs - Number(row.updated_at || 0) < CACHE_TTL_MS) {
+    try {
+      const parsed = JSON.parse(row.body);
+      return {
+        ok: true,
+        releases: parsed.map((rel) => applyR2BaseToRelease(rel, r2Base)),
+        cacheStatus: "HIT-D1",
+      };
+    } catch {
+      // Fall through to refresh
+    }
+  }
+
+  const upstreamUrl = `https://api.github.com/repos/${repo}/releases?per_page=100`;
+  try {
+    const resp = await fetchGithubJson(upstreamUrl, row?.etag || "", fetchImpl);
+    if (resp.status === 304 && row?.body) {
+      await writeCacheRow(env.DB, cacheKey, row.body, row.etag || "", nowMs);
+      const parsed = JSON.parse(row.body);
+      return {
+        ok: true,
+        releases: parsed.map((rel) => applyR2BaseToRelease(rel, r2Base)),
+        cacheStatus: "REVALIDATED-304",
+      };
+    }
+    if (resp.ok) {
+      const rawList = await resp.json();
+      const sanitized = Array.isArray(rawList)
+        ? rawList.filter((r) => r && !r.draft).map((r) => sanitizeRelease(r, ""))
+        : [];
+      const newEtag = resp.headers.get("ETag") || "";
+      await writeCacheRow(env.DB, cacheKey, JSON.stringify(sanitized), newEtag, nowMs);
+      return {
+        ok: true,
+        releases: sanitized.map((rel) => applyR2BaseToRelease(rel, r2Base)),
+        cacheStatus: "MISS",
+      };
+    }
+  } catch {
+    // Fall back to stale D1 cache if available
+  }
+
+  if (row && row.body) {
+    try {
+      const parsed = JSON.parse(row.body);
+      return {
+        ok: true,
+        releases: parsed.map((rel) => applyR2BaseToRelease(rel, r2Base)),
+        cacheStatus: "STALE-D1",
+      };
+    } catch {
+      // ignore corrupted cache
+    }
+  }
+
+  return { ok: false, status: 502, error: "Upstream GitHub releases unavailable" };
+}
+
+async function getCachedTagRelease(tag, env, nowMs = Date.now(), fetchImpl = fetch) {
+  const listResult = await getCachedReleases(env, nowMs, fetchImpl);
+  if (listResult.ok) {
+    const found = listResult.releases.find((r) => r && r.tag_name === tag);
+    if (found) {
+      return { ok: true, release: found, cacheStatus: listResult.cacheStatus };
+    }
+  }
+
+  const repo = (env.GITHUB_REPO || DEFAULT_GITHUB_REPO).trim();
+  const r2Base = env.R2_PUBLIC_BASE_URL || "";
+  const cacheKey = `tag:${tag}`;
+  const row = await readCacheRow(env.DB, cacheKey);
+
+  if (row && row.body && nowMs - Number(row.updated_at || 0) < CACHE_TTL_MS) {
+    try {
+      return {
+        ok: true,
+        release: applyR2BaseToRelease(JSON.parse(row.body), r2Base),
+        cacheStatus: "HIT-D1",
+      };
+    } catch {
+      // fall through
+    }
+  }
+
+  const upstreamUrl = `https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`;
+  try {
+    const resp = await fetchGithubJson(upstreamUrl, row?.etag || "", fetchImpl);
+    if (resp.status === 304 && row?.body) {
+      await writeCacheRow(env.DB, cacheKey, row.body, row.etag || "", nowMs);
+      return {
+        ok: true,
+        release: applyR2BaseToRelease(JSON.parse(row.body), r2Base),
+        cacheStatus: "REVALIDATED-304",
+      };
+    }
+    if (resp.status === 404) {
+      return { ok: false, status: 404, error: `Release tag not found: ${tag}` };
+    }
+    if (resp.ok) {
+      const rawRel = await resp.json();
+      if (!rawRel || rawRel.draft) {
+        return { ok: false, status: 404, error: `Release tag not found: ${tag}` };
+      }
+      const sanitized = sanitizeRelease(rawRel, "");
+      const newEtag = resp.headers.get("ETag") || "";
+      await writeCacheRow(env.DB, cacheKey, JSON.stringify(sanitized), newEtag, nowMs);
+      return {
+        ok: true,
+        release: applyR2BaseToRelease(sanitized, r2Base),
+        cacheStatus: "MISS",
+      };
+    }
+  } catch {
+    // fall back to stale cache if available
+  }
+
+  if (row && row.body) {
+    try {
+      return {
+        ok: true,
+        release: applyR2BaseToRelease(JSON.parse(row.body), r2Base),
+        cacheStatus: "STALE-D1",
+      };
+    } catch {
+      // ignore
+    }
+  }
+
+  return { ok: false, status: 502, error: "Upstream GitHub release tag unavailable" };
+}
+
+function normalizeDaysParam(rawDays) {
+  const n = Number(rawDays);
+  if (n === 7 || n === 30 || n === 90) return n;
+  return 30;
+}
+
+async function queryStatsPayload(db, daysParam, now = new Date()) {
+  const days = normalizeDaysParam(daysParam);
+  const today = utcDayString(now);
+  const yesterday = shiftUtcDay(today, -1);
+  const start7 = shiftUtcDay(today, -6);
+  const start30 = shiftUtcDay(today, -29);
+  const trendStart = shiftUtcDay(today, -(days - 1));
+
+  const [
+    todayDauRow,
+    yesterdayDauRow,
+    wau7Row,
+    mau30Row,
+    totalInstallsRow,
+    todayChecksRow,
+    dauRowsRes,
+    newRowsRes,
+    checkRowsRes,
+    verRowsRes,
+    dilinkRowsRes,
+    modelRowsRes,
+    sdkRowsRes,
+  ] = await Promise.all([
+    db.prepare("SELECT COUNT(*) AS c FROM daily_pings WHERE day = ?1").bind(today).first(),
+    db.prepare("SELECT COUNT(*) AS c FROM daily_pings WHERE day = ?1").bind(yesterday).first(),
+    db.prepare("SELECT COUNT(DISTINCT install_id) AS c FROM daily_pings WHERE day >= ?1").bind(start7).first(),
+    db.prepare("SELECT COUNT(DISTINCT install_id) AS c FROM daily_pings WHERE day >= ?1").bind(start30).first(),
+    db.prepare("SELECT COUNT(DISTINCT install_id) AS c FROM daily_pings").bind().first(),
+    db.prepare("SELECT COALESCE(SUM(hits), 0) AS c FROM daily_update_checks WHERE day = ?1").bind(today).first(),
+    db
+      .prepare("SELECT day, COUNT(*) AS dau FROM daily_pings WHERE day >= ?1 GROUP BY day ORDER BY day ASC")
+      .bind(trendStart)
+      .all(),
+    db
+      .prepare(
+        `SELECT first_day AS day, COUNT(*) AS new_installs
+         FROM (SELECT install_id, MIN(day) AS first_day FROM daily_pings GROUP BY install_id HAVING first_day >= ?1)
+         GROUP BY first_day`,
+      )
+      .bind(trendStart)
+      .all(),
+    db
+      .prepare("SELECT day, COALESCE(SUM(hits), 0) AS hits FROM daily_update_checks WHERE day >= ?1 GROUP BY day")
+      .bind(trendStart)
+      .all(),
+    db
+      .prepare(
+        `WITH latest AS (
+           SELECT install_id, ver, ROW_NUMBER() OVER (PARTITION BY install_id ORDER BY day DESC) AS rn
+           FROM daily_pings WHERE day >= ?1
+         )
+         SELECT CASE WHEN ver = '' THEN 'unknown' ELSE ver END AS key, COUNT(*) AS count
+         FROM latest WHERE rn = 1 GROUP BY key ORDER BY count DESC, key ASC LIMIT 20`,
+      )
+      .bind(trendStart)
+      .all(),
+    db
+      .prepare(
+        `WITH latest AS (
+           SELECT install_id, dilink_gen, ROW_NUMBER() OVER (PARTITION BY install_id ORDER BY day DESC) AS rn
+           FROM daily_pings WHERE day >= ?1
+         )
+         SELECT CASE WHEN dilink_gen = '' THEN 'unknown' ELSE dilink_gen END AS key, COUNT(*) AS count
+         FROM latest WHERE rn = 1 GROUP BY key ORDER BY count DESC, key ASC`,
+      )
+      .bind(trendStart)
+      .all(),
+    db
+      .prepare(
+        `WITH latest AS (
+           SELECT install_id, vehicle_model, ROW_NUMBER() OVER (PARTITION BY install_id ORDER BY day DESC) AS rn
+           FROM daily_pings WHERE day >= ?1
+         )
+         SELECT CASE WHEN vehicle_model = '' THEN 'unset' ELSE vehicle_model END AS key, COUNT(*) AS count
+         FROM latest WHERE rn = 1 GROUP BY key ORDER BY count DESC, key ASC LIMIT 30`,
+      )
+      .bind(trendStart)
+      .all(),
+    db
+      .prepare(
+        `WITH latest AS (
+           SELECT install_id, android_sdk, ROW_NUMBER() OVER (PARTITION BY install_id ORDER BY day DESC) AS rn
+           FROM daily_pings WHERE day >= ?1
+         )
+         SELECT android_sdk AS key, COUNT(*) AS count
+         FROM latest WHERE rn = 1 GROUP BY key ORDER BY count DESC, key DESC`,
+      )
+      .bind(trendStart)
+      .all(),
+  ]);
+
+  const dauMap = new Map((dauRowsRes?.results || []).map((r) => [r.day, Number(r.dau || 0)]));
+  const newMap = new Map((newRowsRes?.results || []).map((r) => [r.day, Number(r.new_installs || 0)]));
+  const checkMap = new Map((checkRowsRes?.results || []).map((r) => [r.day, Number(r.hits || 0)]));
+
+  const dailyTrend = [];
+  for (let i = 0; i < days; i++) {
+    const day = shiftUtcDay(trendStart, i);
+    dailyTrend.push({
+      day,
+      dau: dauMap.get(day) || 0,
+      newInstalls: newMap.get(day) || 0,
+      updateChecks: checkMap.get(day) || 0,
+    });
+  }
+
+  const normalizeRows = (res, labelFn) =>
+    (res?.results || []).map((r) => {
+      const key = r.key === null || r.key === undefined ? "" : String(r.key);
+      return {
+        key,
+        label: labelFn ? labelFn(key) : key,
+        count: Number(r.count || 0),
+      };
+    });
+
+  return {
+    generatedAt: now.toISOString(),
+    windowDays: days,
+    today,
+    kpis: {
+      todayDau: Number(todayDauRow?.c || 0),
+      yesterdayDau: Number(yesterdayDauRow?.c || 0),
+      wau7: Number(wau7Row?.c || 0),
+      mau30: Number(mau30Row?.c || 0),
+      totalUniqueInstalls: Number(totalInstallsRow?.c || 0),
+      todayUpdateChecks: Number(todayChecksRow?.c || 0),
+    },
+    dailyTrend,
+    byVersion: normalizeRows(verRowsRes, (k) => (k === "unknown" ? "未知版本" : k)),
+    byDilinkGen: normalizeRows(dilinkRowsRes, (k) => DILINK_LABELS_ZH[k] || k),
+    byVehicleModel: normalizeRows(modelRowsRes, (k) => VEHICLE_LABELS_ZH[k] || k),
+    byAndroidSdk: normalizeRows(sdkRowsRes, (k) => ANDROID_SDK_LABELS[Number(k)] || `Android API ${k}`),
+  };
+}
+
+function renderLoginHtml(errorMessage = "") {
+  const errBanner = errorMessage
+    ? `<div class="err">${errorMessage}</div>`
+    : "";
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>OverDrive 装车统计 — 登录</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f7f9; --card: #ffffff; --text: #111827; --muted: #6b7280;
+      --border: #e5e7eb; --primary: #00876c; --err-bg: #fef2f2; --err-fg: #b91c1c;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1116; --card: #131c24; --text: #f3f4f6; --muted: #9ca3af;
+        --border: #243240; --primary: #10b981; --err-bg: #3b1219; --err-fg: #fca5a5;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg); color: var(--text);
+    }
+    .box {
+      width: 100%; max-width: 380px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 28px; box-shadow: 0 12px 32px rgba(0,0,0,0.08);
+    }
+    h1 { margin: 0 0 8px; font-size: 20px; }
+    p { margin: 0 0 18px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+    .err {
+      margin-bottom: 14px; padding: 10px 12px; border-radius: 10px; font-size: 13px;
+      background: var(--err-bg); color: var(--err-fg);
+    }
+    input[type="password"] {
+      width: 100%; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--border);
+      background: transparent; color: var(--text); font-size: 14px; margin-bottom: 14px;
+    }
+    button {
+      width: 100%; padding: 11px 16px; border: 0; border-radius: 10px; cursor: pointer;
+      background: var(--primary); color: #fff; font-size: 14px; font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <form class="box" method="POST" action="/stats/login">
+    <h1>OverDrive 装车统计看板</h1>
+    <p>请输入管理员访问令牌（ADMIN_TOKEN）以查看聚合统计数据。</p>
+    ${errBanner}
+    <input type="password" name="token" placeholder="粘贴 ADMIN_TOKEN" autocomplete="current-password" required autofocus />
+    <button type="submit">登录看板</button>
+  </form>
+</body>
+</html>`;
+}
+
+export function renderDashboardHtml() {
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>OverDrive 国内版装车与活跃统计看板</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f6f8; --card: #ffffff; --text: #111827; --muted: #6b7280;
+      --border: #e5e7eb; --primary: #00876c; --accent: #3b82f6; --bar-bg: #e5e7eb;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1116; --card: #131c24; --text: #f3f4f6; --muted: #9ca3af;
+        --border: #23303d; --primary: #10b981; --accent: #60a5fa; --bar-bg: #1f2d3a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px 16px 40px; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0; font-size: 22px; }
+    .sub { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      padding: 7px 13px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 13px; cursor: pointer;
+    }
+    .btn.active { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+    .kpis {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .kpi-val { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .chart-card { margin-bottom: 18px; }
+    .card-head {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;
+      gap: 8px; flex-wrap: wrap;
+    }
+    .card-title { font-size: 15px; font-weight: 600; margin: 0; }
+    .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
+    .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+    svg.trend { width: 100%; height: 220px; display: block; overflow: visible; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
+    .bar-list { display: flex; flex-direction: column; gap: 10px; }
+    .bar-row { font-size: 13px; }
+    .bar-meta { display: flex; justify-content: space-between; margin-bottom: 4px; gap: 8px; }
+    .bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bar-count { color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    .bar-track { height: 8px; border-radius: 999px; background: var(--bar-bg); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; background: var(--primary); }
+    .empty { font-size: 13px; color: var(--muted); padding: 14px 0; }
+    footer {
+      margin-top: 22px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--card); font-size: 12px; color: var(--muted);
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>OverDrive 国内版装车统计看板</h1>
+        <p class="sub" id="metaLine">正在加载统计数据…</p>
+      </div>
+      <div class="actions">
+        <button class="btn" data-days="7" onclick="setDays(7)">近 7 天</button>
+        <button class="btn active" data-days="30" onclick="setDays(30)">近 30 天</button>
+        <button class="btn" data-days="90" onclick="setDays(90)">近 90 天</button>
+        <button class="btn" onclick="loadStats()">刷新</button>
+        <form method="POST" action="/stats/logout" style="margin:0">
+          <button class="btn" type="submit">退出登录</button>
+        </form>
+      </div>
+    </header>
+
+    <section class="kpis">
+      <div class="card"><div class="kpi-label">今日日活 (DAU)</div><div class="kpi-val" id="kToday">—</div><div class="kpi-sub" id="kYesterday">昨日: —</div></div>
+      <div class="card"><div class="kpi-label">7 日活跃 (WAU)</div><div class="kpi-val" id="kWau">—</div><div class="kpi-sub">近 7 天去重安装</div></div>
+      <div class="card"><div class="kpi-label">30 日月活 (MAU)</div><div class="kpi-val" id="kMau">—</div><div class="kpi-sub">近 30 天去重安装</div></div>
+      <div class="card"><div class="kpi-label">累计装车 (去重)</div><div class="kpi-val" id="kTotal">—</div><div class="kpi-sub">历史去重匿名 ID</div></div>
+      <div class="card"><div class="kpi-label">今日更新检查</div><div class="kpi-val" id="kChecks">—</div><div class="kpi-sub">代理清单请求次数</div></div>
+    </section>
+
+    <section class="card chart-card">
+      <div class="card-head">
+        <h2 class="card-title">每日活跃与新增趋势 (UTC)</h2>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--primary)"></i>日活 (DAU)</span>
+          <span><i class="dot" style="background:var(--accent)"></i>当日新增</span>
+        </div>
+      </div>
+      <svg class="trend" id="trendSvg" viewBox="0 0 800 220" preserveAspectRatio="none"></svg>
+    </section>
+
+    <section class="grid-2">
+      <div class="card"><div class="card-head"><h2 class="card-title">应用版本分布</h2></div><div id="listVer" class="bar-list"></div></div>
+      <div class="card"><div class="card-head"><h2 class="card-title">DiLink 车机代际分布</h2></div><div id="listDilink" class="bar-list"></div></div>
+      <div class="card"><div class="card-head"><h2 class="card-title">比亚迪车型分布</h2></div><div id="listModel" class="bar-list"></div></div>
+      <div class="card"><div class="card-head"><h2 class="card-title">Android 系统版本分布</h2></div><div id="listSdk" class="bar-list"></div></div>
+    </section>
+
+    <footer>
+      <span>零 PII · 仅统计 180 天轮换随机 ID 与低基数适配元数据，不存 IP / VIN / 位置</span>
+      <span id="footUpdated">overdrive.komes2018.cloud</span>
+    </footer>
+  </div>
+
+  <script>
+    let currentDays = 30;
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    function setDays(d) {
+      currentDays = d;
+      document.querySelectorAll('[data-days]').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.days) === d);
+      });
+      loadStats();
+    }
+    function renderBars(elId, rows) {
+      const el = document.getElementById(elId);
+      if (!rows || rows.length === 0) {
+        el.innerHTML = '<div class="empty">暂无数据</div>';
+        return;
+      }
+      const total = rows.reduce((s, r) => s + Number(r.count || 0), 0) || 1;
+      const max = Math.max(...rows.map((r) => Number(r.count || 0)), 1);
+      el.innerHTML = rows.map((r) => {
+        const pct = Math.round((Number(r.count) / total) * 100);
+        const w = Math.max(2, Math.round((Number(r.count) / max) * 100));
+        return '<div class="bar-row">' +
+          '<div class="bar-meta"><span class="bar-name">' + esc(r.label || r.key) + '</span>' +
+          '<span class="bar-count">' + r.count + ' (' + pct + '%)</span></div>' +
+          '<div class="bar-track"><div class="bar-fill" style="width:' + w + '%"></div></div>' +
+        '</div>';
+      }).join('');
+    }
+    function renderTrend(series) {
+      const svg = document.getElementById('trendSvg');
+      if (!series || series.length === 0) { svg.innerHTML = ''; return; }
+      const W = 800, H = 220, padL = 34, padR = 12, padT = 14, padB = 26;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const maxV = Math.max(1, ...series.map((p) => Math.max(p.dau, p.newInstalls)));
+      const x = (i) => padL + (series.length === 1 ? plotW / 2 : (i / (series.length - 1)) * plotW);
+      const y = (v) => padT + plotH - (v / maxV) * plotH;
+      const dauPts = series.map((p, i) => x(i).toFixed(1) + ',' + y(p.dau).toFixed(1)).join(' ');
+      const newPts = series.map((p, i) => x(i).toFixed(1) + ',' + y(p.newInstalls).toFixed(1)).join(' ');
+      const firstDay = series[0].day.slice(5);
+      const midDay = series[Math.floor(series.length / 2)].day.slice(5);
+      const lastDay = series[series.length - 1].day.slice(5);
+      svg.innerHTML =
+        '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="var(--border)" />' +
+        '<line x1="' + padL + '" y1="' + padT + '" x2="' + (W - padR) + '" y2="' + padT + '" stroke="var(--border)" stroke-dasharray="4 4" />' +
+        '<text x="4" y="' + (padT + 9) + '" fill="var(--muted)" font-size="11">' + maxV + '</text>' +
+        '<text x="4" y="' + (padT + plotH) + '" fill="var(--muted)" font-size="11">0</text>' +
+        '<text x="' + padL + '" y="' + (H - 6) + '" fill="var(--muted)" font-size="11">' + esc(firstDay) + '</text>' +
+        '<text x="' + (padL + plotW / 2 - 16) + '" y="' + (H - 6) + '" fill="var(--muted)" font-size="11">' + esc(midDay) + '</text>' +
+        '<text x="' + (W - padR - 36) + '" y="' + (H - 6) + '" fill="var(--muted)" font-size="11">' + esc(lastDay) + '</text>' +
+        '<polyline fill="none" stroke="var(--primary)" stroke-width="2.5" points="' + dauPts + '" />' +
+        '<polyline fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 3" points="' + newPts + '" />';
+    }
+    async function loadStats() {
+      const resp = await fetch('/api/stats?days=' + currentDays, { cache: 'no-store' });
+      if (resp.status === 401) { location.reload(); return; }
+      const d = await resp.json();
+      document.getElementById('kToday').textContent = d.kpis.todayDau;
+      document.getElementById('kYesterday').textContent = '昨日: ' + d.kpis.yesterdayDau;
+      document.getElementById('kWau').textContent = d.kpis.wau7;
+      document.getElementById('kMau').textContent = d.kpis.mau30;
+      document.getElementById('kTotal').textContent = d.kpis.totalUniqueInstalls;
+      document.getElementById('kChecks').textContent = d.kpis.todayUpdateChecks;
+      document.getElementById('metaLine').textContent = '统计日期 (UTC): ' + d.today + ' · 窗口: 近 ' + d.windowDays + ' 天';
+      document.getElementById('footUpdated').textContent = '生成时间: ' + d.generatedAt;
+      renderTrend(d.dailyTrend);
+      renderBars('listVer', d.byVersion);
+      renderBars('listDilink', d.byDilinkGen);
+      renderBars('listModel', d.byVehicleModel);
+      renderBars('listSdk', d.byAndroidSdk);
+    }
+    loadStats();
+  </script>
+</body>
+</html>`;
+}
+
+async function handleStatsAuth(request, env) {
+  const adminToken = typeof env.ADMIN_TOKEN === "string" ? env.ADMIN_TOKEN.trim() : "";
+  if (!adminToken) {
+    return { authorized: false, status: 503, reason: "ADMIN_TOKEN not configured" };
+  }
+  const parsed = parseAdminToken(request);
+  if (!parsed || !constantTimeEqual(parsed.token, adminToken)) {
+    return { authorized: false, status: 401, reason: "Unauthorized" };
+  }
+  return { authorized: true, token: parsed.token, source: parsed.source };
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const method = request.method.toUpperCase();
+    const repo = (env.GITHUB_REPO || DEFAULT_GITHUB_REPO).trim();
+
+    if ((path === "/" || path === "/health") && method === "GET") {
+      return jsonResponse({
+        ok: true,
+        service: "overdrive-edge",
+        repo,
+        endpoints: ["/ping", "/releases", "/releases/latest", "/releases/tags/:tag", "/stats"],
+      });
+    }
+
+    if (path === "/ping") {
+      if (method !== "POST") {
+        return jsonResponse({ error: "Method Not Allowed" }, 405);
+      }
+      const contentLength = Number(request.headers.get("Content-Length") || "0");
+      if (Number.isFinite(contentLength) && contentLength > MAX_PING_BYTES) {
+        return jsonResponse({ error: "Payload too large" }, 413);
+      }
+      const rawText = await request.text();
+      if (new TextEncoder().encode(rawText).length > MAX_PING_BYTES) {
+        return jsonResponse({ error: "Payload too large" }, 413);
+      }
+      let body;
+      try {
+        body = JSON.parse(rawText);
+      } catch {
+        return jsonResponse({ error: "Invalid JSON" }, 400);
+      }
+      const now = new Date();
+      const validated = validatePingPayload(body, now);
+      if (!validated.ok) {
+        return jsonResponse({ error: validated.error }, 400);
+      }
+      const { id, day, ver, dilinkGen, vehicleModel, androidSdk } = validated.data;
+      if (!env.DB) {
+        return jsonResponse({ error: "D1 binding missing" }, 500);
+      }
+      await env.DB.prepare(
+        `INSERT INTO daily_pings (day, install_id, ver, dilink_gen, vehicle_model, android_sdk, first_seen_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(day, install_id) DO UPDATE SET
+           ver = CASE WHEN excluded.ver != '' THEN excluded.ver ELSE daily_pings.ver END,
+           dilink_gen = CASE WHEN excluded.dilink_gen != '' THEN excluded.dilink_gen ELSE daily_pings.dilink_gen END,
+           vehicle_model = CASE WHEN excluded.vehicle_model != '' THEN excluded.vehicle_model ELSE daily_pings.vehicle_model END,
+           android_sdk = CASE WHEN excluded.android_sdk > 0 THEN excluded.android_sdk ELSE daily_pings.android_sdk END`,
+      )
+        .bind(day, id, ver, dilinkGen, vehicleModel, androidSdk, now.toISOString())
+        .run();
+
+      return new Response(null, { status: 204 });
+    }
+
+    if (path === "/releases" && method === "GET") {
+      const today = utcDayString();
+      const result = await getCachedReleases(env);
+      if (!result.ok) {
+        return jsonResponse({ error: result.error }, result.status || 502);
+      }
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(recordUpdateCheck(env.DB, today, "releases"));
+      } else {
+        await recordUpdateCheck(env.DB, today, "releases");
+      }
+      return jsonResponse(result.releases, 200, {
+        "Cache-Control": "public, max-age=60",
+        "X-Cache": result.cacheStatus,
+      });
+    }
+
+    if (path === "/releases/latest" && method === "GET") {
+      const today = utcDayString();
+      const result = await getCachedReleases(env);
+      if (!result.ok) {
+        return jsonResponse({ error: result.error }, result.status || 502);
+      }
+      const latest = pickLatestApkRelease(result.releases);
+      if (!latest) {
+        return jsonResponse({ error: "No release found" }, 404);
+      }
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(recordUpdateCheck(env.DB, today, "latest"));
+      } else {
+        await recordUpdateCheck(env.DB, today, "latest");
+      }
+      return jsonResponse(latest, 200, {
+        "Cache-Control": "public, max-age=60",
+        "X-Cache": result.cacheStatus,
+      });
+    }
+
+    if (path.startsWith("/releases/tags/") && method === "GET") {
+      const rawTag = path.slice("/releases/tags/".length);
+      let tag = "";
+      try {
+        tag = decodeURIComponent(rawTag);
+      } catch {
+        return jsonResponse({ error: "Invalid tag encoding" }, 400);
+      }
+      if (!TAG_RE.test(tag)) {
+        return jsonResponse({ error: "Invalid tag format" }, 400);
+      }
+      const today = utcDayString();
+      const result = await getCachedTagRelease(tag, env);
+      if (!result.ok) {
+        return jsonResponse({ error: result.error }, result.status || 502);
+      }
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(recordUpdateCheck(env.DB, today, "tag"));
+      } else {
+        await recordUpdateCheck(env.DB, today, "tag");
+      }
+      return jsonResponse(result.release, 200, {
+        "Cache-Control": "public, max-age=60",
+        "X-Cache": result.cacheStatus,
+      });
+    }
+
+    if (path === "/stats/login" && method === "POST") {
+      const adminToken = typeof env.ADMIN_TOKEN === "string" ? env.ADMIN_TOKEN.trim() : "";
+      const contentType = (request.headers.get("Content-Type") || "").toLowerCase();
+      let candidate = "";
+      if (contentType.includes("application/json")) {
+        try {
+          const parsed = await request.json();
+          candidate = typeof parsed?.token === "string" ? parsed.token.trim() : "";
+        } catch {
+          candidate = "";
+        }
+      } else {
+        const text = await request.text();
+        const params = new URLSearchParams(text);
+        candidate = (params.get("token") || "").trim();
+      }
+      if (!adminToken || !constantTimeEqual(candidate, adminToken)) {
+        if (contentType.includes("application/json")) {
+          return jsonResponse({ error: "Unauthorized" }, 401, { "Cache-Control": "no-store" });
+        }
+        return new Response(renderLoginHtml("访问令牌错误，请重试。"), {
+          status: 401,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Robots-Tag": "noindex, nofollow",
+          },
+        });
+      }
+      const cookie = buildAuthCookie(candidate);
+      if (contentType.includes("application/json")) {
+        return jsonResponse({ ok: true }, 200, {
+          "Set-Cookie": cookie,
+          "Cache-Control": "no-store",
+        });
+      }
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: "/stats",
+          "Set-Cookie": cookie,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    if (path === "/stats/logout" && method === "POST") {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: "/stats",
+          "Set-Cookie": buildAuthCookie("", 0),
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    if (path === "/api/stats" && method === "GET") {
+      const auth = await handleStatsAuth(request, env);
+      if (!auth.authorized) {
+        return jsonResponse({ error: auth.reason }, auth.status, {
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+        });
+      }
+      if (!env.DB) {
+        return jsonResponse({ error: "D1 binding missing" }, 500);
+      }
+      const data = await queryStatsPayload(env.DB, url.searchParams.get("days"));
+      return jsonResponse(data, 200, {
+        "Cache-Control": "no-store",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Referrer-Policy": "no-referrer",
+      });
+    }
+
+    if (path === "/stats" && method === "GET") {
+      const auth = await handleStatsAuth(request, env);
+      if (!auth.authorized) {
+        return new Response(renderLoginHtml(), {
+          status: auth.status,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Robots-Tag": "noindex, nofollow",
+            "Referrer-Policy": "no-referrer",
+          },
+        });
+      }
+      if (auth.source === "query") {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: "/stats",
+            "Set-Cookie": buildAuthCookie(auth.token),
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+          },
+        });
+      }
+      return new Response(renderDashboardHtml(), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+          "Referrer-Policy": "no-referrer",
+        },
+      });
+    }
+
+    return jsonResponse({ error: "Not Found" }, 404);
+  },
+};

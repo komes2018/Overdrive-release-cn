@@ -232,6 +232,10 @@ jobs:
           --tests "com.overdrive.app.daemon.AccPowerLevelPolicyTest"
           --tests "com.overdrive.app.surveillance.HardwareEventRecorderGpuLateResourceCleanupContractTest"
           --tests "com.overdrive.app.trips.TripCompletedNotificationTest"
+          --tests "com.overdrive.app.analytics.AnalyticsPingerContractTest"
+          --tests "com.overdrive.app.updater.AppUpdaterProxyFallbackTest"
+          --tests "com.overdrive.app.server.UnifiedConfigWriteGuardTest"
+          --tests "com.overdrive.app.server.UnifiedConfigRedactionTest"
           --stacktrace --no-daemon
 
       - name: Run Web JS Asset & Harness Checks
@@ -247,6 +251,8 @@ jobs:
           node --check app/src/main/assets/web/shared/recording.js
           node --check app/src/main/assets/web/shared/app-shell.js
           node --check app/src/main/assets/web/shared/update-flow.js
+          node --check edge-worker/src/worker.js
+          node --test edge-worker/test/worker.test.mjs
           node app/src/test/js/events_delete_front_harness.js
           node app/src/test/js/events_video_error_harness.js
           node app/src/test/js/charging_behavior_harness.js

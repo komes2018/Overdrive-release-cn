@@ -185,6 +185,22 @@ public class UnifiedConfigRedactionTest {
     }
 
     @Test
+    public void stripsAnalyticsInstallIdWhileKeepingEnabledToggle() throws Exception {
+        JSONObject c = new JSONObject();
+        c.put("analytics", new JSONObject()
+                .put("enabled", true)
+                .put("installId", "550e8400-e29b-41d4-a716-446655440000")
+                .put("installIdMintedMs", 1765400000000L));
+
+        QualitySettingsApiHandler.redactSecrets(c);
+
+        JSONObject analytics = c.getJSONObject("analytics");
+        assertTrue(analytics.getBoolean("enabled"));
+        assertFalse("analytics.installId leaked", analytics.has("installId"));
+        assertFalse("analytics.installIdMintedMs leaked", analytics.has("installIdMintedMs"));
+    }
+
+    @Test
     public void stripsEncryptedValuesInAnySectionAtAnyDepth() throws Exception {
         JSONObject c = new JSONObject();
         JSONObject inner = new JSONObject();

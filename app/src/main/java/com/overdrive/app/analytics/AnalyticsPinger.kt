@@ -1,6 +1,10 @@
 package com.overdrive.app.analytics
 
+import android.os.Build
+import com.overdrive.app.camera.DiLink100Platform
+import com.overdrive.app.camera.dilink5.DiLink5Platform
 import com.overdrive.app.config.UnifiedConfigManager
+import com.overdrive.app.config.VehicleModelSelection
 import com.overdrive.app.logging.DaemonLogger
 import com.overdrive.app.updater.AppUpdater
 import okhttp3.MediaType.Companion.toMediaType
@@ -16,23 +20,31 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Fire-and-forget daily "this install is active" ping for the privacy-preserving
- * DAU/MAU counter (analytics-edge). Daemon-side; called from a scheduled tick in
+ * DAU/MAU counter (edge-worker). Daemon-side; called from a scheduled tick in
  * [com.overdrive.app.daemon.CameraDaemon].
  *
- * ## Contract (must match analytics-edge/src/worker.ts)
- *   POST /ping  { "id": "<rotating install uuid>", "day": "YYYY-MM-DD", "ver": "alpha-v30.5" }
- *     → 204. Records (day, id) once (idempotent on the (day,id) PK).
+ * ## Contract (must match edge-worker/src/worker.js)
+ *   POST /ping
+ *     {
+ *       "id": "<180-day rotating random UUID>",
+ *       "day": "YYYY-MM-DD",
+ *       "ver": "alpha-v50.1.0",
+ *       "dilinkGen": "dilink3|dilink4|dilink5|dilink100",
+ *       "vehicleModel": "sealudmi",
+ *       "androidSdk": 30
+ *     }
+ *     → 204. Records (day, id) once (idempotent on the (day, id) PK).
  *
  * ## Privacy / minimalism
  *   - The id is [AnalyticsId] — a rotating anonymous install UUID, NOT device data.
- *   - The ONLY other fields are the calendar day and the app version label. No IP
- *     is sent by us (Cloudflare sees the TLS peer as any HTTPS call does, and the
- *     Worker stores none); no location, no device identifiers.
+ *   - Only low-cardinality compatibility metadata is sent (version, DiLink gen,
+ *     user/verified vehicle model, Android API level). No VIN, IMEI, serial,
+ *     location, or client IP is ever sent or persisted.
  *   - At most ONE ping per install per UTC day (guarded by `analytics.lastPingDay`
  *     in UnifiedConfig). Same-day repeats are also no-ops server-side (PK), so this
  *     guard is purely to save the network round-trip, not for correctness.
- *   - Honors an `analytics.enabled` kill-switch (default true): a single flag lets
- *     a user, or you (remotely, no rebuild), disable the whole feature.
+ *   - Honors an `analytics.enabled` kill-switch (default true), exposed in the
+ *     setup guide, native Privacy settings, and Web About page.
  *
  * Never throws to the caller — analytics must never affect app behavior. All
  * failures (offline, proxy down, bad URL, HTTP error) are swallowed; the day guard
@@ -45,8 +57,10 @@ object AnalyticsPinger {
     private const val KEY_WORKER_URL = "workerUrl"
     private const val KEY_LAST_PING_DAY = "lastPingDay"
 
-    /** Project default backend. A self-hoster overrides `analytics.workerUrl`. */
-    private const val DEFAULT_WORKER_URL = "https://analytics-edge.yash321sri.workers.dev"
+    private const val LEGACY_UPSTREAM_WORKER_URL = "https://analytics-edge.yash321sri.workers.dev"
+
+    /** Project default CN backend. A self-hoster can override `analytics.workerUrl`. */
+    const val DEFAULT_WORKER_URL = "https://overdrive.komes2018.cloud"
 
     private val logger = DaemonLogger.getInstance("Analytics/Ping")
     private val JSON = "application/json; charset=utf-8".toMediaType()
@@ -59,15 +73,83 @@ object AnalyticsPinger {
     }
 
     /**
+     * Resolve the target analytics base URL. Empty values or legacy upstream
+     * `workers.dev` addresses automatically migrate to [DEFAULT_WORKER_URL].
+     */
+    @JvmStatic
+    fun resolveEndpointBase(configuredUrl: String?): String {
+        val trimmed = configuredUrl?.trim()?.trimEnd('/').orEmpty()
+        if (trimmed.isEmpty()
+            || trimmed.equals(LEGACY_UPSTREAM_WORKER_URL, ignoreCase = true)
+            || trimmed.startsWith(LEGACY_UPSTREAM_WORKER_URL, ignoreCase = true)
+        ) {
+            return DEFAULT_WORKER_URL
+        }
+        return trimmed
+    }
+
+    /** Derive coarse DiLink generation label without collecting hardware serials. */
+    @JvmStatic
+    fun resolveDilinkGen(
+        cameraMode: String?,
+        isDiLink5Selected: Boolean,
+        isDiLink4Selected: Boolean,
+        isByd100f: Boolean,
+    ): String {
+        val mode = cameraMode?.trim()?.lowercase(Locale.US).orEmpty()
+        return when {
+            isDiLink5Selected || mode == "dilink5" -> "dilink5"
+            isDiLink4Selected || mode == "dilink4" -> "dilink4"
+            isByd100f -> "dilink100"
+            else -> "dilink3"
+        }
+    }
+
+    /**
+     * Read the physical vehicle model id only when explicitly resolved
+     * (never emits the cosmetic renderer fallback when `modelSource == "unset"`).
+     */
+    @JvmStatic
+    fun resolveVehicleModel(vehicleSection: JSONObject?): String? {
+        if (vehicleSection == null) return null
+        return VehicleModelSelection.resolvedModelId(
+            vehicleSection.optString("modelId", ""),
+            vehicleSection.optString("modelSource", ""),
+        )
+    }
+
+    @JvmStatic
+    fun buildPayload(
+        id: String,
+        day: String,
+        ver: String?,
+        dilinkGen: String?,
+        vehicleModel: String?,
+        androidSdk: Int,
+    ): JSONObject {
+        val payload = JSONObject().put("id", id).put("day", day)
+        if (!ver.isNullOrBlank()) payload.put("ver", ver.trim())
+        if (!dilinkGen.isNullOrBlank()) {
+            payload.put("dilinkGen", dilinkGen.trim().lowercase(Locale.US))
+        }
+        if (!vehicleModel.isNullOrBlank()) {
+            payload.put("vehicleModel", vehicleModel.trim().lowercase(Locale.US))
+        }
+        if (androidSdk > 0) payload.put("androidSdk", androidSdk)
+        return payload
+    }
+
+    /**
      * Send the daily ping if due. Safe to call frequently (e.g. hourly): it
      * short-circuits cheaply when already pinged today or disabled. Blocking I/O
      * on success — call from a background scheduler thread, never the UI/warn path.
      */
     fun maybePing(nowMs: Long) {
         try {
-            val section = try {
-                UnifiedConfigManager.forceReload().optJSONObject(SECTION)
+            val fullConfig = try {
+                UnifiedConfigManager.forceReload()
             } catch (_: Throwable) { null }
+            val section = fullConfig?.optJSONObject(SECTION)
 
             // Kill-switch (default ON). Absent section/flag ⇒ enabled.
             if (section != null && !section.optBoolean(KEY_ENABLED, true)) return
@@ -75,20 +157,26 @@ object AnalyticsPinger {
             val today = dayOf(nowMs)
             if (section?.optString(KEY_LAST_PING_DAY, "") == today) return // already pinged today
 
-            val base = (section?.optString(KEY_WORKER_URL, "")?.trim()
-                ?.takeIf { it.isNotEmpty() } ?: DEFAULT_WORKER_URL).trimEnd('/')
+            val base = resolveEndpointBase(section?.optString(KEY_WORKER_URL, null))
 
             // Pass the section we already loaded so AnalyticsId doesn't do a second
             // forceReload() disk/cross-UID read on this same tick.
             val id = AnalyticsId.current(nowMs, section)
             val ver = try { AppUpdater.getInstalledVersion() } catch (_: Throwable) { null }
+            val cameraMode = fullConfig?.optJSONObject("camera")?.optString("cameraMode", "")
+            val dilinkGen = resolveDilinkGen(
+                cameraMode = cameraMode,
+                isDiLink5Selected = DiLink5Platform.isSelected(),
+                isDiLink4Selected = DiLink5Platform.isDiLink4Selected(),
+                isByd100f = DiLink100Platform.isByd100f(),
+            )
+            val vehicleModel = resolveVehicleModel(fullConfig?.optJSONObject("vehicle"))
+            val androidSdk = try { Build.VERSION.SDK_INT } catch (_: Throwable) { 0 }
 
-            val payload = JSONObject().put("id", id).put("day", today)
-            if (!ver.isNullOrEmpty()) payload.put("ver", ver)
+            val payload = buildPayload(id, today, ver, dilinkGen, vehicleModel, androidSdk)
 
             val req = Request.Builder()
                 .url("$base/ping")
-                .header("X-Device-Id", id)
                 .post(payload.toString().toRequestBody(JSON))
                 .build()
 
@@ -101,7 +189,7 @@ object AnalyticsPinger {
                 )
             }
         } catch (t: Throwable) {
-            // Analytics is best-effort; never let it surface. Log at debug only.
+            // Analytics is best-effort; never let it surface.
             logger.warn("ping skipped: ${t.message}")
         }
     }

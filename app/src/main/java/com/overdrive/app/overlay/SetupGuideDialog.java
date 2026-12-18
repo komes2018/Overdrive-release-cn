@@ -158,6 +158,55 @@ public class SetupGuideDialog {
             });
         }
 
+        com.google.android.material.materialswitch.MaterialSwitch analyticsSwitch =
+                view.findViewById(R.id.switchSetupAnonymousAnalytics);
+        if (analyticsSwitch != null) {
+            final android.os.Handler mainHandler =
+                    new android.os.Handler(android.os.Looper.getMainLooper());
+            final boolean[] syncing = {false};
+            final boolean[] userTouched = {false};
+            new Thread(() -> {
+                boolean enabled = true;
+                try {
+                    enabled = com.overdrive.app.config.UnifiedConfigManager.isAnalyticsEnabled();
+                } catch (Throwable ignored) {}
+                final boolean resolved = enabled;
+                mainHandler.post(() -> {
+                    if (userTouched[0]) return;
+                    syncing[0] = true;
+                    analyticsSwitch.setChecked(resolved);
+                    syncing[0] = false;
+                });
+            }, "SetupAnalyticsLoad").start();
+
+            analyticsSwitch.setOnCheckedChangeListener((btn, isChecked) -> {
+                if (syncing[0]) return;
+                userTouched[0] = true;
+                analyticsSwitch.setEnabled(false);
+                new Thread(() -> {
+                    boolean saved = false;
+                    try {
+                        saved = com.overdrive.app.config.UnifiedConfigManager
+                                .setAnalyticsEnabled(isChecked);
+                    } catch (Throwable ignored) {}
+                    final boolean ok = saved;
+                    mainHandler.post(() -> {
+                        analyticsSwitch.setEnabled(true);
+                        if (!ok) {
+                            syncing[0] = true;
+                            analyticsSwitch.setChecked(!isChecked);
+                            syncing[0] = false;
+                            Toast.makeText(
+                                    context.getApplicationContext(),
+                                    R.string.settings_analytics_save_failed,
+                                    Toast.LENGTH_LONG
+                            ).show();
+                        }
+                    });
+                }, "SetupAnalyticsSave").start();
+            });
+        }
+
         AlertDialog dialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(context, R.style.Theme_Overdrive_M3_Dialog)
                 .setView(view)
                 .setCancelable(true)

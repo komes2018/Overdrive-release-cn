@@ -609,6 +609,7 @@ public class QualitySettingsApiHandler {
             case "hotspotState": return new String[]{"activePassword"};
             case "community": return new String[]{"publisherId"};
             case "roadSense": return new String[]{"deviceId"};
+            case "analytics": return new String[]{"installId", "installIdMintedMs"};
             default: return NO_KEYS;
         }
     }
@@ -623,6 +624,7 @@ public class QualitySettingsApiHandler {
             case "navMap": return new String[]{"routingEndpoint"};
             case "genAi": return new String[]{"provider", "baseUrl"};
             case "community": return new String[]{"workerUrl"};
+            case "analytics": return new String[]{"workerUrl", "lastPingDay"};
             default: return NO_KEYS;
         }
     }
