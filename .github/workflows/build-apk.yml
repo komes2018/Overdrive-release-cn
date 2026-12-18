@@ -218,6 +218,16 @@ jobs:
           --tests "com.overdrive.app.ui.model.TunnelDisplayPolicyTest"
           --tests "com.overdrive.app.launcher.WireGuardLauncherContractTest"
           --tests "com.overdrive.app.updater.UpdateBadgePolicyTest"
+          --tests "com.overdrive.app.storage.StorageLimitUnmountedClampTest"
+          --tests "com.overdrive.app.daemon.AccSentryMcuStatusContractTest"
+          --tests "com.overdrive.app.remote.RemoteDevVirtualDisplayAssetTest"
+          --tests "com.overdrive.app.config.ConfigCacheContentRevalidationTest"
+          --tests "com.overdrive.app.remoteaccess.SharedBluetoothKeepAliveConsentReadTest"
+          --tests "com.overdrive.app.storage.StorageManagerSidecarNameSetTest"
+          --tests "com.overdrive.app.shell.HiddenApiBypassTest"
+          --tests "com.overdrive.app.byd.BydSdkLogQuietTest"
+          --tests "com.overdrive.app.byd.DiLink5RangeUnitTest"
+          --tests "com.overdrive.app.monitor.PerformanceMonitorMemoryTempTest"
           --stacktrace --no-daemon
 
       - name: Run Web JS Asset & Harness Checks
