@@ -125,6 +125,62 @@ class WireGuardLauncher(
             val first = addresses?.optString(0, "").orEmpty()
             return first.takeIf { it.isNotEmpty() }
         }
+
+        /**
+         * Build the dashboard HTTP URL when wgproxy is connected, exposing [port]
+         * (default 8080), and holding a tunnel IP address. Prefers IPv4 over IPv6.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun extractDashboardUrl(
+            status: JSONObject?,
+            port: Int = CameraDaemon.HTTP_PORT
+        ): String? {
+            if (status == null || port <= 0) return null
+            if (!status.optString("state", "").equals("connected", ignoreCase = true)) {
+                return null
+            }
+            val expose = status.optJSONArray("expose") ?: return null
+            var portExposed = false
+            for (i in 0 until expose.length()) {
+                if (expose.optInt(i, -1) == port) {
+                    portExposed = true
+                    break
+                }
+            }
+            if (!portExposed) return null
+
+            val addresses = status.optJSONArray("addresses") ?: return null
+            var firstIpv6: String? = null
+            for (i in 0 until addresses.length()) {
+                val raw = addresses.optString(i, "").trim()
+                if (raw.isEmpty()) continue
+                val host = raw.substringBefore('/')
+                    .trim()
+                    .removePrefix("[")
+                    .removeSuffix("]")
+                    .trim()
+                if (host.isEmpty()) continue
+                if (isIpv4Literal(host)) {
+                    return "http://$host:$port"
+                }
+                if (firstIpv6 == null && host.contains(':')) {
+                    firstIpv6 = host
+                }
+            }
+            return firstIpv6?.let { "http://[$it]:$port" }
+        }
+
+        private fun isIpv4Literal(host: String): Boolean {
+            val parts = host.split('.')
+            if (parts.size != 4) return false
+            for (part in parts) {
+                if (part.isEmpty() || part.length > 3 || !part.all(Char::isDigit)) return false
+                val value = part.toIntOrNull() ?: return false
+                if (value !in 0..255) return false
+            }
+            return true
+        }
     }
 
     interface WireGuardCallback {

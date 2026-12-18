@@ -2365,6 +2365,18 @@ open class MainActivity : AppCompatActivity() {
             }
             updateUrlDisplay()
         }
+
+        // Observe tunnel URL from wireguard controller
+        daemonsViewModel.wireguardController.tunnelUrl.observe(this) { url ->
+            val zrokUrl = daemonsViewModel.zrokController.tunnelUrl.value
+            val cloudflaredUrl = daemonsViewModel.cloudflaredController.tunnelUrl.value
+            val tailscaleUrl = daemonsViewModel.tailscaleController.tunnelUrl.value
+            if (zrokUrl.isNullOrEmpty() && cloudflaredUrl.isNullOrEmpty() &&
+                tailscaleUrl.isNullOrEmpty() && !url.isNullOrEmpty()) {
+                mainViewModel.setTunnelUrl(url)
+            }
+            updateUrlDisplay()
+        }
         
         // Observe daemon states for tunnel status (cloudflared, zrok or tailscale)
         daemonsViewModel.daemonStates.observe(this) { states ->
@@ -2380,14 +2392,17 @@ open class MainActivity : AppCompatActivity() {
         val zrokUrl = daemonsViewModel.zrokController.tunnelUrl.value
         val cloudflaredUrl = daemonsViewModel.cloudflaredController.tunnelUrl.value
         val tailscaleUrl = daemonsViewModel.tailscaleController.tunnelUrl.value
+        val wireguardUrl = daemonsViewModel.wireguardController.tunnelUrl.value
         val states = daemonsViewModel.daemonStates.value
         val display = TunnelDisplayPolicy.resolve(
             zrokUrl,
             cloudflaredUrl,
             tailscaleUrl,
+            wireguardUrl,
             states?.get(DaemonType.ZROK_TUNNEL)?.status,
             states?.get(DaemonType.CLOUDFLARED_TUNNEL)?.status,
             states?.get(DaemonType.TAILSCALE_TUNNEL)?.status,
+            states?.get(DaemonType.WIREGUARD_TUNNEL)?.status,
         )
 
         statusPill.visibility = if (display.isVisible) View.VISIBLE else View.GONE

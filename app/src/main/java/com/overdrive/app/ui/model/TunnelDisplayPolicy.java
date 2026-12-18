@@ -53,6 +53,19 @@ public final class TunnelDisplayPolicy {
                                  DaemonStatus zrokStatus,
                                  DaemonStatus cloudflaredStatus,
                                  DaemonStatus tailscaleStatus) {
+        return resolve(
+                zrokUrl, cloudflaredUrl, tailscaleUrl, null,
+                zrokStatus, cloudflaredStatus, tailscaleStatus, null);
+    }
+
+    public static Result resolve(String zrokUrl,
+                                 String cloudflaredUrl,
+                                 String tailscaleUrl,
+                                 String wireguardUrl,
+                                 DaemonStatus zrokStatus,
+                                 DaemonStatus cloudflaredStatus,
+                                 DaemonStatus tailscaleStatus,
+                                 DaemonStatus wireguardStatus) {
         if (isActiveUrl(zrokUrl, zrokStatus)) {
             return new Result(Kind.ONLINE, zrokUrl);
         }
@@ -61,6 +74,9 @@ public final class TunnelDisplayPolicy {
         }
         if (isActiveUrl(tailscaleUrl, tailscaleStatus)) {
             return new Result(Kind.ONLINE, tailscaleUrl);
+        }
+        if (isActiveUrl(wireguardUrl, wireguardStatus)) {
+            return new Result(Kind.ONLINE, wireguardUrl);
         }
 
         if (zrokStatus == DaemonStatus.STARTING) {

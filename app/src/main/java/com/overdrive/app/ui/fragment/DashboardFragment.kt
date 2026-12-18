@@ -442,6 +442,7 @@ class DashboardFragment : Fragment() {
         daemonsViewModel.cloudflaredController.tunnelUrl.observe(viewLifecycleOwner, rebuild)
         daemonsViewModel.zrokController.tunnelUrl.observe(viewLifecycleOwner, rebuild)
         daemonsViewModel.tailscaleController.tunnelUrl.observe(viewLifecycleOwner, rebuild)
+        daemonsViewModel.wireguardController.tunnelUrl.observe(viewLifecycleOwner, rebuild)
 
         // Recording state → live "● <count>" prefix on the recordings tile.
         // The numeric count itself comes from refreshMetricsTiles() below; this
@@ -1171,9 +1172,11 @@ class DashboardFragment : Fragment() {
             daemonsViewModel.zrokController.tunnelUrl.value,
             daemonsViewModel.cloudflaredController.tunnelUrl.value,
             daemonsViewModel.tailscaleController.tunnelUrl.value,
+            daemonsViewModel.wireguardController.tunnelUrl.value,
             states?.get(DaemonType.ZROK_TUNNEL)?.status,
             states?.get(DaemonType.CLOUDFLARED_TUNNEL)?.status,
             states?.get(DaemonType.TAILSCALE_TUNNEL)?.status,
+            states?.get(DaemonType.WIREGUARD_TUNNEL)?.status,
         )
 
         when (display.kind) {
@@ -1278,6 +1281,12 @@ class DashboardFragment : Fragment() {
                     it, states?.get(DaemonType.TAILSCALE_TUNNEL)?.status)
             }
             ?.let { list.add(DaemonType.TAILSCALE_TUNNEL to it) }
+        daemonsViewModel.wireguardController.tunnelUrl.value
+            ?.takeIf {
+                com.overdrive.app.ui.model.TunnelDisplayPolicy.isActiveUrl(
+                    it, states?.get(DaemonType.WIREGUARD_TUNNEL)?.status)
+            }
+            ?.let { list.add(DaemonType.WIREGUARD_TUNNEL to it) }
         return list
     }
 
@@ -1285,6 +1294,7 @@ class DashboardFragment : Fragment() {
         DaemonType.CLOUDFLARED_TUNNEL -> daemonsViewModel.cloudflaredController.tunnelUrl.value
         DaemonType.ZROK_TUNNEL -> daemonsViewModel.zrokController.tunnelUrl.value
         DaemonType.TAILSCALE_TUNNEL -> daemonsViewModel.tailscaleController.tunnelUrl.value
+        DaemonType.WIREGUARD_TUNNEL -> daemonsViewModel.wireguardController.tunnelUrl.value
         else -> null
     }
 
@@ -1292,6 +1302,7 @@ class DashboardFragment : Fragment() {
         DaemonType.CLOUDFLARED_TUNNEL -> getString(R.string.tunnel_label_cloudflared)
         DaemonType.ZROK_TUNNEL -> getString(R.string.tunnel_label_zrok)
         DaemonType.TAILSCALE_TUNNEL -> getString(R.string.tunnel_label_tailscale)
+        DaemonType.WIREGUARD_TUNNEL -> getString(R.string.tunnel_label_wireguard)
         else -> type.localizedName(requireContext())
     }
 

@@ -2,6 +2,7 @@ package com.overdrive.app.launcher;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.overdrive.app.BuildConfig;
@@ -10,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.Test;
 
 /** Regression coverage for the WireGuard (wgproxy) deployment and launch contract. */
@@ -197,6 +200,63 @@ public class WireGuardLauncherContractTest {
         assertTrue(startup.contains("ifWireGuardConfigured {"));
         int health = startup.indexOf("if (type == DaemonType.WIREGUARD_TUNNEL) {");
         assertTrue(health > 0 && startup.indexOf("ifWireGuardConfigured", health) > health);
+    }
+
+    @Test
+    public void extractDashboardUrlHandlesConnectedIpv4Ipv6AndUnexposedStates() throws Exception {
+        JSONObject connectedMultiIpv4 = new JSONObject()
+                .put("state", "connected")
+                .put("expose", new JSONArray(new int[] {8080, 5555}))
+                .put("addresses", new JSONArray(new String[] {"10.14.15.2/24", "10.14.14.2/24"}));
+        assertEquals(
+                "http://10.14.15.2:8080",
+                WireGuardLauncher.extractDashboardUrl(connectedMultiIpv4));
+
+        JSONObject connectedIpv6ThenIpv4 = new JSONObject()
+                .put("state", "connected")
+                .put("expose", new JSONArray(new int[] {8080}))
+                .put("addresses", new JSONArray(new String[] {"fd00::2/64", "10.14.15.2/24"}));
+        assertEquals(
+                "http://10.14.15.2:8080",
+                WireGuardLauncher.extractDashboardUrl(connectedIpv6ThenIpv4));
+
+        JSONObject connectedIpv6Only = new JSONObject()
+                .put("state", "connected")
+                .put("expose", new JSONArray(new int[] {8080}))
+                .put("addresses", new JSONArray(new String[] {"[fd00::2]/64"}));
+        assertEquals(
+                "http://[fd00::2]:8080",
+                WireGuardLauncher.extractDashboardUrl(connectedIpv6Only));
+
+        JSONObject unexposed = new JSONObject()
+                .put("state", "connected")
+                .put("expose", new JSONArray(new int[] {5555}))
+                .put("addresses", new JSONArray(new String[] {"10.14.15.2/24"}));
+        assertNull(WireGuardLauncher.extractDashboardUrl(unexposed));
+
+        JSONObject noExpose = new JSONObject()
+                .put("state", "connected")
+                .put("addresses", new JSONArray(new String[] {"10.14.15.2/24"}));
+        assertNull(WireGuardLauncher.extractDashboardUrl(noExpose));
+
+        JSONObject connecting = new JSONObject()
+                .put("state", "connecting")
+                .put("expose", new JSONArray(new int[] {8080}))
+                .put("addresses", new JSONArray(new String[] {"10.14.15.2/24"}));
+        assertNull(WireGuardLauncher.extractDashboardUrl(connecting));
+
+        JSONObject errored = new JSONObject()
+                .put("state", "error")
+                .put("expose", new JSONArray(new int[] {8080}))
+                .put("addresses", new JSONArray(new String[] {"10.14.15.2/24"}));
+        assertNull(WireGuardLauncher.extractDashboardUrl(errored));
+
+        JSONObject emptyAddresses = new JSONObject()
+                .put("state", "connected")
+                .put("expose", new JSONArray(new int[] {8080}))
+                .put("addresses", new JSONArray());
+        assertNull(WireGuardLauncher.extractDashboardUrl(emptyAddresses));
+        assertNull(WireGuardLauncher.extractDashboardUrl(null));
     }
 
     private static String read(String relativePath) throws Exception {

@@ -104,6 +104,58 @@ public class TunnelDisplayPolicyTest {
         assertEquals("https://cloudflare.example", result.getUrl());
     }
 
+    @Test
+    public void wireGuardWithActiveUrlAndRunningStatusIsOnline() {
+        TunnelDisplayPolicy.Result result = TunnelDisplayPolicy.resolve(
+                null, null, null, "http://10.14.15.2:8080",
+                DaemonStatus.STOPPED, DaemonStatus.STOPPED,
+                DaemonStatus.STOPPED, DaemonStatus.RUNNING);
+
+        assertEquals(TunnelDisplayPolicy.Kind.ONLINE, result.getKind());
+        assertEquals("http://10.14.15.2:8080", result.getUrl());
+        assertTrue(result.isOnline());
+    }
+
+    @Test
+    public void wireGuardWithoutExposedDashboardDoesNotWaitForUrl() {
+        TunnelDisplayPolicy.Result result = TunnelDisplayPolicy.resolve(
+                null, null, null, null,
+                DaemonStatus.STOPPED, DaemonStatus.STOPPED,
+                DaemonStatus.STOPPED, DaemonStatus.RUNNING);
+
+        assertEquals(TunnelDisplayPolicy.Kind.HIDDEN, result.getKind());
+        assertFalse(result.isVisible());
+        assertFalse(result.isOnline());
+    }
+
+    @Test
+    public void stoppedWireGuardDoesNotMasqueradeAsOnlineWithStaleUrl() {
+        TunnelDisplayPolicy.Result result = TunnelDisplayPolicy.resolve(
+                null, null, null, "http://10.14.15.2:8080",
+                DaemonStatus.STOPPED, DaemonStatus.STOPPED,
+                DaemonStatus.STOPPED, DaemonStatus.STOPPED);
+
+        assertEquals(TunnelDisplayPolicy.Kind.HIDDEN, result.getKind());
+        assertFalse(result.isOnline());
+    }
+
+    @Test
+    public void wireGuardPrecedenceRespectsOtherTunnelsAndSurvivesTheirErrors() {
+        TunnelDisplayPolicy.Result tailscaleWins = TunnelDisplayPolicy.resolve(
+                null, null, "https://tailscale.example", "http://10.14.15.2:8080",
+                DaemonStatus.STOPPED, DaemonStatus.STOPPED,
+                DaemonStatus.RUNNING, DaemonStatus.RUNNING);
+        assertEquals(TunnelDisplayPolicy.Kind.ONLINE, tailscaleWins.getKind());
+        assertEquals("https://tailscale.example", tailscaleWins.getUrl());
+
+        TunnelDisplayPolicy.Result wireGuardFallback = TunnelDisplayPolicy.resolve(
+                null, null, null, "http://10.14.15.2:8080",
+                DaemonStatus.ERROR, DaemonStatus.STOPPED,
+                DaemonStatus.STOPPED, DaemonStatus.RUNNING);
+        assertEquals(TunnelDisplayPolicy.Kind.ONLINE, wireGuardFallback.getKind());
+        assertEquals("http://10.14.15.2:8080", wireGuardFallback.getUrl());
+    }
+
     private static TunnelDisplayPolicy.Result resolve(
             String zrokUrl,
             String cloudflaredUrl,
