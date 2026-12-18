@@ -228,6 +228,10 @@ jobs:
           --tests "com.overdrive.app.byd.BydSdkLogQuietTest"
           --tests "com.overdrive.app.byd.DiLink5RangeUnitTest"
           --tests "com.overdrive.app.monitor.PerformanceMonitorMemoryTempTest"
+          --tests "com.overdrive.app.ai.NormalizedRgbInputTest"
+          --tests "com.overdrive.app.daemon.AccPowerLevelPolicyTest"
+          --tests "com.overdrive.app.surveillance.HardwareEventRecorderGpuLateResourceCleanupContractTest"
+          --tests "com.overdrive.app.trips.TripCompletedNotificationTest"
           --stacktrace --no-daemon
 
       - name: Run Web JS Asset & Harness Checks
@@ -248,6 +252,12 @@ jobs:
           node app/src/test/js/charging_behavior_harness.js
           node app/src/test/js/update_passive_check_clock_harness.js
           node app/src/test/js/update_badge_ui_harness.js
+          node app/src/test/js/events_escape_harness.js
+          node app/src/test/js/events_thumbnail_lifecycle_harness.js
+          node app/src/test/js/events_watch_history_harness.js
+          node app/src/test/js/network_uptime_clock_harness.js
+          node app/src/test/js/trips_gps_harness.js
+          node app/src/test/js/trips_soc_track_harness.js
 
       - name: Verify APK signature fingerprint
         run: |

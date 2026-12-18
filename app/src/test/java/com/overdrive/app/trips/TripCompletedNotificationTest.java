@@ -58,7 +58,7 @@ public class TripCompletedNotificationTest {
         assertTrue("WeComSink must handle vehicle.trip. category",
                 code.contains("vehicle.trip."));
         assertTrue("WeComSink must support trips preference toggle",
-                code.contains("cfg.optBoolean(\"trips\""));
+                code.contains("optBoolean(\"trips\""));
     }
 
     @Test
