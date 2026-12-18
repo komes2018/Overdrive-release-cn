@@ -623,7 +623,7 @@
     <string name="setup_traffic_button">打开流量监控设置</string>
     <string name="setup_camera_fix_title">摄像头画面黑屏或显示异常？</string>
     <string name="setup_camera_fix_body">进入摄像头探测，将摄像头 ID 设为 0 并点击保存，然后重启摄像头守护进程。若画面仍异常，请尝试设为 ID 1。下方映射列表无需改动。</string>
-    <string name="setup_analytics_title">匿名装车统计（默认开启）</string>
+    <string name="setup_analytics_title">匿名装车统计</string>
     <string name="setup_analytics_body">每日最多发送 1 次随机匿名计数（版本、DiLink 代际、所选车型、Android API）至 overdrive.komes2018.cloud，用于优化国内车型适配；绝不收集 VIN、位置或 IP，可在此或「设置 → 隐私与数据」随时关闭。</string>
     <string name="camera_current_manual">当前：摄像头 %1$d（手动）</string>
     <string name="camera_current_auto_label">当前：自动检测</string>
