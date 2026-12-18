@@ -40,6 +40,8 @@ public class AppUpdater {
 
     private static final String TAG = "AppUpdater";
     private static final String GITHUB_REPO = "komes2018/Overdrive-release-cn";
+    static final String UPDATE_PROXY_BASE_URL = "https://overdrive.komes2018.cloud";
+    private static final String GITHUB_API_BASE_URL = "https://api.github.com/repos/" + GITHUB_REPO;
     private static final String PREFS_NAME = "app_updater";
     // LEGACY (pre-channel) baseline key/file. Still read once by
     // migrateBaseline() to seed the per-channel "alpha" slot, then unused.
@@ -329,8 +331,104 @@ public class AppUpdater {
                         // route for the rest of the cache window.
                         com.overdrive.app.mqtt.ProxyHelper.invalidateCache();
                     }
-                })
-                .build();
+                }).build();
+    }
+
+    static String[] releaseListUrls() {
+        return new String[]{
+                UPDATE_PROXY_BASE_URL + "/releases?per_page=100",
+                GITHUB_API_BASE_URL + "/releases?per_page=100"
+        };
+    }
+
+    static String[] releaseTagUrls(String tag) {
+        return new String[]{
+                UPDATE_PROXY_BASE_URL + "/releases/tags/" + tag,
+                GITHUB_API_BASE_URL + "/releases/tags/" + tag
+        };
+    }
+
+    static String[] latestReleaseUrls() {
+        return new String[]{
+                UPDATE_PROXY_BASE_URL + "/releases/latest",
+                GITHUB_API_BASE_URL + "/releases/latest"
+        };
+    }
+
+    private static Response executeWithFallback(OkHttpClient client, String[] urls)
+            throws java.io.IOException {
+        java.io.IOException lastException = null;
+        for (int i = 0; i < urls.length; i++) {
+            boolean hasNext = i + 1 < urls.length;
+            Request request = new Request.Builder()
+                    .url(urls[i])
+                    .header("Accept", "application/vnd.github.v3+json")
+                    .build();
+            try {
+                Response response = client.newCall(request).execute();
+                if (response.isSuccessful() || !hasNext) {
+                    return response;
+                }
+                int code = response.code();
+                response.close();
+                Log.w(TAG, "Update proxy failed (HTTP " + code + "), falling back to GitHub API");
+            } catch (java.io.IOException e) {
+                lastException = e;
+                if (!hasNext) {
+                    throw e;
+                }
+                Log.w(TAG, "Update proxy failed (" + e.getMessage() + "), falling back to GitHub API");
+            }
+        }
+        throw lastException != null ? lastException
+                : new java.io.IOException("No update URLs configured");
+    }
+
+    private static Response executeTagOrLatestWithFallback(OkHttpClient client, String tag)
+            throws java.io.IOException {
+        String[] tagUrls = releaseTagUrls(tag);
+        String[] latestUrls = latestReleaseUrls();
+        try {
+            Response proxyTagRes = client.newCall(new Request.Builder()
+                    .url(tagUrls[0])
+                    .header("Accept", "application/vnd.github.v3+json")
+                    .build()).execute();
+            if (proxyTagRes.isSuccessful()) {
+                return proxyTagRes;
+            }
+            if (proxyTagRes.code() == 404) {
+                proxyTagRes.close();
+                Response proxyLatestRes = client.newCall(new Request.Builder()
+                        .url(latestUrls[0])
+                        .header("Accept", "application/vnd.github.v3+json")
+                        .build()).execute();
+                if (proxyLatestRes.isSuccessful()) {
+                    return proxyLatestRes;
+                }
+                int code = proxyLatestRes.code();
+                proxyLatestRes.close();
+                Log.w(TAG, "Update proxy failed (HTTP " + code + "), falling back to GitHub API");
+            } else {
+                int code = proxyTagRes.code();
+                proxyTagRes.close();
+                Log.w(TAG, "Update proxy failed (HTTP " + code + "), falling back to GitHub API");
+            }
+        } catch (java.io.IOException e) {
+            Log.w(TAG, "Update proxy failed (" + e.getMessage() + "), falling back to GitHub API");
+        }
+
+        Response ghRes = client.newCall(new Request.Builder()
+                .url(tagUrls[1])
+                .header("Accept", "application/vnd.github.v3+json")
+                .build()).execute();
+        if (ghRes.code() == 404) {
+            ghRes.close();
+            return client.newCall(new Request.Builder()
+                    .url(latestUrls[1])
+                    .header("Accept", "application/vnd.github.v3+json")
+                    .build()).execute();
+        }
+        return ghRes;
     }
 
     public interface UpdateCallback {
@@ -827,26 +925,9 @@ public class AppUpdater {
         executor.execute(() -> {
             try {
                 migrateBaseline(channel);
-                String apiUrl = "https://api.github.com/repos/" + GITHUB_REPO +
-                        "/releases/tags/" + channel;
 
                 OkHttpClient client = buildClient(15, 15);
-
-                Request request = new Request.Builder()
-                        .url(apiUrl)
-                        .header("Accept", "application/vnd.github.v3+json")
-                        .build();
-
-                Response response = client.newCall(request).execute();
-                if (response.code() == 404) {
-                    response.close();
-                    // Fallback: If channel tag does not exist, query latest release
-                    Request latestReq = new Request.Builder()
-                            .url("https://api.github.com/repos/" + GITHUB_REPO + "/releases/latest")
-                            .header("Accept", "application/vnd.github.v3+json")
-                            .build();
-                    response = client.newCall(latestReq).execute();
-                }
+                Response response = executeTagOrLatestWithFallback(client, channel);
 
                 try (Response res = response) {
                     if (!res.isSuccessful()) {
@@ -3214,24 +3295,8 @@ public class AppUpdater {
         }
         executor.execute(() -> {
             try {
-                String apiUrl = "https://api.github.com/repos/" + GITHUB_REPO +
-                        "/releases/tags/" + channel;
-
                 OkHttpClient client = buildClient(10, 10);
-                Request request = new Request.Builder()
-                        .url(apiUrl)
-                        .header("Accept", "application/vnd.github.v3+json")
-                        .build();
-
-                Response response = client.newCall(request).execute();
-                if (response.code() == 404) {
-                    response.close();
-                    Request latestReq = new Request.Builder()
-                            .url("https://api.github.com/repos/" + GITHUB_REPO + "/releases/latest")
-                            .header("Accept", "application/vnd.github.v3+json")
-                            .build();
-                    response = client.newCall(latestReq).execute();
-                }
+                Response response = executeTagOrLatestWithFallback(client, channel);
 
                 try (Response res = response) {
                     if (!res.isSuccessful()) {
@@ -3336,14 +3401,8 @@ public class AppUpdater {
     public void listVersions(VersionListCallback callback) {
         executor.execute(() -> {
             try {
-                String apiUrl = "https://api.github.com/repos/" + GITHUB_REPO +
-                        "/releases?per_page=100";
                 OkHttpClient client = buildClient(15, 15);
-                Request request = new Request.Builder()
-                        .url(apiUrl)
-                        .header("Accept", "application/vnd.github.v3+json")
-                        .build();
-                try (Response response = client.newCall(request).execute()) {
+                try (Response response = executeWithFallback(client, releaseListUrls())) {
                     if (!response.isSuccessful()) {
                         String err = "GitHub API HTTP " + response.code();
                         runCallback(() -> callback.onError(err));
@@ -3490,14 +3549,8 @@ public class AppUpdater {
         if (!isValidAlphaTag(tag)) {
             throw new IllegalArgumentException("Unsupported version tag: " + tag);
         }
-        String apiUrl = "https://api.github.com/repos/" + GITHUB_REPO +
-                "/releases/tags/" + tag;
         OkHttpClient client = buildClient(15, 15);
-        Request request = new Request.Builder()
-                .url(apiUrl)
-                .header("Accept", "application/vnd.github.v3+json")
-                .build();
-        try (Response response = client.newCall(request).execute()) {
+        try (Response response = executeWithFallback(client, releaseTagUrls(tag))) {
             if (!response.isSuccessful()) {
                 throw new java.io.IOException("GitHub API HTTP " + response.code());
             }

@@ -51,6 +51,8 @@ class SettingsPrivacyFragment : Fragment() {
      */
     private var scanExecutor: ExecutorService? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var syncingAnalyticsToggle = false
+    private var analyticsUserChanged = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -64,6 +66,7 @@ class SettingsPrivacyFragment : Fragment() {
             (activity as? MainActivity)?.invokeResetDataDialog()
         }
         setupLogLevel(view)
+        setupAnonymousAnalytics(view)
         setupScreenshotPrivacyMode(view)
         populateStorage(view)
     }
@@ -73,7 +76,10 @@ class SettingsPrivacyFragment : Fragment() {
         // Re-populate on resume: the user may have deleted clips on the
         // recordings page and come back here expecting the totals to
         // reflect that.
-        view?.let { populateStorage(it) }
+        view?.let {
+            populateStorage(it)
+            syncAnonymousAnalyticsToggle(it)
+        }
     }
 
     override fun onDestroyView() {
@@ -158,6 +164,73 @@ class SettingsPrivacyFragment : Fragment() {
         else -> null
     }
 
+    private fun ensureIoExecutor(): ExecutorService {
+        return scanExecutor ?: Executors.newSingleThreadExecutor { r ->
+            Thread(r, "PrivacyStorageScan").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+            }
+        }.also { scanExecutor = it }
+    }
+
+    private fun syncAnonymousAnalyticsToggle(root: View) {
+        val toggle = root.findViewById<MaterialSwitch>(R.id.switchAnonymousAnalytics) ?: return
+        analyticsUserChanged = false
+        ensureIoExecutor().execute {
+            val enabled = try {
+                UnifiedConfigManager.isAnalyticsEnabled()
+            } catch (_: Throwable) {
+                true
+            }
+            mainHandler.post {
+                if (!isAdded || view == null || analyticsUserChanged) return@post
+                syncingAnalyticsToggle = true
+                toggle.isChecked = enabled
+                syncingAnalyticsToggle = false
+            }
+        }
+    }
+
+    private fun setupAnonymousAnalytics(root: View) {
+        val toggle = root.findViewById<MaterialSwitch>(R.id.switchAnonymousAnalytics) ?: return
+        syncingAnalyticsToggle = true
+        toggle.isChecked = true
+        syncingAnalyticsToggle = false
+        syncAnonymousAnalyticsToggle(root)
+
+        toggle.setOnCheckedChangeListener { _, enabled ->
+            if (syncingAnalyticsToggle) return@setOnCheckedChangeListener
+            analyticsUserChanged = true
+            toggle.isEnabled = false
+            ensureIoExecutor().execute {
+                val saved = try {
+                    UnifiedConfigManager.setAnalyticsEnabled(enabled)
+                } catch (_: Throwable) {
+                    false
+                }
+                mainHandler.post {
+                    if (!isAdded || view == null) return@post
+                    toggle.isEnabled = true
+                    if (saved) {
+                        LogManager.getInstance().info(
+                            TAG,
+                            "Anonymous install analytics ${if (enabled) "enabled" else "disabled"}"
+                        )
+                    } else {
+                        syncingAnalyticsToggle = true
+                        toggle.isChecked = !enabled
+                        syncingAnalyticsToggle = false
+                        android.widget.Toast.makeText(
+                            requireContext(),
+                            R.string.settings_analytics_save_failed,
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
     private fun setupScreenshotPrivacyMode(root: View) {
         val toggle = root.findViewById<MaterialSwitch>(R.id.switchScreenshotPrivacy) ?: return
         toggle.isChecked = UnifiedConfigManager.isScreenshotPrivacyModeEnabled()
@@ -189,13 +262,7 @@ class SettingsPrivacyFragment : Fragment() {
         val tvSize = root.findViewById<TextView>(R.id.tvPrivacySizeValue) ?: return
         val ctx = context?.applicationContext ?: return
 
-        val executor = scanExecutor
-            ?: Executors.newSingleThreadExecutor { r ->
-                Thread(r, "PrivacyStorageScan").apply {
-                    isDaemon = true
-                    priority = Thread.MIN_PRIORITY
-                }
-            }.also { scanExecutor = it }
+        val executor = ensureIoExecutor()
 
         executor.execute {
             val result: Pair<Int, Long>? = try {

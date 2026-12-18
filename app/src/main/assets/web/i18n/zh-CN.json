@@ -3315,7 +3315,13 @@
         "tier_gold": "黄金赞助者",
         "tier_platinum": "白金赞助者",
         "tier_silver": "白银赞助者",
-        "tiers_explainer": "钻石、白金、黄金、白银和青铜代表赞助者的总体贡献等级；×N 表示累计赞助的次数。"
+        "tiers_explainer": "钻石、白金、黄金、白银和青铜代表赞助者的总体贡献等级；×N 表示累计赞助的次数。",
+        "analytics_title": "隐私与匿名统计",
+        "analytics_sub": "所有视频、轨迹与车控数据均仅保存在车机本地；仅下面这一项用于统计国内车型适配情况。",
+        "analytics_label": "匿名装车统计",
+        "analytics_desc": "每日最多向 overdrive.komes2018.cloud 发送 1 次随机匿名计数（180 天轮换 UUID、日期、版本、DiLink 代际、所选车型与 Android API），绝不收集 VIN、位置或 IP 地址。",
+        "analytics_saved": "匿名装车统计设置已保存",
+        "analytics_save_failed": "无法保存匿名装车统计设置"
     },
     "byd_cloud": {
         "page_title": "BYD 云",

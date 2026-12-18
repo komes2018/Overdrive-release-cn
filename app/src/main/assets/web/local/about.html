@@ -80,6 +80,32 @@
             .vehicle-info-value { text-align: left; }
         }
 
+        .analytics-card {
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            padding: 14px 16px;
+        }
+        .analytics-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+        }
+        .analytics-text { flex: 1; min-width: 0; }
+        .analytics-label {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin: 0 0 4px;
+        }
+        .analytics-desc {
+            font-size: 12px;
+            line-height: 1.5;
+            color: var(--text-secondary);
+            margin: 0;
+        }
+
         .credits-card {
             background: var(--bg-elevated);
             border: 1px solid var(--border-subtle);
@@ -341,6 +367,23 @@
                         <p class="vehicle-info-privacy" data-i18n="about.vehicle_vin_private">出于隐私保护，车架号 (VIN) 仅在车端“关于”页面显示，绝不会发送至浏览器。</p>
                     </section>
 
+                    <section class="about-section" id="analyticsPrivacySection">
+                        <h3 class="about-subhead" data-i18n="about.analytics_title">隐私与匿名统计</h3>
+                        <p class="about-section-sub" data-i18n="about.analytics_sub">所有视频、轨迹与车控数据均仅保存在车机本地；仅下面这一项用于统计国内车型适配情况。</p>
+                        <div class="analytics-card">
+                            <div class="analytics-row">
+                                <div class="analytics-text">
+                                    <p class="analytics-label" data-i18n="about.analytics_label">匿名装车统计</p>
+                                    <p class="analytics-desc" data-i18n="about.analytics_desc">每日最多向 overdrive.komes2018.cloud 发送 1 次随机匿名计数（180 天轮换 UUID、日期、版本、DiLink 代际、所选车型与 Android API），绝不收集 VIN、位置或 IP 地址。</p>
+                                </div>
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="toggleAnonymousAnalytics" checked>
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                    </section>
+
                     <!-- Support section overline and voluntary donation / support cards. -->
                     <section class="about-section">
                         <h2 data-i18n="about.support.section">由像你一样的人推动</h2>
@@ -514,6 +557,53 @@
             renderVehicleInfo();
         }
 
+        async function loadAnalyticsSetting() {
+            const toggle = document.getElementById('toggleAnonymousAnalytics');
+            if (!toggle) return;
+            try {
+                const resp = await fetch('/api/settings/unified', {
+                    credentials: 'same-origin', cache: 'no-store'
+                });
+                if (!resp.ok) return;
+                const data = await resp.json();
+                const analytics = data && data.config && data.config.analytics;
+                toggle.checked = !(analytics && analytics.enabled === false);
+            } catch (e) {
+                console.warn('[About] analytics setting load failed:', e);
+            }
+        }
+
+        async function saveAnalyticsSetting(enabled) {
+            const toggle = document.getElementById('toggleAnonymousAnalytics');
+            if (!toggle) return;
+            toggle.disabled = true;
+            try {
+                const resp = await fetch('/api/settings/unified', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ section: 'analytics', data: { enabled: !!enabled } })
+                });
+                const res = await resp.json().catch(() => ({}));
+                if (!resp.ok || res.success === false) {
+                    throw new Error(res.error || ('HTTP ' + resp.status));
+                }
+                if (window.BYD && window.BYD.toast) {
+                    window.BYD.toast(tSafe('about.analytics_saved', 'Saved'), 'success');
+                }
+            } catch (e) {
+                toggle.checked = !enabled;
+                if (window.BYD && window.BYD.toast) {
+                    window.BYD.toast(
+                        tSafe('about.analytics_save_failed', 'Could not save setting'),
+                        'error'
+                    );
+                }
+            } finally {
+                toggle.disabled = false;
+            }
+        }
+
         // i18n lookup that survives the pre-hydration window: BYD.i18n.t()
         // returns null until the catalog loads, so fall back to the English
         // literal rather than rendering a raw key.
@@ -610,6 +700,13 @@
             }
 
             loadVehicleInfo();
+            loadAnalyticsSetting();
+            const analyticsToggle = document.getElementById('toggleAnonymousAnalytics');
+            if (analyticsToggle) {
+                analyticsToggle.addEventListener('change', (e) => {
+                    saveAnalyticsSetting(e.target.checked);
+                });
+            }
             // Re-bind on every i18n change so tier URLs/copy follow locale.
             bindSupportTiers();
             bindDonateModal();

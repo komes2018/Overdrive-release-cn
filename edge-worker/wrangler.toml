@@ -1,0 +1,16 @@
+name = "overdrive-edge"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+[[routes]]
+pattern = "overdrive.komes2018.cloud"
+custom_domain = true
+
+[vars]
+GITHUB_REPO = "komes2018/Overdrive-release-cn"
+R2_PUBLIC_BASE_URL = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "overdrive-stats"
+database_id = "cda2280e-371c-4889-86f9-2010c349bd57"

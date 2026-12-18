@@ -3556,7 +3556,13 @@
         "vin_show": "Show VIN",
         "vin_hide": "Hide VIN",
         "contributors": "Open-source contributors and acknowledgements",
-        "check_update": "Check for updates"
+        "check_update": "Check for updates",
+        "analytics_title": "Privacy & anonymous stats",
+        "analytics_sub": "All videos, trips, and vehicle data stay on your head unit; only this optional counter helps prioritize domestic BYD compatibility.",
+        "analytics_label": "Anonymous install statistics",
+        "analytics_desc": "Sends at most 1 daily ping to overdrive.komes2018.cloud (180-day rotating random UUID, date, version, DiLink generation, selected vehicle model, and Android API). Never collects VIN, location, or IP.",
+        "analytics_saved": "Anonymous install statistics setting saved",
+        "analytics_save_failed": "Could not save anonymous install statistics setting"
     },
     "byd_cloud": {
         "page_title": "BYD Cloud",

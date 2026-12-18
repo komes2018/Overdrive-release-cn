@@ -1,0 +1,24 @@
+# OverDrive Edge Worker (`overdrive.komes2018.cloud`)
+
+轻量级 Cloudflare Worker + D1 边缘服务，用于：
+
+1. **匿名装车活跃统计（`POST /ping`）**
+   - 车机端每天最多上报 1 次（仅包含 180 天轮换随机 UUID、UTC 日期、应用版本号、DiLink 代际、所选车型与 Android API 版本）。
+   - **零 PII 原则**：不读取、不记录、不存储客户端 IP、`X-Device-Id`、`User-Agent`、VIN、IMEI 或地理位置。
+2. **国内更新清单加速代理（`GET /releases`、`GET /releases/latest`、`GET /releases/tags/:tag`）**
+   - 通过 D1 缓存（5 分钟新鲜期 + `ETag` 条件请求 + 上游限流/超时自动返回历史缓存兜底）代理 `komes2018/Overdrive-release-cn` 的 GitHub Releases 元数据 JSON，显著降低车机 4G/5G 共享出口撞到 GitHub API 限流（403）的概率。
+   - `/releases/latest` 自动跳过不含 `.apk` 附件的非车机发布（如 `fnos-v*` 飞牛 NAS 套件），避免误报无安装包。
+   - 预留 `R2_PUBLIC_BASE_URL` 环境变量钩子，后续开通 Cloudflare R2 后可零改代码将 `.apk` 下载地址切至自有域名直出。
+3. **私有统计看板（`GET /stats`、`GET /api/stats`）**
+   - 仅限管理员持有 `ADMIN_TOKEN` Secret 登录查看，展示 DAU / WAU / MAU、累计去重装车数、版本分布、DiLink 代际分布、车型分布与 Android 系统分布。
+
+## 本地测试
+
+```bash
+node --check edge-worker/src/worker.js
+node --test edge-worker/test/worker.test.mjs
+```
+
+## 部署说明
+
+凭证严格存放在仓库外部 `~/.config/overdrive-cf/`（`cf.env` 与 `admin.env`，权限 `600`），通过 `python3 edge-worker/deploy.py` 一键幂等建库、建表、发布 Worker、绑定 Secret 与自定义域名 `overdrive.komes2018.cloud`。

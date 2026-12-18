@@ -880,6 +880,17 @@ Android app + web companion rebuilt around how you actually use the car. Materia
 - 📹 H.265 (HEVC) codec support
 - 📚 Recording library with calendar view
 
+## Privacy & Domestic Update Mirror
+
+All recordings, trip logs, vehicle telemetry, and configs stay **100% locally on your head unit**. To improve domestic BYD compatibility and avoid `api.github.com` rate limits on carrier NAT networks, the CN edition uses an open-source Cloudflare Worker + D1 edge endpoint (`https://overdrive.komes2018.cloud`, full source in [`edge-worker/`](edge-worker/)):
+
+- **Optional anonymous daily install counter (enabled by default, opt-out anytime)**:
+  - Sends at most **1 ping per UTC day** to `https://overdrive.komes2018.cloud/ping` containing only: a 180-day rotating random UUID v4 (`id`), UTC `day`, app `ver`, coarse `dilinkGen`, resolved `vehicleModel` (omitted when unset), and `androidSdk`.
+  - **Never collects or stores** VIN, IMEI, serials, location, recordings, `X-Device-Id`, or client IP addresses.
+  - Can be turned off anytime in the first-launch setup dialog, **Settings → Privacy & data**, or the Web **About** page.
+- **Anonymous update metadata proxy**:
+  - Update checks query `https://overdrive.komes2018.cloud` cached GitHub Releases JSON (zero device identifiers sent) and automatically fall back to `api.github.com` if unavailable.
+
 ## License
 
 Open source under MIT License. Your data stays on your device.

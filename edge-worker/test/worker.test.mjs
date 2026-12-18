@@ -1,0 +1,532 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import worker, {
+  validatePingPayload,
+  sanitizeRelease,
+  pickLatestApkRelease,
+  rewriteReleaseAssetsForR2,
+  constantTimeEqual,
+  parseAdminToken,
+  renderDashboardHtml,
+} from "../src/worker.js";
+
+function createMockDb() {
+  const dailyPings = new Map(); // `${day}::${install_id}` -> row
+  const updateChecks = new Map(); // `${day}::${endpoint}` -> hits
+  const releaseCache = new Map(); // cache_key -> { cache_key, body, etag, updated_at }
+
+  function prepare(sql) {
+    const normalized = sql.replace(/\s+/g, " ").trim();
+    const bound = (...args) => ({
+          async run() {
+            if (normalized.startsWith("INSERT INTO daily_pings")) {
+              const [day, id, ver, dilinkGen, vehicleModel, androidSdk, firstSeenAt] = args;
+              const key = `${day}::${id}`;
+              const prev = dailyPings.get(key);
+              if (!prev) {
+                dailyPings.set(key, {
+                  day,
+                  install_id: id,
+                  ver,
+                  dilink_gen: dilinkGen,
+                  vehicle_model: vehicleModel,
+                  android_sdk: androidSdk,
+                  first_seen_at: firstSeenAt,
+                });
+              } else {
+                dailyPings.set(key, {
+                  ...prev,
+                  ver: ver !== "" ? ver : prev.ver,
+                  dilink_gen: dilinkGen !== "" ? dilinkGen : prev.dilink_gen,
+                  vehicle_model: vehicleModel !== "" ? vehicleModel : prev.vehicle_model,
+                  android_sdk: androidSdk > 0 ? androidSdk : prev.android_sdk,
+                });
+              }
+              return { success: true };
+            }
+            if (normalized.startsWith("INSERT INTO release_cache")) {
+              const [cacheKey, body, etag, updatedAt] = args;
+              releaseCache.set(cacheKey, {
+                cache_key: cacheKey,
+                body,
+                etag,
+                updated_at: updatedAt,
+              });
+              return { success: true };
+            }
+            if (normalized.startsWith("INSERT INTO daily_update_checks")) {
+              const [day, endpoint] = args;
+              const key = `${day}::${endpoint}`;
+              updateChecks.set(key, (updateChecks.get(key) || 0) + 1);
+              return { success: true };
+            }
+            throw new Error("Unexpected run SQL: " + normalized);
+          },
+          async first() {
+            if (normalized.startsWith("SELECT cache_key, body, etag, updated_at FROM release_cache")) {
+              return releaseCache.get(args[0]) || null;
+            }
+            if (normalized === "SELECT COUNT(*) AS c FROM daily_pings WHERE day = ?1") {
+              const day = args[0];
+              let c = 0;
+              for (const row of dailyPings.values()) if (row.day === day) c++;
+              return { c };
+            }
+            if (normalized === "SELECT COUNT(DISTINCT install_id) AS c FROM daily_pings WHERE day >= ?1") {
+              const since = args[0];
+              const set = new Set();
+              for (const row of dailyPings.values()) if (row.day >= since) set.add(row.install_id);
+              return { c: set.size };
+            }
+            if (normalized === "SELECT COUNT(DISTINCT install_id) AS c FROM daily_pings") {
+              const set = new Set();
+              for (const row of dailyPings.values()) set.add(row.install_id);
+              return { c: set.size };
+            }
+            if (normalized === "SELECT COALESCE(SUM(hits), 0) AS c FROM daily_update_checks WHERE day = ?1") {
+              const day = args[0];
+              let c = 0;
+              for (const [k, hits] of updateChecks.entries()) {
+                if (k.startsWith(`${day}::`)) c += hits;
+              }
+              return { c };
+            }
+            throw new Error("Unexpected first SQL: " + normalized);
+          },
+          async all() {
+            if (normalized.startsWith("SELECT day, COUNT(*) AS dau FROM daily_pings")) {
+              const since = args[0];
+              const byDay = new Map();
+              for (const row of dailyPings.values()) {
+                if (row.day >= since) byDay.set(row.day, (byDay.get(row.day) || 0) + 1);
+              }
+              return {
+                results: [...byDay.entries()]
+                  .sort((a, b) => a[0].localeCompare(b[0]))
+                  .map(([day, dau]) => ({ day, dau })),
+              };
+            }
+            if (normalized.includes("MIN(day) AS first_day")) {
+              const since = args[0];
+              const firstByInstall = new Map();
+              for (const row of dailyPings.values()) {
+                const cur = firstByInstall.get(row.install_id);
+                if (!cur || row.day < cur) firstByInstall.set(row.install_id, row.day);
+              }
+              const byDay = new Map();
+              for (const fd of firstByInstall.values()) {
+                if (fd >= since) byDay.set(fd, (byDay.get(fd) || 0) + 1);
+              }
+              return {
+                results: [...byDay.entries()].map(([day, new_installs]) => ({ day, new_installs })),
+              };
+            }
+            if (normalized.startsWith("SELECT day, COALESCE(SUM(hits), 0) AS hits FROM daily_update_checks")) {
+              const since = args[0];
+              const byDay = new Map();
+              for (const [k, hits] of updateChecks.entries()) {
+                const day = k.split("::")[0];
+                if (day >= since) byDay.set(day, (byDay.get(day) || 0) + hits);
+              }
+              return { results: [...byDay.entries()].map(([day, hits]) => ({ day, hits })) };
+            }
+            if (normalized.startsWith("WITH latest AS")) {
+              const since = args[0];
+              const latest = new Map();
+              for (const row of dailyPings.values()) {
+                if (row.day < since) continue;
+                const prev = latest.get(row.install_id);
+                if (!prev || row.day > prev.day) latest.set(row.install_id, row);
+              }
+              let field = "ver";
+              let emptyLabel = "unknown";
+              if (normalized.includes("dilink_gen")) {
+                field = "dilink_gen";
+              } else if (normalized.includes("vehicle_model")) {
+                field = "vehicle_model";
+                emptyLabel = "unset";
+              } else if (normalized.includes("android_sdk")) {
+                field = "android_sdk";
+                emptyLabel = null;
+              }
+              const counts = new Map();
+              for (const row of latest.values()) {
+                const val = row[field];
+                const key = emptyLabel !== null && val === "" ? emptyLabel : val;
+                counts.set(key, (counts.get(key) || 0) + 1);
+              }
+              return {
+                results: [...counts.entries()]
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([key, count]) => ({ key, count })),
+              };
+            }
+            throw new Error("Unexpected all SQL: " + normalized);
+          },
+    });
+    return {
+      bind(...args) {
+        return bound(...args);
+      },
+      run() {
+        return bound().run();
+      },
+      first() {
+        return bound().first();
+      },
+      all() {
+        return bound().all();
+      },
+    };
+  }
+
+  return {
+    prepare,
+    _dailyPings: dailyPings,
+    _updateChecks: updateChecks,
+    _releaseCache: releaseCache,
+  };
+}
+
+function makeCtx() {
+  const promises = [];
+  return {
+    waitUntil(p) {
+      promises.push(p);
+    },
+    async flush() {
+      await Promise.all(promises);
+    },
+  };
+}
+
+test("validatePingPayload validates UUID v4, clamps fields, and normalizes stale day", () => {
+  const now = new Date("2026-12-18T10:00:00Z");
+
+  const valid = validatePingPayload(
+    {
+      id: "550E8400-E29B-41D4-A716-446655440000",
+      day: "2026-12-18",
+      ver: "alpha-v50.1.0",
+      dilinkGen: "DiLink3",
+      vehicleModel: "SealUDmi",
+      androidSdk: 30,
+    },
+    now,
+  );
+  assert.equal(valid.ok, true);
+  assert.deepEqual(valid.data, {
+    id: "550e8400-e29b-41d4-a716-446655440000",
+    day: "2026-12-18",
+    ver: "alpha-v50.1.0",
+    dilinkGen: "dilink3",
+    vehicleModel: "sealudmi",
+    androidSdk: 30,
+  });
+
+  // Stale day is normalized to server UTC day
+  const stale = validatePingPayload(
+    { id: "550e8400-e29b-41d4-a716-446655440000", day: "2020-01-01" },
+    now,
+  );
+  assert.equal(stale.ok, true);
+  assert.equal(stale.data.day, "2026-12-18");
+
+  // Unknown dilinkGen dropped, non-UUIDv4 rejected
+  const invalidId = validatePingPayload({ id: "not-a-uuid" }, now);
+  assert.equal(invalidId.ok, false);
+
+  const nonV4 = validatePingPayload({ id: "550e8400-e29b-11d4-a716-446655440000" }, now);
+  assert.equal(nonV4.ok, false);
+});
+
+test("POST /ping stores ping idempotently, ignores IP/X-Device-Id, rejects invalid or oversized payloads", async () => {
+  const db = createMockDb();
+  const env = { DB: db, ADMIN_TOKEN: "secret-token-123" };
+  const ctx = makeCtx();
+  const uuid = "123e4567-e89b-42d3-a456-426614174000";
+
+  const r1 = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/ping", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": "1.2.3.4",
+        "X-Device-Id": "should-never-be-stored",
+      },
+      body: JSON.stringify({ id: uuid, ver: "alpha-v50.1.0", dilinkGen: "dilink3" }),
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(r1.status, 204);
+  assert.equal(db._dailyPings.size, 1);
+
+  // Repeat ping same day updates optional non-empty metadata without duplicating row
+  const r2 = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/ping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: uuid, vehicleModel: "seal", androidSdk: 30 }),
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(r2.status, 204);
+  assert.equal(db._dailyPings.size, 1);
+  const stored = [...db._dailyPings.values()][0];
+  assert.equal(stored.ver, "alpha-v50.1.0");
+  assert.equal(stored.vehicle_model, "seal");
+  assert.equal(stored.android_sdk, 30);
+  assert.equal("ip" in stored, false);
+
+  // Invalid UUID -> 400
+  const rBad = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/ping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "bad" }),
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(rBad.status, 400);
+
+  // Oversized body -> 413
+  const rBig = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/ping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: uuid, ver: "x".repeat(3000) }),
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(rBig.status, 413);
+});
+
+test("sanitizeRelease, rewriteReleaseAssetsForR2, and pickLatestApkRelease work correctly", () => {
+  const fnosRel = sanitizeRelease({
+    tag_name: "fnos-v2.0.0",
+    name: "fnos v2.0.0",
+    draft: false,
+    prerelease: false,
+    published_at: "2026-12-16T01:29:12Z",
+    body: "NAS gateway",
+    author: { login: "private-info" },
+    assets: [
+      {
+        name: "overdrive-fnos-2.0.0.fpk",
+        browser_download_url: "https://github.com/example/overdrive-fnos-2.0.0.fpk",
+        size: 58000,
+        updated_at: "2026-12-16T01:29:12Z",
+        content_type: "application/octet-stream",
+      },
+    ],
+  });
+  assert.equal("author" in fnosRel, false);
+
+  const apkRel = sanitizeRelease(
+    {
+      tag_name: "v50.1.0-cn-sec",
+      name: "v50.1.0",
+      draft: false,
+      prerelease: false,
+      published_at: "2026-12-15T03:47:45Z",
+      body: "x".repeat(5000),
+      assets: [
+        {
+          name: "Overdrive-v50.1.0-cn-sec.apk",
+          browser_download_url: "https://github.com/example/Overdrive-v50.1.0-cn-sec.apk",
+          size: 125000000,
+          updated_at: "2026-12-15T03:47:45Z",
+          content_type: "application/vnd.android.package-archive",
+        },
+      ],
+    },
+    "https://dl.komes2018.cloud/",
+  );
+
+  assert.equal(apkRel.body.length, 4096);
+  assert.equal(
+    apkRel.assets[0].browser_download_url,
+    "https://dl.komes2018.cloud/v50.1.0-cn-sec/Overdrive-v50.1.0-cn-sec.apk",
+  );
+
+  const picked = pickLatestApkRelease([fnosRel, apkRel]);
+  assert.equal(picked.tag_name, "v50.1.0-cn-sec");
+
+  // Non-APK assets are not rewritten by R2 helper
+  const rewrittenMixed = rewriteReleaseAssetsForR2(
+    [
+      { name: "app.apk", browser_download_url: "https://gh/app.apk" },
+      { name: "notes.txt", browser_download_url: "https://gh/notes.txt" },
+    ],
+    "v50.2.0",
+    "https://dl.komes2018.cloud",
+  );
+  assert.equal(rewrittenMixed[0].browser_download_url, "https://dl.komes2018.cloud/v50.2.0/app.apk");
+  assert.equal(rewrittenMixed[1].browser_download_url, "https://gh/notes.txt");
+});
+
+test("Releases proxy serves D1 cache hit, handles ETag 304, falls back to stale on 403, and filters /latest", async () => {
+  const db = createMockDb();
+  const env = { DB: db, GITHUB_REPO: "komes2018/Overdrive-release-cn", R2_PUBLIC_BASE_URL: "" };
+  const ctx = makeCtx();
+  const origFetch = globalThis.fetch;
+
+  const sampleReleases = [
+    {
+      tag_name: "fnos-v2.0.0",
+      draft: false,
+      prerelease: false,
+      published_at: "2026-12-16T00:00:00Z",
+      body: "NAS",
+      assets: [{ name: "overdrive.fpk", browser_download_url: "https://gh/overdrive.fpk", size: 100 }],
+    },
+    {
+      tag_name: "v50.1.0-cn-sec",
+      draft: false,
+      prerelease: false,
+      published_at: "2026-12-15T00:00:00Z",
+      body: "APK",
+      assets: [{ name: "Overdrive.apk", browser_download_url: "https://gh/Overdrive.apk", size: 200 }],
+    },
+  ];
+
+  let fetchCalls = 0;
+  let mode = "ok";
+  globalThis.fetch = async (_url, init) => {
+    fetchCalls++;
+    if (mode === "ok") {
+      return new Response(JSON.stringify(sampleReleases), {
+        status: 200,
+        headers: { ETag: '"etag-v1"' },
+      });
+    }
+    if (mode === "304") {
+      assert.equal(init.headers["If-None-Match"], '"etag-v1"');
+      return new Response(null, { status: 304 });
+    }
+    return new Response("rate limited", { status: 403 });
+  };
+
+  try {
+    // 1. MISS
+    const res1 = await worker.fetch(new Request("https://overdrive.komes2018.cloud/releases"), env, ctx);
+    assert.equal(res1.status, 200);
+    assert.equal(res1.headers.get("X-Cache"), "MISS");
+    assert.equal(fetchCalls, 1);
+
+    // 2. HIT-D1 (no upstream fetch)
+    const resLatest = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/releases/latest"),
+      env,
+      ctx,
+    );
+    assert.equal(resLatest.status, 200);
+    assert.equal(resLatest.headers.get("X-Cache"), "HIT-D1");
+    assert.equal(fetchCalls, 1);
+    const latestJson = await resLatest.json();
+    assert.equal(latestJson.tag_name, "v50.1.0-cn-sec");
+
+    // 3. Expire cache & test 304 revalidation
+    const cached = db._releaseCache.get("releases_list");
+    cached.updated_at = 0;
+    mode = "304";
+    const resTag = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/releases/tags/v50.1.0-cn-sec"),
+      env,
+      ctx,
+    );
+    assert.equal(resTag.status, 200);
+    assert.equal(resTag.headers.get("X-Cache"), "REVALIDATED-304");
+    assert.equal(fetchCalls, 2);
+
+    // 4. Expire cache & test 403 stale fallback
+    db._releaseCache.get("releases_list").updated_at = 0;
+    mode = "403";
+    const resStale = await worker.fetch(new Request("https://overdrive.komes2018.cloud/releases"), env, ctx);
+    assert.equal(resStale.status, 200);
+    assert.equal(resStale.headers.get("X-Cache"), "STALE-D1");
+
+    // 5. Invalid tag -> 400
+    const resBadTag = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/releases/tags/bad%20tag!"),
+      env,
+      ctx,
+    );
+    assert.equal(resBadTag.status, 400);
+
+    await ctx.flush();
+    assert.equal(db._updateChecks.size > 0, true);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("Stats auth enforces constant-time token check, query redirect cookie, and JSON aggregation", async () => {
+  const db = createMockDb();
+  const env = { DB: db, ADMIN_TOKEN: "super-secret-admin-token" };
+  const ctx = makeCtx();
+
+  assert.equal(constantTimeEqual("abc", "abc"), true);
+  assert.equal(constantTimeEqual("abc", "abd"), false);
+  assert.equal(constantTimeEqual("abc", "ab"), false);
+
+  // Unauthenticated /api/stats -> 401
+  const unauthApi = await worker.fetch(new Request("https://overdrive.komes2018.cloud/api/stats"), env, ctx);
+  assert.equal(unauthApi.status, 401);
+
+  // Unauthenticated /stats -> 401 HTML
+  const unauthHtml = await worker.fetch(new Request("https://overdrive.komes2018.cloud/stats"), env, ctx);
+  assert.equal(unauthHtml.status, 401);
+
+  // Query token redirects & sets HttpOnly cookie
+  const queryLogin = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/stats?token=super-secret-admin-token"),
+    env,
+    ctx,
+  );
+  assert.equal(queryLogin.status, 302);
+  assert.equal(queryLogin.headers.get("Location"), "/stats");
+  const cookie = queryLogin.headers.get("Set-Cookie") || "";
+  assert.match(cookie, /od_stats_token=/);
+  assert.match(cookie, /HttpOnly/);
+
+  // Seed one ping and query /api/stats via Bearer
+  await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/ping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "550e8400-e29b-41d4-a716-446655440000",
+        ver: "alpha-v50.1.0",
+        dilinkGen: "dilink3",
+        vehicleModel: "sealudmi",
+        androidSdk: 30,
+      }),
+    }),
+    env,
+    ctx,
+  );
+
+  const bearerReq = new Request("https://overdrive.komes2018.cloud/api/stats?days=7", {
+    headers: { Authorization: "Bearer super-secret-admin-token" },
+  });
+  assert.deepEqual(parseAdminToken(bearerReq), {
+    token: "super-secret-admin-token",
+    source: "bearer",
+  });
+
+  const statsResp = await worker.fetch(bearerReq, env, ctx);
+  assert.equal(statsResp.status, 200);
+  const statsJson = await statsResp.json();
+  assert.equal(statsJson.windowDays, 7);
+  assert.equal(statsJson.kpis.todayDau, 1);
+  assert.equal(statsJson.dailyTrend.length, 7);
+  assert.equal(statsJson.byVehicleModel[0].key, "sealudmi");
+  assert.equal(statsJson.byVehicleModel[0].label, "宋 PLUS DM-i (Seal U DM-i)");
+  assert.match(renderDashboardHtml(), /OverDrive 国内版装车统计看板/);
+});
