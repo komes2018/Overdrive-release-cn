@@ -138,6 +138,7 @@ open class MainActivity : AppCompatActivity() {
     // starting slide can skip a redundant 17-row relayout on its first frame.
     // Starts false to match item_rail_destination.xml's compact form.
     private var navigationRailRowsExpandedForm = false
+    private val passiveUpdateCheckInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private var railItems: List<RailItem> = emptyList()
     private var railActionItems: List<RailActionItem> = emptyList()
     // Order here must track the include order in both activity_main_new.xml
@@ -403,6 +404,7 @@ open class MainActivity : AppCompatActivity() {
                 // first, only drops to BuildConfig on a fresh sideload).
                 val justUpdated = com.overdrive.app.updater.AppUpdater.consumeJustUpdatedVersion(this)
                 if (justUpdated != null) {
+                    clearUpdateBadgeAfterInstall()
                     val shown = if (justUpdated.isNotEmpty()) justUpdated
                                 else com.overdrive.app.updater.AppUpdater.getDisplayVersion(this)
                     Toast.makeText(this, getString(R.string.toast_updated_to, shown), Toast.LENGTH_LONG).show()
@@ -411,6 +413,9 @@ open class MainActivity : AppCompatActivity() {
             }
 
             checkForAppUpdate()
+            if (!remoteDevSession) {
+                checkForUpdateBadge(force = false)
+            }
         }, 10000) // 10 seconds after launch
         
         // Schedule periodic update checks (every 6 hours)
@@ -723,6 +728,7 @@ open class MainActivity : AppCompatActivity() {
         val justUpdated = com.overdrive.app.updater.AppUpdater
             .consumeJustUpdatedVersion(this)
         if (justUpdated != null) {
+            clearUpdateBadgeAfterInstall()
             // Marker non-null = update succeeded; DISPLAY the installed GitHub
             // label the marker carries (PREF_UPDATED_VERSION = remoteVersion) so
             // this toast — and the Telegram post-update hint planted from `shown`
@@ -793,6 +799,8 @@ open class MainActivity : AppCompatActivity() {
         // RoadSense on/off in the web UI and returned to the app, or granted the
         // overlay permission. Cheap — a no-op if the state already matches.
         if (!remoteDevSession) syncRoadSenseOverlay()
+
+        if (!remoteDevSession) checkForUpdateBadge(force = false)
 
         // Daemon-ready flush of any pending onboarding operating-mode choice. The
         // auth-granted callback fires BEFORE the user reaches the MODE step (and only
@@ -977,11 +985,21 @@ open class MainActivity : AppCompatActivity() {
      * Check GitHub for app updates and show dialog if available.
      */
     private fun checkForAppUpdate() {
-        logsViewModel.info("Update", "Checking for updates (channel: ${com.overdrive.app.config.UnifiedConfigManager.getUpdateChannel()})...")
+        val channel = com.overdrive.app.config.UnifiedConfigManager.getUpdateChannel()
+        if (com.overdrive.app.updater.AppUpdater.CHANNEL_ALPHA == channel) {
+            checkForUpdateBadge(force = false)
+            return
+        }
+        logsViewModel.info("Update", "Checking for updates (channel: $channel)...")
         val updater = com.overdrive.app.updater.AppUpdater(this)
         appUpdater = updater
         updater.checkForUpdate(object : com.overdrive.app.updater.AppUpdater.UpdateCallback {
             override fun onUpdateAvailable(currentVersion: String, newVersion: String, releaseNotes: String) {
+                mainViewModel.setAvailableUpdateVersion(
+                    com.overdrive.app.updater.UpdateBadgePolicy.formatDisplayUpdateVersion(newVersion)
+                )
+                getSharedPreferences("app_updater", Context.MODE_PRIVATE)
+                    .edit().putLong(PREF_LAST_PASSIVE_BADGE_CHECK, System.currentTimeMillis()).apply()
                 // Don't close updater here — performAppUpdate will use it.
                 com.overdrive.app.updater.UpdateDialog.showUpdateAvailable(
                     this@MainActivity, currentVersion, newVersion, releaseNotes,
@@ -991,6 +1009,9 @@ open class MainActivity : AppCompatActivity() {
             }
 
             override fun onNoUpdate(currentVersion: String) {
+                mainViewModel.setAvailableUpdateVersion(null)
+                getSharedPreferences("app_updater", Context.MODE_PRIVATE)
+                    .edit().putLong(PREF_LAST_PASSIVE_BADGE_CHECK, System.currentTimeMillis()).apply()
                 logsViewModel.debug("Update", "App is up to date (v$currentVersion)")
                 // No further use — release per-instance executor.
                 updater.close()
@@ -1001,6 +1022,99 @@ open class MainActivity : AppCompatActivity() {
                 updater.close()
             }
         })
+    }
+
+    private fun clearUpdateBadgeAfterInstall() {
+        mainViewModel.setAvailableUpdateVersion(null)
+        getSharedPreferences("app_updater", Context.MODE_PRIVATE)
+            .edit().putLong(PREF_LAST_PASSIVE_BADGE_CHECK, 0L).apply()
+    }
+
+    private fun checkForUpdateBadge(force: Boolean = false) {
+        if (remoteDevSession || isFinishing || isDestroyed) return
+        val prefs = getSharedPreferences("app_updater", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val lastCheck = prefs.getLong(PREF_LAST_PASSIVE_BADGE_CHECK, 0L)
+        if (!force && !com.overdrive.app.updater.UpdateBadgePolicy.shouldRunPassiveCheck(
+                lastCheck,
+                now,
+                com.overdrive.app.updater.UpdateBadgePolicy.PASSIVE_CHECK_THROTTLE_MS
+            )
+        ) {
+            return
+        }
+        if (!passiveUpdateCheckInFlight.compareAndSet(false, true)) return
+        prefs.edit().putLong(PREF_LAST_PASSIVE_BADGE_CHECK, now).apply()
+
+        val badgeUpdater = com.overdrive.app.updater.AppUpdater(this)
+        Thread({
+            try {
+                val channel = try {
+                    com.overdrive.app.config.UnifiedConfigManager.forceReload()
+                    com.overdrive.app.config.UnifiedConfigManager.getUpdateChannel()
+                } catch (_: Throwable) {
+                    com.overdrive.app.updater.AppUpdater.CHANNEL_ALPHA
+                }
+                if (com.overdrive.app.updater.AppUpdater.CHANNEL_ALPHA == channel) {
+                    badgeUpdater.listVersions(object : com.overdrive.app.updater.AppUpdater.VersionListCallback {
+                        override fun onResult(
+                            versions: MutableList<com.overdrive.app.updater.AppUpdater.VersionEntry>,
+                            currentVersion: String
+                        ) {
+                            try {
+                                mainViewModel.setAvailableUpdateVersion(
+                                    com.overdrive.app.updater.UpdateBadgePolicy
+                                        .findNewestAlphaUpdateVersion(versions)
+                                )
+                            } finally {
+                                badgeUpdater.close()
+                                passiveUpdateCheckInFlight.set(false)
+                            }
+                        }
+
+                        override fun onError(error: String) {
+                            badgeUpdater.close()
+                            passiveUpdateCheckInFlight.set(false)
+                        }
+                    })
+                } else {
+                    badgeUpdater.checkForUpdate(object : com.overdrive.app.updater.AppUpdater.UpdateCallback {
+                        override fun onUpdateAvailable(
+                            currentVersion: String,
+                            newVersion: String,
+                            releaseNotes: String
+                        ) {
+                            try {
+                                mainViewModel.setAvailableUpdateVersion(
+                                    com.overdrive.app.updater.UpdateBadgePolicy
+                                        .formatDisplayUpdateVersion(newVersion)
+                                )
+                            } finally {
+                                badgeUpdater.close()
+                                passiveUpdateCheckInFlight.set(false)
+                            }
+                        }
+
+                        override fun onNoUpdate(currentVersion: String) {
+                            try {
+                                mainViewModel.setAvailableUpdateVersion(null)
+                            } finally {
+                                badgeUpdater.close()
+                                passiveUpdateCheckInFlight.set(false)
+                            }
+                        }
+
+                        override fun onError(error: String) {
+                            badgeUpdater.close()
+                            passiveUpdateCheckInFlight.set(false)
+                        }
+                    })
+                }
+            } catch (_: Throwable) {
+                try { badgeUpdater.close() } catch (_: Throwable) {}
+                passiveUpdateCheckInFlight.set(false)
+            }
+        }, "update-badge-check").start()
     }
 
     /**
@@ -1073,6 +1187,11 @@ open class MainActivity : AppCompatActivity() {
 
         updater.checkForUpdate(object : com.overdrive.app.updater.AppUpdater.UpdateCallback {
             override fun onUpdateAvailable(currentVersion: String, newVersion: String, releaseNotes: String) {
+                mainViewModel.setAvailableUpdateVersion(
+                    com.overdrive.app.updater.UpdateBadgePolicy.formatDisplayUpdateVersion(newVersion)
+                )
+                getSharedPreferences("app_updater", Context.MODE_PRIVATE)
+                    .edit().putLong(PREF_LAST_PASSIVE_BADGE_CHECK, System.currentTimeMillis()).apply()
                 if (!isCurrentManualUpdateCheck(checkGeneration)) {
                     updater.close()
                     return
@@ -1091,6 +1210,9 @@ open class MainActivity : AppCompatActivity() {
             }
 
             override fun onNoUpdate(currentVersion: String) {
+                mainViewModel.setAvailableUpdateVersion(null)
+                getSharedPreferences("app_updater", Context.MODE_PRIVATE)
+                    .edit().putLong(PREF_LAST_PASSIVE_BADGE_CHECK, System.currentTimeMillis()).apply()
                 if (!isCurrentManualUpdateCheck(checkGeneration)) {
                     updater.close()
                     return
@@ -1124,6 +1246,11 @@ open class MainActivity : AppCompatActivity() {
                 versions: MutableList<com.overdrive.app.updater.AppUpdater.VersionEntry>,
                 currentVersion: String
             ) {
+                mainViewModel.setAvailableUpdateVersion(
+                    com.overdrive.app.updater.UpdateBadgePolicy.findNewestAlphaUpdateVersion(versions)
+                )
+                getSharedPreferences("app_updater", Context.MODE_PRIVATE)
+                    .edit().putLong(PREF_LAST_PASSIVE_BADGE_CHECK, System.currentTimeMillis()).apply()
                 if (!isCurrentManualUpdateCheck(checkGeneration)) {
                     updater.close()
                     return
@@ -2059,6 +2186,11 @@ open class MainActivity : AppCompatActivity() {
      * A duration of 0 applies the end state immediately.
      */
     private fun setRailLabelsVisible(visible: Boolean, durationMs: Long) {
+        if (!visible && ::navigationRail.isInitialized) {
+            navigationRail.findViewById<View>(R.id.railDestAbout)
+                ?.findViewById<View>(R.id.railItemBadge)
+                ?.visibility = View.GONE
+        }
         forEachRailRow { row, _ ->
             val label = row.findViewById<TextView>(R.id.railItemLabel) ?: return@forEachRailRow
             label.animate().cancel()
@@ -2189,6 +2321,18 @@ open class MainActivity : AppCompatActivity() {
             }
             brand.setPadding(if (expanded) inset else dp(8), 0, dp(8), 0)
         }
+        renderAboutUpdateBadge()
+    }
+
+    private fun renderAboutUpdateBadge() {
+        if (!::navigationRail.isInitialized) return
+        val row = navigationRail.findViewById<LinearLayout>(R.id.railDestAbout) ?: return
+        val hasUpdate = !mainViewModel.availableUpdateVersion.value.isNullOrEmpty()
+        val expanded = navigationRailRowsExpandedForm
+        row.findViewById<View>(R.id.railItemBadge)?.visibility =
+            if (hasUpdate && expanded) View.VISIBLE else View.GONE
+        row.findViewById<View>(R.id.railItemBadgeDot)?.visibility =
+            if (hasUpdate && !expanded) View.VISIBLE else View.GONE
     }
 
     private fun applyRailRowLayout(row: LinearLayout, labelRes: Int, expanded: Boolean) {
@@ -2384,6 +2528,9 @@ open class MainActivity : AppCompatActivity() {
             // Previously STOPPED initial state changed only the dot, leaving
             // the XML placeholder "Connecting..." visible indefinitely.
             updateUrlDisplay()
+        }
+        mainViewModel.availableUpdateVersion.observe(this) {
+            renderAboutUpdateBadge()
         }
         updateUrlDisplay()
     }
@@ -5102,6 +5249,7 @@ open class MainActivity : AppCompatActivity() {
         const val EXTRA_NAVIGATE_TO = "navigate_to"
         const val EXTRA_REMOTE_DEV_SESSION = "remote_dev_session"
         private const val EXTRA_MINIMIZE_ON_START = "minimize_on_start"
+        private const val PREF_LAST_PASSIVE_BADGE_CHECK = "last_passive_badge_check_ms"
     }
 }
 

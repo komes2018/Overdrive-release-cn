@@ -1,6 +1,7 @@
 package com.overdrive.app.ui.fragment.settings
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
@@ -24,6 +25,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.activityViewModels
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -35,6 +39,7 @@ import com.overdrive.app.R
 import com.overdrive.app.ui.MainActivity
 import com.overdrive.app.ui.about.VehicleVersionInfo
 import com.overdrive.app.ui.about.VehicleVersionInfoProvider
+import com.overdrive.app.ui.viewmodel.MainViewModel
 import com.overdrive.app.updater.AppUpdater
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -63,6 +68,7 @@ class SettingsAboutFragment : Fragment() {
     /** Kept separate so slow contributor-avatar downloads never delay local vehicle identity. */
     private var vehicleInfoExecutor: ExecutorService? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainViewModel: MainViewModel by activityViewModels()
     private var vehicleVersionInfo: VehicleVersionInfo? = null
     private var vinRevealed = false
 
@@ -97,8 +103,36 @@ class SettingsAboutFragment : Fragment() {
 
         setupChannelToggle(view)
 
-        view.findViewById<View>(R.id.cardCheckUpdate).setOnClickListener {
+        val cardCheckUpdate = view.findViewById<MaterialCardView>(R.id.cardCheckUpdate)
+        val ivCheckUpdateIcon = view.findViewById<ImageView>(R.id.ivCheckUpdateIcon)
+        val tvCheckUpdateSubtitle = view.findViewById<TextView>(R.id.tvCheckUpdateSubtitle)
+        val tvCheckUpdateBadge = view.findViewById<TextView>(R.id.tvCheckUpdateBadge)
+
+        cardCheckUpdate.setOnClickListener {
             (activity as? MainActivity)?.invokeCheckForUpdates()
+        }
+
+        mainViewModel.availableUpdateVersion.observe(viewLifecycleOwner) { version ->
+            val hasUpdate = !version.isNullOrEmpty()
+            if (hasUpdate) {
+                tvCheckUpdateBadge.visibility = View.VISIBLE
+                tvCheckUpdateSubtitle.visibility = View.VISIBLE
+                tvCheckUpdateSubtitle.text =
+                    getString(R.string.settings_about_update_available_fmt, version)
+                cardCheckUpdate.strokeWidth = dp(1)
+                cardCheckUpdate.strokeColor = Color.argb(0x59, 0xE5, 0x39, 0x35)
+                ivCheckUpdateIcon.imageTintList =
+                    ColorStateList.valueOf(Color.rgb(0xD9, 0x30, 0x25))
+            } else {
+                tvCheckUpdateBadge.visibility = View.GONE
+                tvCheckUpdateSubtitle.visibility = View.GONE
+                cardCheckUpdate.strokeWidth = 0
+                val primaryColor = MaterialColors.getColor(
+                    ivCheckUpdateIcon,
+                    com.google.android.material.R.attr.colorPrimary
+                )
+                ivCheckUpdateIcon.imageTintList = ColorStateList.valueOf(primaryColor)
+            }
         }
 
         view.findViewById<View>(R.id.cardBackupExport).setOnClickListener {

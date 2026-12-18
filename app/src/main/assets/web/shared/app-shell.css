@@ -242,6 +242,7 @@ html.shell-ready { visibility: visible; }
     .sidebar.compact .brand-text,
     .sidebar.compact .nav-link span,
     .sidebar.compact .sidebar-footer { display: none; }
+    .sidebar.compact .nav-link-update.has-update .upd-compact-dot { display: block; }
 
     /* Group headers ("Overview", "Vehicle", "Integrations", …) and the
        trailing chevrons read as broken at 80px wide — the labels overflow

@@ -61,10 +61,11 @@
         .upd-disconnect strong { color:#f59e0b; }
 
         /* Sidebar entry — match existing .nav-link visual treatment */
-        .nav-link.nav-link-update .upd-badge { margin-left:auto; background:#3b82f6; color:#fff; font-size:10px; font-weight:700; padding:2px 7px; border-radius:9px; line-height:1.2; }
-        .nav-link.nav-link-update.has-update svg { color:#3b82f6; }
-        /* Quiet dot for the alpha "newer exists" hint — subtler than the badge. */
-        .nav-link.nav-link-update .upd-dot { margin-left:auto; width:8px; height:8px; border-radius:50%; background:#3b82f6; flex:none; }
+        .nav-link.nav-link-update .upd-badge { margin-left:auto; background:#e53935; color:#fff; font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; line-height:1.3; flex:none; }
+        .nav-link.nav-link-update.has-update svg { color:#e53935; }
+        .nav-link.nav-link-update .upd-compact-dot { display:none; position:absolute; top:9px; right:16px; width:8px; height:8px; border-radius:50%; background:#e53935; border:1.5px solid var(--bg-surface, #1a1f1d); pointer-events:none; }
+        .nav-group-header .upd-group-badge { display:none; background:#e53935; color:#fff; font-size:9px; font-weight:700; padding:1px 6px; border-radius:999px; line-height:1.3; flex:none; letter-spacing:0; text-transform:none; }
+        .nav-group-header[data-collapsed="true"].has-update-group .upd-group-badge { display:inline-flex; align-items:center; }
 
         /* Channel switcher (segmented control) */
         .upd-channel { display:flex; border:1px solid #232a35; border-radius:10px; overflow:hidden; margin-bottom:16px; }
@@ -157,6 +158,11 @@
         if (window.OverdriveAppShell && typeof window.OverdriveAppShell.rewireNavGroups === 'function') {
             window.OverdriveAppShell.rewireNavGroups();
         }
+        try {
+            if (typeof localStorage !== 'undefined' && localStorage.getItem('upd_availableBadge') === '1') {
+                setBadge(true);
+            }
+        } catch (e) {}
     }
 
     // ─────────────────────── Check + Modal ───────────────────────
@@ -879,9 +885,11 @@
         }
         try {
             localStorage.setItem('upd_lastSeenVersion', newVersion);
+            localStorage.setItem('upd_availableBadge', '');
             localStorage.removeItem('upd_preInstallVersion');
             localStorage.removeItem('upd_targetVersion');
         } catch (e) {}
+        setBadge(false);
         setTimeout(function () { window.location.reload(); }, 1500);
     }
 
@@ -902,6 +910,7 @@
                     var lastSeen = localStorage.getItem('upd_lastSeenVersion') || '';
                     if (lastSeen && lastSeen !== status.appVersion) {
                         toast(BYD.i18n.t('update.updated_to', {version: status.appVersion}), 'success');
+                        setBadge(false);
                     }
                     localStorage.setItem('upd_lastSeenVersion', status.appVersion);
                 }
@@ -917,11 +926,11 @@
     // ─────────────────────── Passive notify ───────────────────────
     //
     // Channel decides the posture (the channel toggle IS the opt-in):
-    //   braveheart → throttled notify-only check: light the sidebar badge,
+    //   braveheart → throttled notify-only check: light the red "NEW" badge,
     //                fire a one-shot toast per new build, and auto-open the
     //                install modal when next foregrounded AND parked (ACC off).
-    //   alpha      → pull-only: only a quiet dot when a newer alpha version
-    //                exists. No toast, no modal.
+    //   alpha      → pull-only: light the red "NEW" badge silently when a
+    //                newer alpha version exists. No toast, no modal.
     // NOTE: a passive check NEVER installs — it stops at "available" and the
     // user still taps to install, so the disabled-auto-update footgun (which
     // auto-installed) does not recur.
@@ -944,15 +953,13 @@
             if (!res || res.error) return;
             if (res.channel === 'braveheart') {
                 if (res.available) {
-                    setBadge(true, false);
+                    setBadge(true);
                     notifyBraveheartAvailable(res, accOff);
                 } else {
-                    setBadge(false, false);
+                    setBadge(false);
                 }
             } else {
-                // Alpha — quiet dot only when a newer version exists. We must
-                // enumerate to know "newer", but only do so cheaply when the
-                // throttle just elapsed (we're already here).
+                // Alpha — silent red "NEW" badge when a newer version exists.
                 checkAlphaNewer();
             }
         }).catch(function () { /* offline — try again next throttle window */ });
@@ -991,32 +998,72 @@
         fetch('/api/update/versions').then(function (r) { return r.text(); }).then(function (text) {
             var data = null;
             try { data = text ? JSON.parse(text) : null; } catch (e) {}
-            if (!data || !data.versions) { setBadge(false, false); return; }
+            if (!data || !data.versions) { setBadge(false); return; }
             var hasNewer = false;
             for (var i = 0; i < data.versions.length; i++) {
                 if (data.versions[i].relation === 'newer') { hasNewer = true; break; }
             }
-            setBadge(false, hasNewer); // dot, not badge
+            setBadge(hasNewer);
         }).catch(function () {});
     }
 
-    // badge = prominent braveheart "update available"; dot = quiet alpha hint.
-    function setBadge(showBadge, showDot) {
+    function findGroupHeader(link) {
+        var el = link ? link.previousElementSibling : null;
+        while (el) {
+            if (el.classList && el.classList.contains('nav-group-header')) return el;
+            if (el.classList && el.classList.contains('nav-divider')) return null;
+            el = el.previousElementSibling;
+        }
+        return null;
+    }
+
+    // Unified red "新版本" pill across alpha & braveheart + compact dot + collapsed group badge.
+    function setBadge(show) {
+        var visible = !!show;
+        try {
+            if (typeof localStorage !== 'undefined') {
+                localStorage.setItem('upd_availableBadge', visible ? '1' : '');
+            }
+        } catch (e) {}
+
         var link = $('navUpdateLink');
         if (!link) return;
-        link.classList.toggle('has-update', !!(showBadge || showDot));
-        // Remove any prior indicator.
-        var prev = link.querySelector('.upd-badge, .upd-dot');
-        if (prev) prev.parentNode.removeChild(prev);
-        if (showBadge) {
+        var labelText = (window.BYD && BYD.i18n && BYD.i18n.t('update.badge_new')) || '新版本';
+
+        link.classList.toggle('has-update', visible);
+        var prev = link.querySelectorAll('.upd-badge, .upd-dot, .upd-compact-dot');
+        for (var i = 0; i < prev.length; i++) {
+            if (prev[i].parentNode) prev[i].parentNode.removeChild(prev[i]);
+        }
+        if (visible) {
             var b = document.createElement('span');
             b.className = 'upd-badge';
-            b.textContent = BYD.i18n.t('update.badge_new') || 'NEW';
+            b.setAttribute('data-i18n', 'update.badge_new');
+            b.textContent = labelText;
             link.appendChild(b);
-        } else if (showDot) {
-            var d = document.createElement('span');
-            d.className = 'upd-dot';
-            link.appendChild(d);
+
+            var dot = document.createElement('i');
+            dot.className = 'upd-compact-dot';
+            dot.setAttribute('aria-hidden', 'true');
+            link.appendChild(dot);
+        }
+
+        var groupHeader = findGroupHeader(link);
+        if (groupHeader) {
+            groupHeader.classList.toggle('has-update-group', visible);
+            var prevGrp = groupHeader.querySelectorAll('.upd-group-badge');
+            for (var j = 0; j < prevGrp.length; j++) {
+                if (prevGrp[j].parentNode) prevGrp[j].parentNode.removeChild(prevGrp[j]);
+            }
+            if (visible) {
+                var gb = document.createElement('span');
+                gb.className = 'upd-group-badge';
+                gb.setAttribute('data-i18n', 'update.badge_new');
+                gb.textContent = labelText;
+                var chev = groupHeader.querySelector('.nav-group-chevron');
+                if (chev) groupHeader.insertBefore(gb, chev);
+                else groupHeader.appendChild(gb);
+            }
         }
     }
 
