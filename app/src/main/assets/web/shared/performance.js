@@ -1109,7 +1109,7 @@ BYD.performance = {
             } else {
                 this.updateMetric('cpuFreq', data.cpu.freqMhz, ' MHz');
             }
-            this.updateMetric('cpuTemp', data.cpu.tempC, '°C');
+            this.updateMetric('cpuTemp', data.cpu.tempC > 0 ? data.cpu.tempC : '--', '°C');
             this.setCardStatus('cpuCard', appWholeDevice);
 
             // Secondary top-style line — matches `top`, with explicit context.
@@ -1133,6 +1133,7 @@ BYD.performance = {
             this.updateMetric('memUsed', Math.round(data.memory.usedMb), '');
             this.updateMetric('memTotal', Math.round(data.memory.totalMb), '');
             this.updateBar('memBar', data.memory.usagePercent);
+            this.updateMetric('memTemp', data.memory.tempC > 0 ? data.memory.tempC : '--', '°C');
             
             // App memory breakdown - pass raw numbers, let updateMetric handle formatting
             const appTotal = data.memory.appTotalMb;
