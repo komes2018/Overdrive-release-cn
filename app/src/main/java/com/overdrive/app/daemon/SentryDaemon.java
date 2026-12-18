@@ -75,8 +75,8 @@ public class SentryDaemon {
         
         // CRITICAL: Check if another instance is already running BEFORE doing anything else
         if (isDaemonRunning()) {
-            log("ERROR: Another SentryDaemon instance is already running. Exiting.");
-            System.exit(1);
+            log("SentryDaemon is already running; skipping duplicate launch.");
+            System.exit(0);
             return;
         }
 
@@ -92,6 +92,23 @@ public class SentryDaemon {
             System.exit(0);
             return;
         }
+
+        // Claim the control port before context creation. Context setup can take
+        // several seconds on some head units, so claiming it first closes the
+        // window in which concurrent launchers could all pass the initial PING.
+        if (!startControlSocket()) {
+            if (isDaemonRunning()) {
+                log("Another SentryDaemon instance claimed the control socket; skipping duplicate launch.");
+                System.exit(0);
+            } else {
+                log("Control socket unavailable; refusing to start SentryDaemon.");
+                System.exit(1);
+            }
+            return;
+        }
+
+        // The PID belongs only to the process that successfully claimed the port.
+        writePidFile();
 
         log("=== Sentry Daemon Starting ===");
         log("UID: " + myUid + " (" + uidToName(myUid) + ")");
@@ -118,18 +135,6 @@ public class SentryDaemon {
             } else {
                 log("WARNING: Running without context - using shell fallbacks");
             }
-
-            // Claim the port before writing the PID or changing device state. A
-            // second launcher can pass the PING check before the first socket is
-            // ready; the bind is the atomic singleton decision.
-            if (!startControlSocket()) {
-                log("Control socket unavailable; refusing to start another SentryDaemon instance.");
-                System.exit(1);
-                return;
-            }
-
-            // Write the PID only after this process owns the control socket.
-            writePidFile();
 
             // ACC whitelist and protection DISABLED - causes BYD default dashcam
             // to lose video signal when running as privileged (UID 1000).
