@@ -236,6 +236,7 @@ jobs:
           --tests "com.overdrive.app.updater.AppUpdaterProxyFallbackTest"
           --tests "com.overdrive.app.server.UnifiedConfigWriteGuardTest"
           --tests "com.overdrive.app.server.UnifiedConfigRedactionTest"
+          --tests "com.overdrive.app.byd.routing.FlashAndFindCarRoutingTest"
           --stacktrace --no-daemon
 
       - name: Run Web JS Asset & Harness Checks

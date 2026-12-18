@@ -327,8 +327,10 @@ public final class VehicleCommandRouter {
 
         /**
          * Latency-sensitive commands skip the cloud leg when the vehicle is
-         * already awake (SDK is instant; cloud is 5–30 s) — find-car / flash.
-         * Overridden for the find/flash commands; default is normal latency.
+         * already awake (SDK is instant; cloud is 5–30 s).
+         * Commands whose local rail has no hardware readback (for example
+         * find-car / flash on RemoteKeyControl) must keep this false so an
+         * awake vehicle does not short-circuit into a silent local no-op.
          */
         public boolean isLatencySensitive() { return false; }
 
@@ -472,13 +474,15 @@ public final class VehicleCommandRouter {
         public String motionSafetyGuardKey() { return DrivingSafetyGuard.GUARD_DOOR_LOCKS; }
     }
 
-    /** Horn + lights — SDK direct rail preferred; BYD cloud fallback. */
+    /** Horn + lights — BYD cloud preferred (terminally confirmed); SDK direct rail fallback. */
     public static final class FindCarCommand extends VehicleCommand {
         public String name() { return "find-car"; }
         public Capability cloudCapability() { return Capability.AVAILABLE; }
         public Capability sdkCapability() { return Capability.AVAILABLE; }
-        public RoutePreference defaultPreference() { return RoutePreference.SDK_FIRST; }
-        public boolean isLatencySensitive() { return true; }
+        public RoutePreference defaultPreference() { return RoutePreference.CLOUD_FIRST; }
+        // RemoteKeyControl has no hardware readback and HAL returns rc=0 even when the BCM
+        // ignores the fixed 26-byte frame, so awake vehicles must not bypass BYD cloud.
+        public boolean isLatencySensitive() { return false; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
             return remoteCommand(client, vin, "FINDCAR", null);
         }
@@ -489,13 +493,15 @@ public final class VehicleCommandRouter {
         public boolean requiresKnownCloudFeature() { return false; }
     }
 
-    /** Lights-only flash — SDK direct rail preferred; BYD cloud fallback. */
+    /** Lights-only flash — BYD cloud preferred (terminally confirmed); SDK direct rail fallback. */
     public static final class FlashLightsCommand extends VehicleCommand {
         public String name() { return "flash"; }
         public Capability cloudCapability() { return Capability.AVAILABLE; }
         public Capability sdkCapability() { return Capability.AVAILABLE; }
-        public RoutePreference defaultPreference() { return RoutePreference.SDK_FIRST; }
-        public boolean isLatencySensitive() { return true; }
+        public RoutePreference defaultPreference() { return RoutePreference.CLOUD_FIRST; }
+        // RemoteKeyControl has no hardware readback and HAL returns rc=0 even when the BCM
+        // ignores the fixed 26-byte frame, so awake vehicles must not bypass BYD cloud.
+        public boolean isLatencySensitive() { return false; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
             return remoteCommand(client, vin, "FLASHLIGHTNOWHISTLE", null);
         }
