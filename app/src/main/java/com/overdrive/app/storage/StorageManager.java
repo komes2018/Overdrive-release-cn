@@ -5306,6 +5306,32 @@ public class StorageManager {
         return size;
     }
     
+    /** Lower-cased entry names of {@code dir}, or null when it cannot be listed. */
+    static Set<String> listLowerCaseNames(File dir) {
+        if (dir == null) return null;
+        File[] entries = dir.listFiles();
+        if (entries == null) return null;
+        Set<String> names = new HashSet<>(entries.length * 2);
+        for (File e : entries) names.add(e.getName().toLowerCase(java.util.Locale.ROOT));
+        return names;
+    }
+
+    /**
+     * Bytes of the {@code stem + ext} siblings in {@code dir}. Names absent from
+     * {@code dirNames} are skipped without a stat; null {@code dirNames} probes every name.
+     * Lower-case matching mirrors FAT lookups, so a present sidecar is never missed.
+     */
+    static long sidecarBytes(File dir, String stem, String[] exts, Set<String> dirNames) {
+        long total = 0;
+        for (String ext : exts) {
+            if (dirNames != null
+                    && !dirNames.contains((stem + ext).toLowerCase(java.util.Locale.ROOT))) continue;
+            File sidecar = new File(dir, stem + ext);
+            if (sidecar.isFile()) total += sidecar.length();
+        }
+        return total;
+    }
+
     /**
      * Build a deduplicated list of directories: active first, then alternates.
      * Skips null entries and directories that match the active one.
@@ -8052,6 +8078,10 @@ public class StorageManager {
             // method's contract.
             java.util.Map<String, List<File>> auxIndex =
                     (auxPrefixes.length > 0) ? buildAuxiliaryIndex(dir, auxPrefixes) : null;
+            // Entry names of dir, built once on the first anchor: a missing-name stat on
+            // vfat scans the whole directory, so absent sidecars are not probed.
+            Set<String> sidecarNames = null;
+            boolean sidecarNamesBuilt = false;
             for (File f : files) {
                 if (!f.isFile()) continue;
                 String name = f.getName();
@@ -8083,9 +8113,17 @@ public class StorageManager {
                 //   - aux-prefix siblings: <auxPrefix><stem>_*  (per-actor thumbs)
                 if (sidecarExts.length > 0 || auxPrefixes.length > 0) {
                     String stem = stemForName(name, primaryExt);
-                    for (String ext : sidecarExts) {
-                        File sidecar = new File(f.getParentFile(), stem + ext);
-                        if (sidecar.isFile()) currentSize += sidecar.length();
+                    if (sidecarExts.length > 0) {
+                        if (!sidecarNamesBuilt) {
+                            sidecarNames = listLowerCaseNames(dir);
+                            // The anchor was just listed: a listing without it is stale or partial.
+                            if (sidecarNames != null
+                                    && !sidecarNames.contains(name.toLowerCase(java.util.Locale.ROOT))) {
+                                sidecarNames = null;
+                            }
+                            sidecarNamesBuilt = true;
+                        }
+                        currentSize += sidecarBytes(f.getParentFile(), stem, sidecarExts, sidecarNames);
                     }
                     if (auxPrefixes.length > 0) {
                         // Index lookup instead of a per-anchor directory listing.

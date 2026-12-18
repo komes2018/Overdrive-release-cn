@@ -1549,6 +1549,8 @@ public class CameraDaemon {
         // one ActivityManager.getMemoryInfo() + one Runtime.totalMemory()
         // every 5 minutes.
         startPeriodicMemoryLogging();
+        // The BYD SDK's debug log tags quiet (again on each ACC on).
+        log(com.overdrive.app.byd.BydSdkLogQuiet.apply());
 
         // RESILIENT LOOPER: BYD framework listeners (gearbox, bodywork, etc.) can throw
         // uncaught exceptions from their internal processing (e.g., learningEPB → CarSettings
@@ -9043,6 +9045,8 @@ public class CameraDaemon {
                     false,
                     "WARN: clearing lastDispatchedAccIsOff so next ACC heartbeat re-runs full ACC ON dispatch");
             }
+            // Last, after both recording starts: BYD SDK debug log tags quiet again (no writes if already at info).
+            log(com.overdrive.app.byd.BydSdkLogQuiet.apply());
         }
     }
 
