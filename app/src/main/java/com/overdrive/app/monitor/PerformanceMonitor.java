@@ -13,7 +13,10 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.FileReader;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedList;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -95,21 +98,20 @@ public class PerformanceMonitor {
     private boolean gpuBusyPathAbsent = false;
     private boolean gpuBusyResolutionLogged = false;
 
-    // Cache the resolved CPU/GPU thermal-zone /temp paths. The original code
-    // re-scanned up to 30 thermal_zone* dirs — opening + reading the /type file
-    // of each — on EVERY sample to rediscover which zone is the CPU/GPU. On the
-    // BYD head-unit (48 zones, slow sysfs) that sweep dominated the sampler's
-    // CPU. The zone topology never changes at runtime, so resolve the matching
-    // /temp file once and just read that single file thereafter. Sentinels:
+    // Cache the resolved CPU/GPU/RAM thermal-zone /temp paths. The zone
+    // topology is stable for the daemon lifetime, so resolve each matching
+    // /temp file once and read that file on later samples. Sentinels:
     // null = not yet resolved; NOT_FOUND = resolved-but-absent (don't re-scan).
     private static final java.io.File TEMP_PATH_NOT_FOUND = new java.io.File("");
     private java.io.File resolvedCpuTempFile = null;
     private java.io.File resolvedGpuTempFile = null;
-    // CPU and GPU temperature discovery share the same thermal-zone topology.
-    // Read each zone type once instead of independently opening every /type
-    // file during both first-use scans. Null means the shared index is unresolved.
-    private String[] cachedThermalZoneTypes = null;
-    private boolean[] loadedThermalZoneTypes = null;
+    private java.io.File resolvedMemoryTempFile = null;
+    // CPU, GPU and RAM temperature discovery share the same thermal-zone topology.
+    // Enumerate the actual thermal-zone directory once. BYD firmware exposes
+    // 48 zones (including GPU/CPU low-frequency and step zones), so fixed
+    // 30/40-entry scans silently omitted part of the device topology.
+    private int[] thermalZoneIndices = null;
+    private final Map<Integer, String> cachedThermalZoneTypes = new HashMap<>();
     
     // Scheduler
     private ScheduledExecutorService scheduler;
@@ -590,6 +592,14 @@ public class PerformanceMonitor {
         } catch (Exception e) {
             logger.debug("Memory metrics error: " + e.getMessage());
         }
+
+        // RAM temperature is available only when firmware exposes a DDR/DRAM
+        // thermal zone. Keep the rest of memory sampling independent of it.
+        try {
+            snapshot.memTempCelsius = readMemoryTemperature();
+        } catch (Exception e) {
+            logger.debug("Memory temperature error: " + e.getMessage());
+        }
     }
     
     /** Parse the numeric kB value after a /proc/meminfo field label. */
@@ -933,7 +943,7 @@ public class PerformanceMonitor {
             "cpu-0-0", "cpu-0-1", "cpu-1-0", "cpu-1-1", "tsens_tz_sensor"
         };
 
-        for (int i = 0; i < 30; i++) {
+        for (int i : getThermalZoneIndices(30)) {
             String type = getThermalZoneType(i);
             if (type == null) continue;
             String typeLower = type.toLowerCase().trim();
@@ -973,26 +983,70 @@ public class PerformanceMonitor {
         return 0;
     }
 
+    private synchronized int[] getThermalZoneIndices(int legacyScanLimit) {
+        if (thermalZoneIndices == null) {
+            int[] discovered = discoverThermalZoneIndices(
+                    new java.io.File("/sys/class/thermal"));
+            if (discovered.length > 0) thermalZoneIndices = discovered;
+        }
+        if (thermalZoneIndices != null) return thermalZoneIndices;
+        // Listing denied or empty: probe the fixed id range, uncached.
+        int[] legacy = new int[legacyScanLimit];
+        for (int i = 0; i < legacyScanLimit; i++) legacy[i] = i;
+        return legacy;
+    }
+
+    static int[] discoverThermalZoneIndices(java.io.File zonesDirectory) {
+        java.io.File[] entries = zonesDirectory.listFiles();
+        if (entries == null || entries.length == 0) return new int[0];
+
+        int[] indices = new int[entries.length];
+        int count = 0;
+        for (java.io.File entry : entries) {
+            String name = entry.getName();
+            if (!entry.isDirectory() || !name.startsWith("thermal_zone")) continue;
+            String suffix = name.substring("thermal_zone".length());
+            if (suffix.isEmpty()) continue;
+            boolean digitsOnly = true;
+            for (int i = 0; i < suffix.length(); i++) {
+                if (suffix.charAt(i) < '0' || suffix.charAt(i) > '9') {
+                    digitsOnly = false;
+                    break;
+                }
+            }
+            if (!digitsOnly) continue;
+            try {
+                int index = Integer.parseInt(suffix);
+                indices[count] = index;
+                count++; // Only count successfully parsed, valid zone IDs.
+            } catch (NumberFormatException ignored) {
+                // Skip numeric suffixes outside the signed-int range.
+            }
+        }
+        indices = Arrays.copyOf(indices, count);
+        Arrays.sort(indices);
+        return indices;
+    }
+
     /**
-     * Read each thermal-zone type at most once across CPU and GPU discovery.
+     * Read each thermal-zone type at most once across CPU, GPU and RAM discovery.
      * Resolve entries lazily so a match near the start of the zone list does
      * not force reads of every later zone. Missing entries are cached too.
      */
-    private String getThermalZoneType(int index) {
-        if (cachedThermalZoneTypes == null) {
-            cachedThermalZoneTypes = new String[30];
-            loadedThermalZoneTypes = new boolean[30];
+    private synchronized String getThermalZoneType(int index) {
+        if (cachedThermalZoneTypes.containsKey(index)) {
+            return cachedThermalZoneTypes.get(index);
         }
-        if (loadedThermalZoneTypes[index]) return cachedThermalZoneTypes[index];
 
+        String type = null;
         try (BufferedReader reader = new BufferedReader(new FileReader(
                 "/sys/class/thermal/thermal_zone" + index + "/type"))) {
-            cachedThermalZoneTypes[index] = reader.readLine();
+            type = reader.readLine();
         } catch (Exception ignored) {
             // A missing/unreadable zone is cached as null.
         }
-        loadedThermalZoneTypes[index] = true;
-        return cachedThermalZoneTypes[index];
+        cachedThermalZoneTypes.put(index, type);
+        return type;
     }
 
     /**
@@ -1052,10 +1106,8 @@ public class PerformanceMonitor {
         
         try {
             // Keep identified zones even when their live temperature is unavailable.
-            int[] indices = new int[40];
-            for (int i = 0; i < indices.length; i++) indices[i] = i;
             discovery.put("thermalZones", discoverThermalZones(
-                    new java.io.File("/sys/class/thermal"), indices));
+                    new java.io.File("/sys/class/thermal"), getThermalZoneIndices(40)));
             
             // Check GPU paths
             JSONArray gpuPaths = new JSONArray();
@@ -1116,6 +1168,39 @@ public class PerformanceMonitor {
         return discovery;
     }
     
+    static boolean isMemoryThermalZoneType(String type) {
+        if (type == null) return false;
+        String normalized = type.trim().toLowerCase(java.util.Locale.ROOT);
+        return normalized.contains("ddr") || normalized.contains("dram")
+                || normalized.contains("memory") || normalized.equals("mem")
+                || normalized.startsWith("mem-") || normalized.startsWith("mem_");
+    }
+
+    private double readMemoryTemperature() {
+        // Fast path: use the DDR/DRAM zone resolved on the first sample.
+        if (resolvedMemoryTempFile != null) {
+            if (resolvedMemoryTempFile == TEMP_PATH_NOT_FOUND) return 0;
+            Double t = readTempFile(resolvedMemoryTempFile, true);
+            return t != null ? t : 0;
+        }
+
+        for (int i : getThermalZoneIndices(30)) {
+            String type = getThermalZoneType(i);
+            if (!isMemoryThermalZoneType(type)) continue;
+            java.io.File tempFile = new java.io.File(
+                    "/sys/class/thermal/thermal_zone" + i + "/temp");
+            Double result = readTempFile(tempFile, true);
+            if (result != null) {
+                resolvedMemoryTempFile = tempFile;
+                return result;
+            }
+        }
+
+        // No RAM sensor is exposed on many head units.
+        resolvedMemoryTempFile = TEMP_PATH_NOT_FOUND;
+        return 0;
+    }
+
     private double readGpuTemperature() {
         // Fast path: read the already-resolved zone (topology is static).
         if (resolvedGpuTempFile != null) {
@@ -1131,7 +1216,7 @@ public class PerformanceMonitor {
             "gpuss-1", "gpuss-max", "gpu-step"
         };
 
-        for (int i = 0; i < 30; i++) {
+        for (int i : getThermalZoneIndices(30)) {
             String type = getThermalZoneType(i);
             if (type == null) continue;
             String typeLower = type.toLowerCase().trim();
@@ -1230,6 +1315,7 @@ public class PerformanceMonitor {
         public double memTotalMb;
         public double memUsedMb;
         public double memUsagePercent;
+        public double memTempCelsius;
         public double appMemoryMb;
         public double appNativeHeapMb;
         public double appJavaHeapMb;
@@ -1276,6 +1362,7 @@ public class PerformanceMonitor {
                 mem.put("totalMb", round(memTotalMb));
                 mem.put("usedMb", round(memUsedMb));
                 mem.put("usagePercent", round(memUsagePercent));
+                mem.put("tempC", round(memTempCelsius));
                 mem.put("appTotalMb", round(appMemoryMb));
                 mem.put("appNativeMb", round(appNativeHeapMb));
                 mem.put("appJavaMb", round(appJavaHeapMb));
