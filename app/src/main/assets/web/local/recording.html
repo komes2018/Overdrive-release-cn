@@ -79,6 +79,28 @@
                     </div>
                 </div>
 
+                <!-- One-tap Parked Sentry Only (Eco) Preset shortcut -->
+                <div class="card" data-tab="capture" id="recSentryOnlyPresetBanner">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                            <span data-i18n="surveillance.eco_preset_title">仅驻车哨兵（省资源）一键方案</span>
+                        </div>
+                        <span class="status-badge inactive" id="recEcoPresetBadge" data-i18n="surveillance.eco_preset_inactive">未启用</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="setting-row" style="border-bottom:none;padding-bottom:4px;">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="surveillance.eco_preset_name">行车用原厂 · 驻车用 OverDrive 哨兵</div>
+                                <div class="setting-desc" id="recEcoPresetDesc" data-i18n="recording.eco_preset_shortcut_desc">老车机担心卡顿或发热？一键关闭行车录像、前视录制与盲区保活，仅在驻车熄火时开启低功耗哨兵；随时可在下方重新选择行车录像模式恢复。</div>
+                            </div>
+                            <div class="setting-control">
+                                <button type="button" class="btn btn-primary" id="btnRecApplyEcoPreset" onclick="RecSettings.applyParkedSentryOnlyPreset()" data-i18n="surveillance.eco_preset_apply">一键应用</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Recording Mode (ACC ON) -->
                 <div class="card" data-tab="capture">
                     <div class="card-header">

@@ -90,6 +90,32 @@
             </header>
 
             <div class="page-body">
+                <!-- One-tap Parked Sentry Only (Eco) Preset -->
+                <div class="card" data-tab="general" id="parkedSentryPresetCard">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                            <span data-i18n="surveillance.eco_preset_title">仅驻车哨兵（省资源）一键方案</span>
+                        </div>
+                        <span class="status-badge inactive" id="ecoPresetBadge" data-i18n="surveillance.eco_preset_inactive">未启用</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="setting-row" style="border-bottom:none;padding-bottom:8px;">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="surveillance.eco_preset_name">行车用原厂 · 驻车用 OverDrive 哨兵</div>
+                                <div class="setting-desc" data-i18n="surveillance.eco_preset_desc">一键关闭行车录像、前视录制与转向盲区保活，仅在熄火锁车后启用低功耗驻车哨兵，显著降低老车机卡顿与摄像头长期通电发热起雾风险。</div>
+                            </div>
+                            <div class="setting-control">
+                                <button type="button" class="btn btn-primary" id="btnApplyEcoPreset" onclick="SurvSettings.applyParkedSentryOnlyPreset()" data-i18n="surveillance.eco_preset_apply">一键应用</button>
+                            </div>
+                        </div>
+                        <div class="info-box-note" id="ecoPresetPolicyNote" style="margin-top:6px;">
+                            <svg class="info-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                            <div class="info-note" id="ecoPresetPolicyText" data-i18n="surveillance.eco_preset_policy_legacy">经典 / DiLink 3 模式：行车通电时自动停流并释放相机给原厂记录仪，熄火锁车后自动拉起哨兵（安全交接，严禁强杀）。</div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Surveillance Mode -->
                 <div class="card" data-tab="general">
                     <div class="card-header">
@@ -1457,6 +1483,93 @@
                                     <span data-i18n="recording.rectify_max">最大值</span>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4-Way Surround Quadrant Remap -->
+                <div class="card" data-tab="recording" id="quadRemapCard">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="3" width="8" height="8" rx="1"/>
+                                <rect x="13" y="3" width="8" height="8" rx="1"/>
+                                <rect x="3" y="13" width="8" height="8" rx="1"/>
+                                <rect x="13" y="13" width="8" height="8" rx="1"/>
+                            </svg>
+                            <span data-i18n="surveillance.quad_remap_title">四路环视方位校准</span>
+                        </div>
+                        <span class="status-badge inactive" id="quadRemapBadge" data-i18n="surveillance.quad_remap_default">默认顺序</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="setting-desc" style="margin-bottom:12px;" data-i18n="surveillance.quad_remap_desc">若四宫格录像或实时画面的前/右/后/左顺序错乱，可在此重新指定每路对应的原始画面（选择已占用的画面会自动互换，避免重复）。标准输出网格：左上=前、右上=右、左下=后、右下=左。</div>
+
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+                            <span class="setting-hint" id="quadRemapModeHint" style="margin:0;"></span>
+                            <button type="button" class="btn btn-secondary" id="btnQuadRefreshPreview" onclick="SurvSettings.refreshQuadPreview()" style="padding:6px 12px;font-size:12px;" data-i18n="surveillance.quad_remap_refresh">刷新四路预览</button>
+                        </div>
+
+                        <div class="surv-camera-grid" id="quadPreviewGrid" style="padding-bottom:12px;">
+                            <div style="position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--border-subtle);background:var(--bg-elevated);min-height:92px;">
+                                <img id="quadPreview0" alt="Front" style="width:100%;height:110px;object-fit:cover;display:block;background:#111;">
+                                <div style="position:absolute;top:6px;left:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;" data-i18n="surveillance.quad_pos_front">左上 · 前视</div>
+                            </div>
+                            <div style="position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--border-subtle);background:var(--bg-elevated);min-height:92px;">
+                                <img id="quadPreview1" alt="Right" style="width:100%;height:110px;object-fit:cover;display:block;background:#111;">
+                                <div style="position:absolute;top:6px;left:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;" data-i18n="surveillance.quad_pos_right">右上 · 右视</div>
+                            </div>
+                            <div style="position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--border-subtle);background:var(--bg-elevated);min-height:92px;">
+                                <img id="quadPreview2" alt="Rear" style="width:100%;height:110px;object-fit:cover;display:block;background:#111;">
+                                <div style="position:absolute;top:6px;left:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;" data-i18n="surveillance.quad_pos_rear">左下 · 后视</div>
+                            </div>
+                            <div style="position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--border-subtle);background:var(--bg-elevated);min-height:92px;">
+                                <img id="quadPreview3" alt="Left" style="width:100%;height:110px;object-fit:cover;display:block;background:#111;">
+                                <div style="position:absolute;top:6px;left:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;" data-i18n="surveillance.quad_pos_left">右下 · 左视</div>
+                            </div>
+                        </div>
+
+                        <div class="surv-camera-grid" id="quadSelectGrid" style="padding-bottom:8px;">
+                            <div style="padding:10px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-elevated);">
+                                <div style="font-size:13px;font-weight:600;margin-bottom:6px;" data-i18n="surveillance.quad_role_front">前视画面 (左上)</div>
+                                <select class="select-input" id="quadSelectFront" style="width:100%;" onchange="SurvSettings.onQuadOrderChange('front', this.value)"></select>
+                                <input type="number" class="text-input" id="quadInputFront" min="0" max="255" style="width:100%;display:none;" placeholder="ID">
+                                <div class="quad-flip-row" id="quadFlipFrontRow" style="display:none;margin-top:6px;font-size:12px;gap:12px;">
+                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipFrontX"> <span data-i18n="surveillance.quad_flip_x">水平镜像</span></label>
+                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipFrontY"> <span data-i18n="surveillance.quad_flip_y">上下翻转</span></label>
+                                </div>
+                            </div>
+                            <div style="padding:10px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-elevated);">
+                                <div style="font-size:13px;font-weight:600;margin-bottom:6px;" data-i18n="surveillance.quad_role_right">右视画面 (右上)</div>
+                                <select class="select-input" id="quadSelectRight" style="width:100%;" onchange="SurvSettings.onQuadOrderChange('right', this.value)"></select>
+                                <input type="number" class="text-input" id="quadInputRight" min="0" max="255" style="width:100%;display:none;" placeholder="ID">
+                                <div class="quad-flip-row" id="quadFlipRightRow" style="display:none;margin-top:6px;font-size:12px;gap:12px;">
+                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipRightX"> <span data-i18n="surveillance.quad_flip_x">水平镜像</span></label>
+                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipRightY"> <span data-i18n="surveillance.quad_flip_y">上下翻转</span></label>
+                                </div>
+                            </div>
+                            <div style="padding:10px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-elevated);">
+                                <div style="font-size:13px;font-weight:600;margin-bottom:6px;" data-i18n="surveillance.quad_role_rear">后视画面 (左下)</div>
+                                <select class="select-input" id="quadSelectRear" style="width:100%;" onchange="SurvSettings.onQuadOrderChange('rear', this.value)"></select>
+                                <input type="number" class="text-input" id="quadInputRear" min="0" max="255" style="width:100%;display:none;" placeholder="ID">
+                                <div class="quad-flip-row" id="quadFlipRearRow" style="display:none;margin-top:6px;font-size:12px;gap:12px;">
+                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipRearX"> <span data-i18n="surveillance.quad_flip_x">水平镜像</span></label>
+                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipRearY"> <span data-i18n="surveillance.quad_flip_y">上下翻转</span></label>
+                                </div>
+                            </div>
+                            <div style="padding:10px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-elevated);">
+                                <div style="font-size:13px;font-weight:600;margin-bottom:6px;" data-i18n="surveillance.quad_role_left">左视画面 (右下)</div>
+                                <select class="select-input" id="quadSelectLeft" style="width:100%;" onchange="SurvSettings.onQuadOrderChange('left', this.value)"></select>
+                                <input type="number" class="text-input" id="quadInputLeft" min="0" max="255" style="width:100%;display:none;" placeholder="ID">
+                                <div class="quad-flip-row" id="quadFlipLeftRow" style="display:none;margin-top:6px;font-size:12px;gap:12px;">
+                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipLeftX"> <span data-i18n="surveillance.quad_flip_x">水平镜像</span></label>
+                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipLeftY"> <span data-i18n="surveillance.quad_flip_y">上下翻转</span></label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px;flex-wrap:wrap;">
+                            <button type="button" class="btn btn-secondary" id="btnQuadReset" onclick="SurvSettings.resetQuadRemap()" data-i18n="surveillance.quad_remap_reset">恢复默认</button>
+                            <button type="button" class="btn btn-primary" id="btnQuadSave" onclick="SurvSettings.saveQuadRemap()" data-i18n="surveillance.quad_remap_save">保存方位校准</button>
                         </div>
                     </div>
                 </div>

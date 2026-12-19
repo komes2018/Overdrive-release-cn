@@ -132,6 +132,10 @@ public class SurveillanceApiHandler {
             handleImpact(out, body);
             return true;
         }
+        if (cleanPath.equals("/api/surveillance/preset") && method.equals("POST")) {
+            handleApplyPreset(out, body);
+            return true;
+        }
         return false;
     }
 
@@ -976,8 +980,21 @@ public class SurveillanceApiHandler {
                 String key = keys.next();
                 config.put(key, resolvedJson.get(key));
             }
+            JSONObject camSectionForQuad = ucmRoot.optJSONObject("camera");
+            String camModeForQuad = camSectionForQuad != null
+                ? camSectionForQuad.optString("cameraMode", "default") : "default";
+            config.put("quadrantLayout",
+                com.overdrive.app.camera.CameraQuadrantLayout.buildSummaryJson(
+                    resolvedCamera, camSectionForQuad, camModeForQuad));
         } catch (Exception e) {
             CameraDaemon.log("Failed to resolve camera profile summary: " + e.getMessage());
+        }
+
+        // One-tap "Parked Sentry Only (Eco)" preset live state.
+        try {
+            config.put("parkedSentryOnlyPreset", buildParkedSentryOnlyStatus(ucmRoot, survConfig));
+        } catch (Exception e) {
+            CameraDaemon.log("Failed to resolve parked-sentry-only preset state: " + e.getMessage());
         }
 
         response.put("config", config);
@@ -1077,6 +1094,120 @@ public class SurveillanceApiHandler {
                             "Failed to clear camera role mappings");
                         return;
                     }
+                }
+            }
+
+            // ---- Atomic 4-way surround quadrant remap (Legacy / DiLink 4 / DiLink 5) ----
+            if (configJson.has("quadrantRemap")) {
+                JSONObject remapJson = configJson.optJSONObject("quadrantRemap");
+                if (remapJson == null) {
+                    HttpResponse.sendJsonError(out, "Invalid quadrantRemap payload");
+                    return;
+                }
+                boolean reset = remapJson.optBoolean("reset", false);
+                JSONObject camSectionNow = com.overdrive.app.camera.CameraConfigResolver.getCameraSection();
+                String activeCamMode = camSectionNow.optString("cameraMode", "default")
+                        .trim().toLowerCase(java.util.Locale.US);
+                boolean appliedLive = false;
+                boolean restartRequired = false;
+
+                if ("dilink4".equals(activeCamMode)) {
+                    if (reset) {
+                        if (!com.overdrive.app.camera.CameraQuadrantLayout.clearDilink4Layout()) {
+                            HttpResponse.sendJsonError(out, "Failed to reset DiLink 4 quadrant layout");
+                            return;
+                        }
+                    } else {
+                        String[] cornerOrder = com.overdrive.app.camera.CameraQuadrantLayout
+                                .parseBijectiveCornerOrder(remapJson);
+                        if (cornerOrder == null) {
+                            HttpResponse.sendJsonError(out,
+                                "DiLink 4 quadrantRemap requires 4 unique corners (tl, tr, bl, br) for front/right/rear/left");
+                            return;
+                        }
+                        JSONObject flips = com.overdrive.app.camera.CameraQuadrantLayout
+                                .sanitizeDilink4Flips(remapJson.optJSONObject("flips"));
+                        if (flips == null) {
+                            HttpResponse.sendJsonError(out, "Invalid flips object in quadrantRemap");
+                            return;
+                        }
+                        if (!com.overdrive.app.camera.CameraQuadrantLayout
+                                .saveDilink4Layout(cornerOrder, flips)) {
+                            HttpResponse.sendJsonError(out, "Failed to persist DiLink 4 quadrant layout");
+                            return;
+                        }
+                    }
+                    if (gpuPipeline != null) {
+                        appliedLive = gpuPipeline.reapplyDilink4QuadrantLayout();
+                    }
+                    restartRequired = !appliedLive;
+                    CameraDaemon.log("DiLink 4 quadrant layout " + (reset ? "reset" : "updated")
+                            + " (appliedLive=" + appliedLive + ")");
+                } else if ("dilink5".equals(activeCamMode)) {
+                    String normalizedCsv;
+                    if (reset) {
+                        normalizedCsv = "";
+                    } else {
+                        String rawCsv = remapJson.optString("front", "").trim() + ","
+                                + remapJson.optString("right", "").trim() + ","
+                                + remapJson.optString("rear", "").trim() + ","
+                                + remapJson.optString("left", "").trim();
+                        normalizedCsv = com.overdrive.app.camera.dilink5.DiLink5QCarCamBackend
+                                .normalizeCameraMapping(rawCsv);
+                        if (normalizedCsv == null) {
+                            HttpResponse.sendJsonError(out,
+                                "DiLink 5 quadrantRemap requires 4 unique camera IDs (0..255)");
+                            return;
+                        }
+                    }
+                    JSONObject camDelta = new JSONObject();
+                    camDelta.put(
+                        com.overdrive.app.camera.dilink5.DiLink5QCarCamBackend.CONFIG_CAMERA_MAPPING_KEY,
+                        normalizedCsv);
+                    if (!com.overdrive.app.config.UnifiedConfigManager.updateSection("camera", camDelta)) {
+                        HttpResponse.sendJsonError(out, "Failed to persist DiLink 5 quadrant mapping");
+                        return;
+                    }
+                    restartRequired = true;
+                    CameraDaemon.log("DiLink 5 quadrant layout " + (reset ? "reset" : "set to " + normalizedCsv));
+                } else {
+                    // Legacy 4-strip (DiLink 3 / default)
+                    if (reset) {
+                        if (!com.overdrive.app.camera.CameraQuadrantLayout.clearLegacyPanoRoleMappings()) {
+                            HttpResponse.sendJsonError(out, "Failed to reset quadrant slice mappings");
+                            return;
+                        }
+                    } else {
+                        java.util.EnumMap<com.overdrive.app.camera.CameraRole, com.overdrive.app.camera.PanoramicSlice> sliceMap =
+                            com.overdrive.app.camera.CameraQuadrantLayout.parseBijectiveLegacySlices(remapJson);
+                        if (sliceMap == null) {
+                            HttpResponse.sendJsonError(out,
+                                "Legacy quadrantRemap requires 4 unique slices (slice1..slice4) for front/right/rear/left");
+                            return;
+                        }
+                        if (!com.overdrive.app.camera.CameraQuadrantLayout
+                                .saveLegacyBatchSliceMappings(sliceMap)) {
+                            HttpResponse.sendJsonError(out, "Failed to persist legacy quadrant slice mappings");
+                            return;
+                        }
+                    }
+                    restartRequired = true;
+                    CameraDaemon.log("Legacy 4-strip quadrant layout " + (reset ? "reset" : "updated"));
+                }
+
+                if (configJson.length() == 1) {
+                    JSONObject freshCam = com.overdrive.app.camera.CameraConfigResolver.getCameraSection();
+                    com.overdrive.app.camera.ResolvedCameraConfig freshResolved =
+                        com.overdrive.app.camera.CameraConfigResolver.resolve();
+                    JSONObject quadResp = new JSONObject();
+                    quadResp.put("success", true);
+                    quadResp.put("appliedLive", appliedLive);
+                    quadResp.put("restartRequired", restartRequired);
+                    quadResp.put("quadrantLayout",
+                        com.overdrive.app.camera.CameraQuadrantLayout.buildSummaryJson(
+                            freshResolved, freshCam, activeCamMode));
+                    HttpResponse.sendJson(out, quadResp.toString());
+                    return;
                 }
             }
 
@@ -2543,6 +2674,136 @@ public class SurveillanceApiHandler {
         response.put("success", true);
         response.put("deferred", accIsOn);
         HttpResponse.sendJson(out, response.toString());
+    }
+
+    private static JSONObject buildParkedSentryOnlyStatus(JSONObject ucmRoot, JSONObject survConfig) {
+        JSONObject camCfg = ucmRoot != null ? ucmRoot.optJSONObject("camera") : null;
+        JSONObject recCfg = ucmRoot != null ? ucmRoot.optJSONObject("recording") : null;
+        JSONObject bsCfg = ucmRoot != null ? ucmRoot.optJSONObject("blindspot") : null;
+        String cameraMode = camCfg != null ? camCfg.optString("cameraMode", "default") : "default";
+        String operatingMode = survConfig != null ? survConfig.optString("operatingMode", "onAndOff") : "onAndOff";
+        boolean survEnabled = survConfig != null && survConfig.optBoolean("enabled", false);
+        String recordingMode = recCfg != null ? recCfg.optString("mode", "NONE") : CameraDaemon.getRecordingMode();
+        String oemRecordingMode = com.overdrive.app.config.UnifiedConfigManager.getOemRecordingMode();
+        boolean blindSpotEnabled = bsCfg != null && bsCfg.optBoolean("enabled", false);
+        boolean lowPowerWhileParked = camCfg != null && camCfg.optBoolean("surveillanceIdleThrottle", false);
+        return com.overdrive.app.surveillance.SentryPresetPolicy.buildStatusJson(
+                cameraMode, operatingMode, survEnabled, recordingMode,
+                oemRecordingMode, blindSpotEnabled, lowPowerWhileParked);
+    }
+
+    /**
+     * POST /api/surveillance/preset — apply a curated safe operating preset.
+     *
+     * <p>Currently supports {@code "parked_sentry_only"}:
+     * turns OFF ACC-ON panoramic recording (NONE), OEM forward driving recording (off),
+     * and turn-signal blind-spot keep-warm (false), while enabling parked surveillance
+     * (operatingMode=onAndOff, surveillance.enabled=true) and parked low-power idle
+     * throttling. Never runs force-stop or forced camera teardown on DiLink 4/5.
+     */
+    private static void handleApplyPreset(OutputStream out, String body) throws Exception {
+        try {
+            JSONObject req = new JSONObject(body == null || body.trim().isEmpty() ? "{}" : body);
+            String preset = req.optString("preset", "").trim();
+            if (!com.overdrive.app.surveillance.SentryPresetPolicy.PRESET_PARKED_SENTRY_ONLY.equals(preset)) {
+                HttpResponse.sendJsonError(out, "Unsupported preset: " + preset);
+                return;
+            }
+
+            // 1. Ensure parked surveillance can arm when ACC OFF (onAndOff + enabled=true).
+            JSONObject survUpdates = new JSONObject();
+            survUpdates.put("operatingMode", "onAndOff");
+            survUpdates.put("operatingModeSetByUser", true);
+            survUpdates.put("enabled", true);
+            if (!com.overdrive.app.config.UnifiedConfigManager.updateSection("surveillance", survUpdates)) {
+                HttpResponse.sendJsonError(out, "Failed to persist surveillance preset settings");
+                return;
+            }
+
+            // 2. Enable parked low-power idle throttling to reduce camera heat & 12V draw.
+            JSONObject camUpdates = new JSONObject();
+            camUpdates.put("surveillanceIdleThrottle", true);
+            if (!com.overdrive.app.config.UnifiedConfigManager.updateSection("camera", camUpdates)) {
+                HttpResponse.sendJsonError(out, "Failed to persist camera idle-throttle setting");
+                return;
+            }
+
+            // 3. Turn OFF ACC-ON panoramic recording (releases camera to OEM DVR on DiLink 3).
+            JSONObject recUpdates = new JSONObject();
+            recUpdates.put("mode", "NONE");
+            if (!com.overdrive.app.config.UnifiedConfigManager.updateSection("recording", recUpdates)) {
+                HttpResponse.sendJsonError(out, "Failed to persist recording mode NONE");
+                return;
+            }
+            CameraDaemon.setRecordingMode("NONE");
+
+            // 4. Turn OFF ACC-ON OEM forward dashcam recording and enable parked idle throttle.
+            JSONObject oemUpdates = new JSONObject();
+            oemUpdates.put("recordingMode", "off");
+            oemUpdates.put("idleThrottleWhenParked", true);
+            if (!com.overdrive.app.config.UnifiedConfigManager.updateSection("oemDashcam", oemUpdates)) {
+                HttpResponse.sendJsonError(out, "Failed to persist OEM dashcam settings");
+                return;
+            }
+
+            // 5. Turn OFF turn-signal blind-spot keep-warm so it does not hold camera on ACC ON.
+            JSONObject bsUpdates = new JSONObject();
+            bsUpdates.put("enabled", false);
+            if (!com.overdrive.app.config.UnifiedConfigManager.updateSection("blindspot", bsUpdates)) {
+                HttpResponse.sendJsonError(out, "Failed to persist blind-spot disable setting");
+                return;
+            }
+
+            // 6. Live-reconcile all subsystems safely (no force-stop).
+            try {
+                GpuSurveillancePipeline gpuPipeline = CameraDaemon.getGpuPipeline();
+                if (gpuPipeline != null) {
+                    gpuPipeline.disableBlindSpot();
+                }
+            } catch (Throwable t) {
+                CameraDaemon.log("Preset blind-spot disable live call warning: " + t.getMessage());
+            }
+
+            boolean accIsOn = true;
+            try {
+                accIsOn = com.overdrive.app.monitor.AccMonitor.isAccOn();
+                if (!accIsOn) {
+                    CameraDaemon.enableSurveillance();
+                }
+            } catch (Throwable t) {
+                CameraDaemon.log("Preset surveillance reconcile warning: " + t.getMessage());
+            }
+
+            try {
+                CameraDaemon.reconcileOperatingModeForCurrentAccState();
+            } catch (Throwable ignored) {}
+            try {
+                com.overdrive.app.server.OemDashcamApiHandler.scheduleLifecycleRecalc();
+            } catch (Throwable ignored) {}
+            try {
+                com.overdrive.app.recording.RecordingModeManager rmm = CameraDaemon.getRecordingModeManager();
+                if (rmm != null) {
+                    rmm.onPipelineStartedExternally();
+                    rmm.onSurveillanceActivityChanged();
+                }
+            } catch (Throwable ignored) {}
+
+            JSONObject freshRoot = com.overdrive.app.config.UnifiedConfigManager.forceReload();
+            JSONObject freshSurv = freshRoot.optJSONObject("surveillance");
+            JSONObject presetStatus = buildParkedSentryOnlyStatus(freshRoot, freshSurv);
+
+            CameraDaemon.log("Applied parked_sentry_only preset (accIsOn=" + accIsOn
+                    + ", handover=" + presetStatus.optString("handoverPolicy") + ")");
+
+            JSONObject resp = new JSONObject();
+            resp.put("success", true);
+            resp.put("deferred", accIsOn);
+            resp.put("preset", presetStatus);
+            HttpResponse.sendJson(out, resp.toString());
+        } catch (Exception e) {
+            CameraDaemon.log("Error applying surveillance preset: " + e.getMessage());
+            HttpResponse.sendJsonError(out, e.getMessage());
+        }
     }
 
     private static void handleDisable(OutputStream out) throws Exception {

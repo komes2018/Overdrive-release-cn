@@ -1,0 +1,174 @@
+package com.overdrive.app.surveillance;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.json.JSONObject;
+import org.junit.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+/**
+ * Unit & structural contract tests for the one-tap "Parked Sentry Only (Eco)"
+ * preset, ensuring safe camera-handover semantics without force-stop.
+ */
+public class SentryPresetPolicyTest {
+
+    @Test
+    public void resolveCameraHandoverPolicySeparatesLegacyFromDilink4And5() {
+        assertEquals(
+                SentryPresetPolicy.HANDOVER_ACC_AUTO_RELEASE,
+                SentryPresetPolicy.resolveCameraHandoverPolicy(null));
+        assertEquals(
+                SentryPresetPolicy.HANDOVER_ACC_AUTO_RELEASE,
+                SentryPresetPolicy.resolveCameraHandoverPolicy(""));
+        assertEquals(
+                SentryPresetPolicy.HANDOVER_ACC_AUTO_RELEASE,
+                SentryPresetPolicy.resolveCameraHandoverPolicy("default"));
+        assertEquals(
+                SentryPresetPolicy.HANDOVER_ACC_AUTO_RELEASE,
+                SentryPresetPolicy.resolveCameraHandoverPolicy("legacy"));
+
+        assertEquals(
+                SentryPresetPolicy.HANDOVER_NO_FORCE_RELEASE,
+                SentryPresetPolicy.resolveCameraHandoverPolicy("dilink4"));
+        assertEquals(
+                SentryPresetPolicy.HANDOVER_NO_FORCE_RELEASE,
+                SentryPresetPolicy.resolveCameraHandoverPolicy(" DiLink4 "));
+        assertEquals(
+                SentryPresetPolicy.HANDOVER_NO_FORCE_RELEASE,
+                SentryPresetPolicy.resolveCameraHandoverPolicy("dilink5"));
+    }
+
+    @Test
+    public void isParkedSentryOnlyActiveRequiresAllFiveCoreAxes() {
+        // Exact eco preset configuration
+        assertTrue(SentryPresetPolicy.isParkedSentryOnlyActive(
+                "onAndOff", true, "NONE", "off", false));
+        // Null/empty recording mode / oem mode treated as OFF
+        assertTrue(SentryPresetPolicy.isParkedSentryOnlyActive(
+                "onAndOff", true, null, "", false));
+        assertTrue(SentryPresetPolicy.isParkedSentryOnlyActive(
+                "onAndOff", true, "none", "OFF", false));
+
+        // Any single deviating axis makes the preset inactive
+        assertFalse(SentryPresetPolicy.isParkedSentryOnlyActive(
+                "onlyWhenOn", true, "NONE", "off", false));
+        assertFalse(SentryPresetPolicy.isParkedSentryOnlyActive(
+                "onAndOff", false, "NONE", "off", false));
+        assertFalse(SentryPresetPolicy.isParkedSentryOnlyActive(
+                "onAndOff", true, "CONTINUOUS", "off", false));
+        assertFalse(SentryPresetPolicy.isParkedSentryOnlyActive(
+                "onAndOff", true, "DRIVE_MODE", "off", false));
+        assertFalse(SentryPresetPolicy.isParkedSentryOnlyActive(
+                "onAndOff", true, "NONE", "continuous", false));
+        assertFalse(SentryPresetPolicy.isParkedSentryOnlyActive(
+                "onAndOff", true, "NONE", "off", true));
+    }
+
+    @Test
+    public void buildStatusJsonPopulatesSafeSwitchFieldsAndComponents() throws Exception {
+        JSONObject legacyActive = SentryPresetPolicy.buildStatusJson(
+                "default", "onAndOff", true, "NONE", "off", false, true);
+        assertEquals(SentryPresetPolicy.PRESET_PARKED_SENTRY_ONLY, legacyActive.getString("presetId"));
+        assertTrue(legacyActive.getBoolean("active"));
+        assertTrue(legacyActive.getBoolean("lowPowerActive"));
+        assertEquals("default", legacyActive.getString("cameraMode"));
+        assertEquals(SentryPresetPolicy.HANDOVER_ACC_AUTO_RELEASE, legacyActive.getString("handoverPolicy"));
+        assertTrue(legacyActive.getBoolean("safeSwitchOnly"));
+
+        JSONObject components = legacyActive.getJSONObject("components");
+        assertEquals("onAndOff", components.getString("operatingMode"));
+        assertTrue(components.getBoolean("surveillanceEnabled"));
+        assertEquals("NONE", components.getString("recordingMode"));
+        assertEquals("off", components.getString("oemRecordingMode"));
+        assertFalse(components.getBoolean("blindSpotEnabled"));
+        assertTrue(components.getBoolean("lowPowerWhileParked"));
+
+        // DiLink 4 active state must declare no_force_release
+        JSONObject d4Status = SentryPresetPolicy.buildStatusJson(
+                "dilink4", "onAndOff", true, "CONTINUOUS", "off", false, false);
+        assertFalse(d4Status.getBoolean("active"));
+        assertFalse(d4Status.getBoolean("lowPowerActive"));
+        assertEquals("dilink4", d4Status.getString("cameraMode"));
+        assertEquals(SentryPresetPolicy.HANDOVER_NO_FORCE_RELEASE, d4Status.getString("handoverPolicy"));
+        assertTrue(d4Status.getBoolean("safeSwitchOnly"));
+    }
+
+    @Test
+    public void presetApiHandlerEnforcesSafeSwitchWithoutForceStop() throws Exception {
+        String api = readRepoFile("app/src/main/java/com/overdrive/app/server/SurveillanceApiHandler.java");
+
+        assertTrue(api.contains("cleanPath.equals(\"/api/surveillance/preset\")"));
+        assertTrue(api.contains("private static void handleApplyPreset("));
+        assertTrue(api.contains("SentryPresetPolicy.PRESET_PARKED_SENTRY_ONLY"));
+        assertTrue(api.contains("\"surveillanceIdleThrottle\", true"));
+        assertTrue(api.contains("\"idleThrottleWhenParked\", true"));
+        assertTrue(api.contains("CameraDaemon.setRecordingMode(\"NONE\")"));
+        assertTrue(api.contains("gpuPipeline.disableBlindSpot()"));
+        assertTrue(api.contains("reconcileOperatingModeForCurrentAccState()"));
+        assertTrue(api.contains("OemDashcamApiHandler.scheduleLifecycleRecalc()"));
+
+        // Safety red line: preset handler must NEVER execute force-stop or shell kill.
+        int presetStart = api.indexOf("private static void handleApplyPreset(");
+        int presetEnd = api.indexOf("private static void handleDisable(", presetStart);
+        assertTrue(presetStart > 0 && presetEnd > presetStart);
+        String presetBody = api.substring(presetStart, presetEnd);
+        assertFalse("Preset handler must never invoke am force-stop", presetBody.contains("am force-stop"));
+        assertFalse("Preset handler must never spawn shell processes", presetBody.contains("Runtime.getRuntime()"));
+        assertFalse("Preset handler must never use ProcessBuilder", presetBody.contains("ProcessBuilder"));
+    }
+
+    @Test
+    public void webUiAndI18nExposeEcoPresetAcrossSurveillanceAndRecordingPages() throws Exception {
+        String survHtml = readRepoFile("app/src/main/assets/web/local/surveillance.html");
+        String survJs = readRepoFile("app/src/main/assets/web/shared/surveillance.js");
+        String recHtml = readRepoFile("app/src/main/assets/web/local/recording.html");
+        String recJs = readRepoFile("app/src/main/assets/web/shared/recording.js");
+        JSONObject zhCn = new JSONObject(readRepoFile("app/src/main/assets/web/i18n/zh-CN.json"));
+        JSONObject en = new JSONObject(readRepoFile("app/src/main/assets/web/i18n/en.json"));
+
+        assertTrue(survHtml.contains("id=\"parkedSentryPresetCard\""));
+        assertTrue(survHtml.contains("id=\"btnApplyEcoPreset\""));
+        assertTrue(survJs.contains("applyParkedSentryOnlyPreset"));
+        assertTrue(survJs.contains("/api/surveillance/preset"));
+
+        assertTrue(recHtml.contains("id=\"recSentryOnlyPresetBanner\""));
+        assertTrue(recHtml.contains("id=\"btnRecApplyEcoPreset\""));
+        assertTrue(recJs.contains("applyParkedSentryOnlyPreset"));
+        assertTrue(recJs.contains("/api/surveillance/preset"));
+
+        // Verify i18n keys exist in both zh-CN and en packs
+        String[] survKeys = {
+            "eco_preset_title", "eco_preset_desc", "eco_preset_apply",
+            "eco_preset_active", "eco_preset_inactive", "eco_preset_policy_legacy",
+            "eco_preset_policy_di45", "quad_remap_title", "quad_remap_save", "quad_remap_reset"
+        };
+        for (String key : survKeys) {
+            assertTrue("zh-CN missing surveillance." + key, zhCn.getJSONObject("surveillance").has(key));
+            assertTrue("en missing surveillance." + key, en.getJSONObject("surveillance").has(key));
+        }
+        assertTrue(zhCn.getJSONObject("recording").has("eco_preset_shortcut_desc"));
+        assertTrue(en.getJSONObject("recording").has("eco_preset_shortcut_desc"));
+    }
+
+    private static String readRepoFile(String relativePath) throws Exception {
+        Path current = Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize();
+        while (current != null) {
+            Path direct = current.resolve(relativePath);
+            if (Files.isRegularFile(direct)) {
+                return new String(Files.readAllBytes(direct), StandardCharsets.UTF_8);
+            }
+            Path fromModule = current.resolve(relativePath.replaceFirst("^app/", ""));
+            if (Files.isRegularFile(fromModule)) {
+                return new String(Files.readAllBytes(fromModule), StandardCharsets.UTF_8);
+            }
+            current = current.getParent();
+        }
+        throw new AssertionError("Missing repo file: " + relativePath);
+    }
+}

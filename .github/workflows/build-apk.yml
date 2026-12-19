@@ -237,6 +237,8 @@ jobs:
           --tests "com.overdrive.app.server.UnifiedConfigWriteGuardTest"
           --tests "com.overdrive.app.server.UnifiedConfigRedactionTest"
           --tests "com.overdrive.app.byd.routing.FlashAndFindCarRoutingTest"
+          --tests "com.overdrive.app.camera.CameraQuadrantLayoutTest"
+          --tests "com.overdrive.app.surveillance.SentryPresetPolicyTest"
           --stacktrace --no-daemon
 
       - name: Run Web JS Asset & Harness Checks

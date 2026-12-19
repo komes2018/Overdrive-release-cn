@@ -447,6 +447,15 @@ BYD.recording = {
         // Join the storage read kicked off above. loadStorageSettings() swallows
         // its own errors, so this can't reject and reach callers.
         await storageSettingsPromise;
+
+        // Also pull parked-sentry-only preset status (best-effort).
+        try {
+            const sResp = await fetch('/api/surveillance/config');
+            const sData = await sResp.json();
+            if (sData && sData.success && sData.config && sData.config.parkedSentryOnlyPreset) {
+                this._ecoPreset = sData.config.parkedSentryOnlyPreset;
+            }
+        } catch (e) {}
     },
     
     async loadStorageSettings() {
@@ -1332,6 +1341,7 @@ BYD.recording = {
         // Update recording mode radio buttons
         const modeRadio = document.querySelector(`input[name="recordingMode"][value="${this.config.recordingMode}"]`);
         if (modeRadio) modeRadio.checked = true;
+        this.renderEcoPresetBanner();
         
         // Show/hide proximity settings
         this.updateProximitySettingsVisibility();
@@ -2853,6 +2863,65 @@ BYD.recording = {
         if (state) {
             state.setAttribute('data-i18n', stateKey);
             state.textContent = BYD.i18n.t(stateKey);
+        }
+        this.renderEcoPresetBanner();
+    },
+
+    renderEcoPresetBanner() {
+        var badge = document.getElementById('recEcoPresetBadge');
+        var btn = document.getElementById('btnRecApplyEcoPreset');
+        if (!badge || !btn) return;
+        var active = !!(this._ecoPreset && this._ecoPreset.active)
+            && ((this.config && this.config.recordingMode) || 'NONE') === 'NONE';
+        badge.classList.remove('active', 'inactive');
+        badge.classList.add(active ? 'active' : 'inactive');
+        var badgeKey = active ? 'surveillance.eco_preset_active' : 'surveillance.eco_preset_inactive';
+        badge.setAttribute('data-i18n', badgeKey);
+        badge.textContent = (window.BYD && BYD.i18n && BYD.i18n.t)
+            ? BYD.i18n.t(badgeKey) : (active ? '已启用' : '未启用');
+        var btnKey = active ? 'surveillance.eco_preset_reapply' : 'surveillance.eco_preset_apply';
+        btn.setAttribute('data-i18n', btnKey);
+        btn.textContent = (window.BYD && BYD.i18n && BYD.i18n.t)
+            ? BYD.i18n.t(btnKey) : (active ? '已启用（再次校准）' : '一键应用');
+    },
+
+    async applyParkedSentryOnlyPreset() {
+        var confirmMsg = (window.BYD && BYD.i18n && BYD.i18n.t)
+            ? BYD.i18n.t('surveillance.eco_preset_confirm')
+            : '将一键执行以下调整：\n1. 关闭行车录像与原厂前视行车录制\n2. 关闭转向盲区影像保活\n3. 开启全时常驻与驻车低功耗哨兵\n\n是否立即应用？';
+        if (typeof window.confirm === 'function' && !window.confirm(confirmMsg)) {
+            return;
+        }
+        var btn = document.getElementById('btnRecApplyEcoPreset');
+        if (btn) btn.disabled = true;
+        try {
+            var resp = await fetch('/api/surveillance/preset', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ preset: 'parked_sentry_only' })
+            });
+            var data = await resp.json();
+            if (!resp.ok || !data || data.success !== true) {
+                throw new Error((data && data.error) || 'Apply preset failed');
+            }
+            this._ecoPreset = data.preset || { active: true };
+            this.config.recordingMode = 'NONE';
+            this.config.oemRecordingMode = 'off';
+            if (this.savedConfig) {
+                this.savedConfig.recordingMode = 'NONE';
+                this.savedConfig.oemRecordingMode = 'off';
+            }
+            this.updateUI();
+            if (BYD.utils && BYD.utils.toast) {
+                BYD.utils.toast(BYD.i18n.t('surveillance.eco_preset_applied'), 'success');
+            }
+        } catch (e) {
+            console.warn('Failed to apply eco preset from recording page:', e);
+            if (BYD.utils && BYD.utils.toast) {
+                BYD.utils.toast((e && e.message) || BYD.i18n.t('errors.save_failed'), 'error');
+            }
+        } finally {
+            if (btn) btn.disabled = false;
         }
     }
 };

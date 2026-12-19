@@ -2671,7 +2671,11 @@ open class MainActivity : AppCompatActivity() {
         // (camera.decoupledEncoderLane) — the native-AVM reverse-camera
         // starvation fix. Legacy camera mode only; applied at the next
         // camera restart. Default false = shipped zero-copy behaviour.
-        val decoupledEncoderLaneEnabled: Boolean
+        val decoupledEncoderLaneEnabled: Boolean,
+        // Atomic 4-way surround quadrant layout metadata (Legacy 4-strip,
+        // DiLink 4 2x2 corners + flips, DiLink 5 summary) from
+        // /api/surveillance/config.
+        val quadrantLayout: org.json.JSONObject? = null
     )
 
     /**
@@ -2815,7 +2819,8 @@ open class MainActivity : AppCompatActivity() {
                 oemDashcamCameraId = oemDashcamCameraId,
                 oemDashcamManualOverride = oemDashcamManualOverride,
                 concurrentAvmProbeEnabled = concurrentAvmProbeEnabled,
-                decoupledEncoderLaneEnabled = decoupledEncoderLaneEnabled
+                decoupledEncoderLaneEnabled = decoupledEncoderLaneEnabled,
+                quadrantLayout = config.optJSONObject("quadrantLayout")
             )
         } catch (e: Exception) {
             logsViewModel.error("Camera", "Failed to load camera mapping state: ${e.message}")
@@ -3840,6 +3845,215 @@ open class MainActivity : AppCompatActivity() {
 
         renderPairing()
 
+        // ---- 4-way surround quadrant remap card (Legacy & DiLink 4) ----
+        val cardQuadRemap = dialogView.findViewById<View>(R.id.cardQuadRemap)
+        val quadLayout = state.quadrantLayout
+        if (cardQuadRemap != null && quadLayout != null && state.cameraMode != "dilink5") {
+            val spinnerFront = dialogView.findViewById<android.widget.Spinner>(R.id.spinnerQuadFront)
+            val spinnerRight = dialogView.findViewById<android.widget.Spinner>(R.id.spinnerQuadRight)
+            val spinnerRear = dialogView.findViewById<android.widget.Spinner>(R.id.spinnerQuadRear)
+            val spinnerLeft = dialogView.findViewById<android.widget.Spinner>(R.id.spinnerQuadLeft)
+            val quadSpinners = listOf(spinnerFront, spinnerRight, spinnerRear, spinnerLeft)
+            val quadRoleKeys = listOf("front", "right", "rear", "left")
+
+            val optionsArray = quadLayout.optJSONArray("options")
+            val optionIds = mutableListOf<String>()
+            val optionLabels = mutableListOf<String>()
+            if (optionsArray != null) {
+                for (i in 0 until optionsArray.length()) {
+                    val item = optionsArray.optJSONObject(i) ?: continue
+                    val id = item.optString("id", "")
+                    if (id.isEmpty()) continue
+                    optionIds += id
+                    optionLabels += when (id) {
+                        "tl" -> getString(R.string.camera_quad_opt_tl)
+                        "tr" -> getString(R.string.camera_quad_opt_tr)
+                        "bl" -> getString(R.string.camera_quad_opt_bl)
+                        "br" -> getString(R.string.camera_quad_opt_br)
+                        "slice4" -> getString(R.string.camera_quad_opt_slice4)
+                        "slice3" -> getString(R.string.camera_quad_opt_slice3)
+                        "slice1" -> getString(R.string.camera_quad_opt_slice1)
+                        "slice2" -> getString(R.string.camera_quad_opt_slice2)
+                        else -> item.optString("label", id)
+                    }
+                }
+            }
+
+            if (optionIds.size == 4 && quadSpinners.all { it != null }) {
+                cardQuadRemap.visibility = View.VISIBLE
+                val supportsFlips = quadLayout.optBoolean("supportsFlips", false)
+                val supportsLiveApply = quadLayout.optBoolean("supportsLiveApply", false)
+
+                val flipRows = listOf(
+                    dialogView.findViewById<View>(R.id.rowQuadFlipFront),
+                    dialogView.findViewById<View>(R.id.rowQuadFlipRight),
+                    dialogView.findViewById<View>(R.id.rowQuadFlipRear),
+                    dialogView.findViewById<View>(R.id.rowQuadFlipLeft)
+                )
+                val flipCheckboxes = listOf(
+                    Pair(
+                        dialogView.findViewById<android.widget.CheckBox>(R.id.cbQuadFrontX),
+                        dialogView.findViewById<android.widget.CheckBox>(R.id.cbQuadFrontY)
+                    ),
+                    Pair(
+                        dialogView.findViewById<android.widget.CheckBox>(R.id.cbQuadRightX),
+                        dialogView.findViewById<android.widget.CheckBox>(R.id.cbQuadRightY)
+                    ),
+                    Pair(
+                        dialogView.findViewById<android.widget.CheckBox>(R.id.cbQuadRearX),
+                        dialogView.findViewById<android.widget.CheckBox>(R.id.cbQuadRearY)
+                    ),
+                    Pair(
+                        dialogView.findViewById<android.widget.CheckBox>(R.id.cbQuadLeftX),
+                        dialogView.findViewById<android.widget.CheckBox>(R.id.cbQuadLeftY)
+                    )
+                )
+                val tvQuadHint = dialogView.findViewById<TextView>(R.id.tvQuadRemapHint)
+                val btnSaveQuad = dialogView.findViewById<View>(R.id.btnSaveQuadRemap)
+                val btnResetQuad = dialogView.findViewById<View>(R.id.btnResetQuadRemap)
+
+                tvQuadHint?.setText(
+                    if (supportsLiveApply) R.string.camera_quad_remap_hint_live
+                    else R.string.camera_quad_remap_hint_restart
+                )
+                flipRows.forEach { it?.visibility = if (supportsFlips) View.VISIBLE else View.GONE }
+
+                val currentIds = Array(4) { idx -> optionIds[idx] }
+                var suppressSwap = false
+
+                fun applyQuadLayoutToControls(layoutObj: org.json.JSONObject) {
+                    suppressSwap = true
+                    val orderObj = layoutObj.optJSONObject("order")
+                        ?: layoutObj.optJSONObject("defaultOrder")
+                    for (i in 0 until 4) {
+                        val desiredId = orderObj?.optString(quadRoleKeys[i], optionIds[i]) ?: optionIds[i]
+                        val pos = optionIds.indexOf(desiredId).let { if (it >= 0) it else i }
+                        currentIds[i] = optionIds[pos]
+                        quadSpinners[i]?.setSelection(pos, false)
+                    }
+                    if (supportsFlips) {
+                        val flipsObj = layoutObj.optJSONObject("flips")
+                            ?: layoutObj.optJSONObject("defaultFlips")
+                        for (i in 0 until 4) {
+                            val roleFlip = flipsObj?.optJSONObject(quadRoleKeys[i])
+                            flipCheckboxes[i].first?.isChecked = roleFlip?.optBoolean("x", false) ?: false
+                            flipCheckboxes[i].second?.isChecked = roleFlip?.optBoolean("y", false) ?: false
+                        }
+                    }
+                    suppressSwap = false
+                }
+
+                for (i in 0 until 4) {
+                    val spinner = quadSpinners[i]!!
+                    spinner.adapter = android.widget.ArrayAdapter(
+                        this,
+                        android.R.layout.simple_spinner_dropdown_item,
+                        optionLabels
+                    )
+                    spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                        override fun onItemSelected(
+                            parent: android.widget.AdapterView<*>?,
+                            view: View?,
+                            position: Int,
+                            id: Long
+                        ) {
+                            if (suppressSwap || position !in optionIds.indices) return
+                            val newId = optionIds[position]
+                            val prevId = currentIds[i]
+                            if (newId == prevId) return
+                            suppressSwap = true
+                            val conflictIdx = currentIds.indexOfFirst { it == newId }
+                            if (conflictIdx >= 0 && conflictIdx != i) {
+                                val prevPos = optionIds.indexOf(prevId)
+                                if (prevPos >= 0) {
+                                    currentIds[conflictIdx] = prevId
+                                    quadSpinners[conflictIdx]?.setSelection(prevPos, false)
+                                }
+                            }
+                            currentIds[i] = newId
+                            suppressSwap = false
+                        }
+
+                        override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                    }
+                }
+                applyQuadLayoutToControls(quadLayout)
+
+                fun submitQuadRemap(remapObj: org.json.JSONObject) {
+                    val payload = org.json.JSONObject().apply {
+                        put("quadrantRemap", remapObj)
+                    }.toString()
+                    btnSaveQuad?.isEnabled = false
+                    btnResetQuad?.isEnabled = false
+                    postSurveillanceConfigJson(payload) { success, respJson, message ->
+                        if (dialogClosed || isFinishing || isDestroyed) {
+                            return@postSurveillanceConfigJson
+                        }
+                        btnSaveQuad?.isEnabled = true
+                        btnResetQuad?.isEnabled = true
+                        if (success) {
+                            val updatedLayout = respJson?.optJSONObject("quadrantLayout")
+                            if (updatedLayout != null) {
+                                applyQuadLayoutToControls(updatedLayout)
+                            }
+                            val appliedLive = respJson?.optBoolean("appliedLive", false) == true
+                            if (appliedLive) {
+                                Toast.makeText(
+                                    this,
+                                    getString(R.string.camera_quad_remap_saved_live),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                Toast.makeText(
+                                    this,
+                                    getString(R.string.camera_quad_remap_saved_restart),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                restartCameraDaemonForCameraSettings()
+                                dialog.dismiss()
+                            }
+                        } else {
+                            Toast.makeText(
+                                this,
+                                message ?: getString(R.string.toast_failed_to_save_short),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+
+                btnSaveQuad?.setOnClickListener {
+                    val remapObj = org.json.JSONObject().apply {
+                        for (i in 0 until 4) {
+                            put(quadRoleKeys[i], currentIds[i])
+                        }
+                        if (supportsFlips) {
+                            val flipsObj = org.json.JSONObject()
+                            for (i in 0 until 4) {
+                                flipsObj.put(quadRoleKeys[i], org.json.JSONObject().apply {
+                                    put("x", flipCheckboxes[i].first?.isChecked == true)
+                                    put("y", flipCheckboxes[i].second?.isChecked == true)
+                                })
+                            }
+                            put("flips", flipsObj)
+                        }
+                    }
+                    submitQuadRemap(remapObj)
+                }
+
+                btnResetQuad?.setOnClickListener {
+                    val remapObj = org.json.JSONObject().apply {
+                        put("reset", true)
+                    }
+                    submitQuadRemap(remapObj)
+                }
+            } else {
+                cardQuadRemap.visibility = View.GONE
+            }
+        } else {
+            cardQuadRemap?.visibility = View.GONE
+        }
+
         updateCurrentMappingText()
         selectCandidate(mappedCandidateIndexForRole(
             state.roles.getOrNull(currentRoleIndex)?.key ?: ""))
@@ -3909,8 +4123,18 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun postSurveillanceConfig(body: String, onComplete: (Boolean, String?) -> Unit) {
+        postSurveillanceConfigJson(body) { success, _, message ->
+            onComplete(success, message)
+        }
+    }
+
+    private fun postSurveillanceConfigJson(
+        body: String,
+        onComplete: (Boolean, org.json.JSONObject?, String?) -> Unit
+    ) {
         Thread {
             var success = false
+            var responseJson: org.json.JSONObject? = null
             var message: String? = null
             var conn: java.net.HttpURLConnection? = null
             try {
@@ -3928,6 +4152,7 @@ open class MainActivity : AppCompatActivity() {
                     val bodyText = conn.inputStream.bufferedReader().use { it.readText() }
                     try {
                         val json = org.json.JSONObject(bodyText)
+                        responseJson = json
                         success = json.optBoolean("success", true)
                         if (!success) {
                             message = json.optString("error",
@@ -3946,7 +4171,7 @@ open class MainActivity : AppCompatActivity() {
             } finally {
                 try { conn?.disconnect() } catch (_: Exception) {}
             }
-            runOnUiThread { onComplete(success, message) }
+            runOnUiThread { onComplete(success, responseJson, message) }
         }.start()
     }
 

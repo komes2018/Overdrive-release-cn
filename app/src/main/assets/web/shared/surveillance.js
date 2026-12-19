@@ -1660,6 +1660,10 @@ BYD.surveillance = {
         } finally {
             this._surveillanceTogglePending = false;
             this.applyOperatingModeUI();
+            if (this.config && this.config.parkedSentryOnlyPreset && !this.config.enabled) {
+                this.config.parkedSentryOnlyPreset.active = false;
+            }
+            this.renderParkedSentryPresetUI();
         }
     },
 
@@ -1961,6 +1965,10 @@ BYD.surveillance = {
         document.querySelectorAll('#operatingModeBtns .btn-toggle').forEach(btn =>
             btn.classList.toggle('active', btn.dataset.value === mode));
         this.applyOperatingModeUI();
+        if (this.config && this.config.parkedSentryOnlyPreset && mode !== 'onAndOff') {
+            this.config.parkedSentryOnlyPreset.active = false;
+        }
+        this.renderParkedSentryPresetUI();
 
         const self = this;
         this._writeJson('/api/surveillance/config', { operatingMode: mode })
@@ -3557,6 +3565,8 @@ BYD.surveillance = {
         document.querySelectorAll('#operatingModeBtns .btn-toggle').forEach(btn =>
             btn.classList.toggle('active', btn.dataset.value === operatingMode));
         this.applyOperatingModeUI();
+        this.renderParkedSentryPresetUI();
+        this.renderQuadRemapUI();
 
         // Keep USB powered while parked — default true when the server omits the
         // field (older daemon build) so the switch shows the real out-of-box default.
@@ -5735,6 +5745,288 @@ BYD.surveillance = {
             }
         } finally {
             this._setSurvTelemetryBusy(false);
+        }
+    },
+
+    // ==================== PARKED SENTRY ONLY (ECO) PRESET ====================
+
+    renderParkedSentryPresetUI() {
+        var preset = this.config && this.config.parkedSentryOnlyPreset;
+        var badge = document.getElementById('ecoPresetBadge');
+        var btn = document.getElementById('btnApplyEcoPreset');
+        var policyText = document.getElementById('ecoPresetPolicyText');
+        if (!badge || !btn) return;
+        var active = !!(preset && preset.active);
+        var handover = (preset && preset.handoverPolicy) || 'acc_auto_release';
+
+        badge.classList.remove('active', 'inactive');
+        badge.classList.add(active ? 'active' : 'inactive');
+        badge.setAttribute('data-i18n', active
+            ? 'surveillance.eco_preset_active'
+            : 'surveillance.eco_preset_inactive');
+        badge.textContent = (window.BYD && BYD.i18n && BYD.i18n.t)
+            ? BYD.i18n.t(active ? 'surveillance.eco_preset_active' : 'surveillance.eco_preset_inactive')
+            : (active ? '已启用' : '未启用');
+
+        btn.setAttribute('data-i18n', active
+            ? 'surveillance.eco_preset_reapply'
+            : 'surveillance.eco_preset_apply');
+        btn.textContent = (window.BYD && BYD.i18n && BYD.i18n.t)
+            ? BYD.i18n.t(active ? 'surveillance.eco_preset_reapply' : 'surveillance.eco_preset_apply')
+            : (active ? '已启用（再次校准）' : '一键应用');
+
+        if (policyText) {
+            var policyKey = (handover === 'no_force_release')
+                ? 'surveillance.eco_preset_policy_di45'
+                : 'surveillance.eco_preset_policy_legacy';
+            policyText.setAttribute('data-i18n', policyKey);
+            policyText.textContent = (window.BYD && BYD.i18n && BYD.i18n.t)
+                ? BYD.i18n.t(policyKey)
+                : policyText.textContent;
+        }
+    },
+
+    async applyParkedSentryOnlyPreset() {
+        var confirmMsg = (window.BYD && BYD.i18n && BYD.i18n.t)
+            ? BYD.i18n.t('surveillance.eco_preset_confirm')
+            : '将一键执行以下调整：\n1. 关闭行车录像与原厂前视行车录制\n2. 关闭转向盲区影像保活\n3. 开启全时常驻与驻车低功耗哨兵\n\n是否立即应用？';
+        if (typeof window.confirm === 'function' && !window.confirm(confirmMsg)) {
+            return;
+        }
+        var btn = document.getElementById('btnApplyEcoPreset');
+        if (btn) btn.disabled = true;
+        try {
+            var resp = await fetch('/api/surveillance/preset', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ preset: 'parked_sentry_only' })
+            });
+            var data = await resp.json();
+            if (!resp.ok || !data || data.success !== true) {
+                throw new Error((data && data.error) || 'Apply preset failed');
+            }
+            if (data.preset) {
+                this.config.parkedSentryOnlyPreset = data.preset;
+            }
+            this.config.operatingMode = 'onAndOff';
+            this.config.enabled = true;
+            this.config.lowPowerWhileParked = true;
+            if (this.savedConfig) {
+                this.savedConfig.operatingMode = 'onAndOff';
+                this.savedConfig.enabled = true;
+                this.savedConfig.lowPowerWhileParked = true;
+                this.savedConfig.parkedSentryOnlyPreset = this.config.parkedSentryOnlyPreset;
+            }
+            this.updateUI();
+            if (BYD.utils && BYD.utils.toast) {
+                var okKey = data.deferred
+                    ? 'surveillance.eco_preset_applied_deferred'
+                    : 'surveillance.eco_preset_applied';
+                BYD.utils.toast(BYD.i18n.t(okKey), 'success');
+            }
+        } catch (e) {
+            console.warn('Failed to apply eco preset:', e);
+            if (BYD.utils && BYD.utils.toast) {
+                BYD.utils.toast((e && e.message) || BYD.i18n.t('errors.save_failed'), 'error');
+            }
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    },
+
+    // ==================== 4-WAY QUADRANT REMAP ====================
+
+    _quadOrderState: null,
+
+    renderQuadRemapUI() {
+        var layout = this.config && this.config.quadrantLayout;
+        var card = document.getElementById('quadRemapCard');
+        if (!card || !layout) return;
+
+        var mode = layout.mode || 'legacy';
+        var customized = !!layout.customized;
+        var supportsFlips = !!layout.supportsFlips;
+        var supportsLive = !!layout.supportsLiveApply;
+
+        var badge = document.getElementById('quadRemapBadge');
+        if (badge) {
+            badge.classList.remove('active', 'inactive');
+            badge.classList.add(customized ? 'active' : 'inactive');
+            var bKey = customized ? 'surveillance.quad_remap_custom' : 'surveillance.quad_remap_default';
+            badge.setAttribute('data-i18n', bKey);
+            badge.textContent = (window.BYD && BYD.i18n && BYD.i18n.t)
+                ? BYD.i18n.t(bKey) : (customized ? '已自定义' : '默认顺序');
+        }
+
+        var hintEl = document.getElementById('quadRemapModeHint');
+        if (hintEl) {
+            var hintKey = supportsLive
+                ? 'surveillance.quad_remap_hint_live'
+                : (mode === 'dilink5'
+                    ? 'surveillance.quad_remap_hint_di5'
+                    : 'surveillance.quad_remap_hint_restart');
+            hintEl.setAttribute('data-i18n', hintKey);
+            hintEl.textContent = (window.BYD && BYD.i18n && BYD.i18n.t)
+                ? BYD.i18n.t(hintKey) : '';
+        }
+
+        var roles = ['front', 'right', 'rear', 'left'];
+        var capMap = { front: 'Front', right: 'Right', rear: 'Rear', left: 'Left' };
+        var order = layout.order || {};
+        this._quadOrderState = {
+            front: String(order.front || ''),
+            right: String(order.right || ''),
+            rear: String(order.rear || ''),
+            left: String(order.left || '')
+        };
+
+        var options = Array.isArray(layout.options) ? layout.options : [];
+        var isDi5 = (mode === 'dilink5');
+
+        for (var i = 0; i < roles.length; i++) {
+            var r = roles[i];
+            var cap = capMap[r];
+            var sel = document.getElementById('quadSelect' + cap);
+            var inp = document.getElementById('quadInput' + cap);
+            var flipRow = document.getElementById('quadFlip' + cap + 'Row');
+
+            if (isDi5) {
+                if (sel) sel.style.display = 'none';
+                if (inp) {
+                    inp.style.display = '';
+                    inp.value = this._quadOrderState[r];
+                }
+            } else {
+                if (inp) inp.style.display = 'none';
+                if (sel) {
+                    sel.style.display = '';
+                    sel.innerHTML = '';
+                    for (var j = 0; j < options.length; j++) {
+                        var opt = document.createElement('option');
+                        opt.value = options[j].id;
+                        opt.textContent = options[j].label;
+                        sel.appendChild(opt);
+                    }
+                    sel.value = this._quadOrderState[r];
+                }
+            }
+
+            if (flipRow) {
+                flipRow.style.display = supportsFlips ? 'flex' : 'none';
+                if (supportsFlips && layout.flips && layout.flips[r]) {
+                    var fx = document.getElementById('quadFlip' + cap + 'X');
+                    var fy = document.getElementById('quadFlip' + cap + 'Y');
+                    if (fx) fx.checked = !!layout.flips[r].x;
+                    if (fy) fy.checked = !!layout.flips[r].y;
+                }
+            }
+        }
+
+        if (!this._quadPreviewLoadedOnce) {
+            this._quadPreviewLoadedOnce = true;
+            this.refreshQuadPreview();
+        }
+    },
+
+    refreshQuadPreview() {
+        var ts = Date.now();
+        for (var q = 0; q < 4; q++) {
+            var img = document.getElementById('quadPreview' + q);
+            if (img) {
+                img.src = '/api/surveillance/snapshot/' + q + '?t=' + ts;
+            }
+        }
+    },
+
+    onQuadOrderChange(changedRole, newVal) {
+        if (!this._quadOrderState) return;
+        var prevVal = this._quadOrderState[changedRole];
+        if (!newVal || newVal === prevVal) return;
+
+        var roles = ['front', 'right', 'rear', 'left'];
+        var capMap = { front: 'Front', right: 'Right', rear: 'Rear', left: 'Left' };
+        // Auto-swap any sibling role holding newVal so the 4-way map always stays a valid bijection.
+        for (var i = 0; i < roles.length; i++) {
+            var r = roles[i];
+            if (r !== changedRole && this._quadOrderState[r] === newVal) {
+                this._quadOrderState[r] = prevVal;
+                var siblingSel = document.getElementById('quadSelect' + capMap[r]);
+                if (siblingSel) siblingSel.value = prevVal;
+                break;
+            }
+        }
+        this._quadOrderState[changedRole] = newVal;
+    },
+
+    async saveQuadRemap() {
+        var layout = this.config && this.config.quadrantLayout;
+        if (!layout) return;
+        var mode = layout.mode || 'legacy';
+        var payload = {};
+        if (mode === 'dilink5') {
+            payload.front = (document.getElementById('quadInputFront') || {}).value;
+            payload.right = (document.getElementById('quadInputRight') || {}).value;
+            payload.rear = (document.getElementById('quadInputRear') || {}).value;
+            payload.left = (document.getElementById('quadInputLeft') || {}).value;
+        } else {
+            payload.front = (document.getElementById('quadSelectFront') || {}).value;
+            payload.right = (document.getElementById('quadSelectRight') || {}).value;
+            payload.rear = (document.getElementById('quadSelectRear') || {}).value;
+            payload.left = (document.getElementById('quadSelectLeft') || {}).value;
+        }
+        if (layout.supportsFlips) {
+            payload.flips = {
+                front: { x: !!(document.getElementById('quadFlipFrontX') || {}).checked, y: !!(document.getElementById('quadFlipFrontY') || {}).checked },
+                right: { x: !!(document.getElementById('quadFlipRightX') || {}).checked, y: !!(document.getElementById('quadFlipRightY') || {}).checked },
+                rear:  { x: !!(document.getElementById('quadFlipRearX') || {}).checked,  y: !!(document.getElementById('quadFlipRearY') || {}).checked },
+                left:  { x: !!(document.getElementById('quadFlipLeftX') || {}).checked,  y: !!(document.getElementById('quadFlipLeftY') || {}).checked }
+            };
+        }
+        await this._postQuadRemap(payload);
+    },
+
+    async resetQuadRemap() {
+        await this._postQuadRemap({ reset: true });
+    },
+
+    async _postQuadRemap(remapObj) {
+        var btnSave = document.getElementById('btnQuadSave');
+        var btnReset = document.getElementById('btnQuadReset');
+        if (btnSave) btnSave.disabled = true;
+        if (btnReset) btnReset.disabled = true;
+        try {
+            var resp = await fetch('/api/surveillance/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ quadrantRemap: remapObj })
+            });
+            var data = await resp.json();
+            if (!resp.ok || !data || data.success !== true) {
+                throw new Error((data && data.error) || 'Failed to save quadrant remap');
+            }
+            if (data.quadrantLayout) {
+                this.config.quadrantLayout = data.quadrantLayout;
+                if (this.savedConfig) this.savedConfig.quadrantLayout = data.quadrantLayout;
+                this.renderQuadRemapUI();
+            }
+            if (data.appliedLive) {
+                var self = this;
+                setTimeout(function () { self.refreshQuadPreview(); }, 350);
+            }
+            if (BYD.utils && BYD.utils.toast) {
+                var toastKey = data.appliedLive
+                    ? 'surveillance.quad_remap_saved_live'
+                    : 'surveillance.quad_remap_saved_restart';
+                BYD.utils.toast(BYD.i18n.t(toastKey), 'success');
+            }
+        } catch (e) {
+            console.warn('Failed to save quadrant remap:', e);
+            if (BYD.utils && BYD.utils.toast) {
+                BYD.utils.toast((e && e.message) || BYD.i18n.t('errors.save_failed'), 'error');
+            }
+        } finally {
+            if (btnSave) btnSave.disabled = false;
+            if (btnReset) btnReset.disabled = false;
         }
     }
 };

@@ -187,40 +187,15 @@ public final class CameraPreviewHelper {
                     slice.getCornerX(), slice.getCornerY(), 0.0f, 0.0f);
             }
             if (cam.getCameraLayoutMode() == 3) {
-                // 2x2-native HAL on DiLink 4. Slice → role → Variant A
-                // corner+flip mapping. Reads Dilink4Constants so this stays in
-                // lockstep with recorder / stream / blind-spot / AI-downscaler /
-                // cropper — this was a SIXTH hardcoded copy of the layout and it
-                // carried the same upside-down bug they did (Front fy=1,
-                // Right fy=1), so per-quadrant high-res JPEG grabs of front and
-                // right came out vertically inverted.
-                //   FRONT (slice4) → producer TL  X-mirror
-                //   RIGHT (slice3) → producer BR  no flip
-                //   REAR  (slice1) → producer TR  no flip
-                //   LEFT  (slice2) → producer BL  no flip
-                float cx, cy, fx, fy;
-                switch (slice) {
-                    case SLICE_4:
-                        cx = Dilink4Constants.CORNER_FRONT[0]; cy = Dilink4Constants.CORNER_FRONT[1];
-                        fx = Dilink4Constants.FLIP_FRONT[0];   fy = Dilink4Constants.FLIP_FRONT[1];
-                        break; // Front
-                    case SLICE_3:
-                        cx = Dilink4Constants.CORNER_RIGHT[0]; cy = Dilink4Constants.CORNER_RIGHT[1];
-                        fx = Dilink4Constants.FLIP_RIGHT[0];   fy = Dilink4Constants.FLIP_RIGHT[1];
-                        break; // Right
-                    case SLICE_1:
-                        cx = Dilink4Constants.CORNER_REAR[0];  cy = Dilink4Constants.CORNER_REAR[1];
-                        fx = Dilink4Constants.FLIP_REAR[0];    fy = Dilink4Constants.FLIP_REAR[1];
-                        break; // Rear
-                    case SLICE_2:
-                        cx = Dilink4Constants.CORNER_LEFT[0];  cy = Dilink4Constants.CORNER_LEFT[1];
-                        fx = Dilink4Constants.FLIP_LEFT[0];    fy = Dilink4Constants.FLIP_LEFT[1];
-                        break; // Left
-                    default:      cx = slice.getCornerX(); cy = slice.getCornerY();
-                                  fx = 0.0f; fy = 0.0f; break;
-                }
+                // 2x2-native HAL on DiLink 4. Resolved through CameraQuadrantLayout
+                // (defaults match Dilink4Constants; honors any user quadrant remap)
+                // so per-quadrant high-res grabs match recorder/stream/AI exactly.
+                CameraQuadrantLayout.Dilink4Layout d4Layout =
+                    CameraQuadrantLayout.resolveDilink4FromConfig();
+                float[] c = d4Layout.cornerForSlice(slice);
+                float[] f = d4Layout.flipForSlice(slice);
                 return cam.samplePerQuadrantJpeg(
-                    slice.getStripOffsetX(), cx, cy, fx, fy);
+                    slice.getStripOffsetX(), c[0], c[1], f[0], f[1]);
             }
             if (cam.getCameraLayoutMode() == 1) {
                 return cam.sampleFullResMosaicJpeg();

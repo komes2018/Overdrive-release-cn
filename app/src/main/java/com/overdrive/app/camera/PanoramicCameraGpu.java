@@ -2079,23 +2079,21 @@ public class PanoramicCameraGpu {
             // and the engine's quadrant grid disagree.
             if (CAMERA_LAYOUT_MODE == 3
                     && !com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
-                // Read from Dilink4Constants rather than re-typing the arrays.
-                // These were duplicated literals and had drifted: this site
-                // carried the Y bit on Front+Right (the pair that rendered
-                // upside down) while FoveatedCropper below carried Y bits on
-                // Rear+Left instead — two different wrong answers. Routing every
-                // feed site through the single source of truth is what makes
-                // that class of drift impossible.
+                // Single source of truth for DiLink 4 corner+flip remap
+                // (defaults match Dilink4Constants bit-for-bit; honors any user
+                // quadrant override configured via CameraQuadrantLayout).
+                CameraQuadrantLayout.Dilink4Layout d4Layout =
+                    CameraQuadrantLayout.resolveDilink4FromConfig();
                 downscaler.setProducerCornerMap(
-                    Dilink4Constants.CORNER_FRONT,
-                    Dilink4Constants.CORNER_RIGHT,
-                    Dilink4Constants.CORNER_REAR,
-                    Dilink4Constants.CORNER_LEFT);
+                    d4Layout.getCornerFront(),
+                    d4Layout.getCornerRight(),
+                    d4Layout.getCornerRear(),
+                    d4Layout.getCornerLeft());
                 downscaler.setFlipFlags(
-                    Dilink4Constants.FLIP_FRONT,
-                    Dilink4Constants.FLIP_RIGHT,
-                    Dilink4Constants.FLIP_REAR,
-                    Dilink4Constants.FLIP_LEFT);
+                    d4Layout.getFlipFront(),
+                    d4Layout.getFlipRight(),
+                    d4Layout.getFlipRear(),
+                    d4Layout.getFlipLeft());
             }
             if (com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
                 downscaler.setRedMaskEnabled(false);
@@ -2138,20 +2136,22 @@ public class PanoramicCameraGpu {
                 quadrantStripOffsetX, quadrantCornerOffsetsXY, isTexture2D());
             foveatedCropper.setCameraLayout(getCameraLayoutMode());
 
-            // DiLink 4: override the canonical corner map with the known
+            // DiLink 4: override the canonical corner map with the resolved
             // four-corner layout so AI crops match recorder/stream geometry.
             if (CAMERA_LAYOUT_MODE == 3
                     && !com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
+                CameraQuadrantLayout.Dilink4Layout d4Layout =
+                    CameraQuadrantLayout.resolveDilink4FromConfig();
                 foveatedCropper.setProducerCornerMap(
-                    Dilink4Constants.CORNER_FRONT,
-                    Dilink4Constants.CORNER_RIGHT,
-                    Dilink4Constants.CORNER_REAR,
-                    Dilink4Constants.CORNER_LEFT);
+                    d4Layout.getCornerFront(),
+                    d4Layout.getCornerRight(),
+                    d4Layout.getCornerRear(),
+                    d4Layout.getCornerLeft());
                 foveatedCropper.setFlipFlags(
-                    Dilink4Constants.FLIP_FRONT,
-                    Dilink4Constants.FLIP_RIGHT,
-                    Dilink4Constants.FLIP_REAR,
-                    Dilink4Constants.FLIP_LEFT);
+                    d4Layout.getFlipFront(),
+                    d4Layout.getFlipRight(),
+                    d4Layout.getFlipRear(),
+                    d4Layout.getFlipLeft());
             }
             if (com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
                 foveatedCropper.setRedMaskEnabled(false);
@@ -2175,6 +2175,50 @@ public class PanoramicCameraGpu {
         }
 
         logger.info("OpenGL initialized (texture=" + cameraTextureId + ")");
+    }
+
+    /**
+     * Live-apply a newly saved DiLink 4 corner+flip remap to the AI downscaler
+     * and foveated cropper without restarting the camera daemon.
+     *
+     * <p>No-op outside DiLink 4 layoutMode 3 or on DiLink 5.
+     */
+    public boolean reapplyDilink4QuadrantLayout() {
+        if (CAMERA_LAYOUT_MODE != 3
+                || com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
+            return false;
+        }
+        CameraQuadrantLayout.Dilink4Layout d4Layout =
+            CameraQuadrantLayout.resolveDilink4FromConfig();
+        GpuDownscaler ds = this.downscaler;
+        if (ds != null) {
+            ds.setProducerCornerMap(
+                d4Layout.getCornerFront(),
+                d4Layout.getCornerRight(),
+                d4Layout.getCornerRear(),
+                d4Layout.getCornerLeft());
+            ds.setFlipFlags(
+                d4Layout.getFlipFront(),
+                d4Layout.getFlipRight(),
+                d4Layout.getFlipRear(),
+                d4Layout.getFlipLeft());
+        }
+        FoveatedCropper fc = this.foveatedCropper;
+        if (fc != null) {
+            fc.setProducerCornerMap(
+                d4Layout.getCornerFront(),
+                d4Layout.getCornerRight(),
+                d4Layout.getCornerRear(),
+                d4Layout.getCornerLeft());
+            fc.setFlipFlags(
+                d4Layout.getFlipFront(),
+                d4Layout.getFlipRight(),
+                d4Layout.getFlipRear(),
+                d4Layout.getFlipLeft());
+        }
+        logger.info("Live-applied DiLink 4 quadrant layout to downscaler/cropper: "
+            + d4Layout.orderToJson());
+        return true;
     }
     
     /**

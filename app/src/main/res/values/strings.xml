@@ -227,9 +227,33 @@
     <string name="camera_pair_swap">Swap</string>
     <string name="camera_pair_value_manual">Camera %1$d · Manual</string>
     <string name="camera_pair_value_auto">Auto · Camera %1$d</string>
-    <string name="camera_pair_hint">Previews follow the ID selections. If the two feeds look reversed, tap Swap — it flips both IDs and saves immediately. Need a specific ID? Open Manual camera IDs below.</string>
+    <string name="camera_pair_hint">Previews follow the ID selections. If the two feeds look reversed, tap Swap — it only swaps the 360 Surround vs Forward Dashcam IDs. If the 4 surround directions (Front/Right/Rear/Left) are scrambled, use 4-Way Quadrant Remap below.</string>
     <string name="cd_camera_pair_swap">Swap the 360 and dashcam camera IDs</string>
     <string name="camera_advanced_ids_toggle">Manual camera IDs — advanced</string>
+
+    <!-- 4-way surround quadrant remap card (Legacy 4-strip & DiLink 4 2x2 corners + flips) -->
+    <string name="camera_quad_remap_title">4-Way Surround Quadrant Remap</string>
+    <string name="camera_quad_remap_subtitle">Assign which raw stream corner or slice maps to Front, Right, Rear, and Left when 360 mosaic directions are scrambled or inverted.</string>
+    <string name="camera_quad_remap_front">Front</string>
+    <string name="camera_quad_remap_right">Right</string>
+    <string name="camera_quad_remap_rear">Rear</string>
+    <string name="camera_quad_remap_left">Left</string>
+    <string name="camera_quad_remap_flip_x">Flip H</string>
+    <string name="camera_quad_remap_flip_y">Flip V</string>
+    <string name="camera_quad_remap_save">Save Quadrant Layout</string>
+    <string name="camera_quad_remap_reset">Restore Default</string>
+    <string name="camera_quad_remap_saved_live">Quadrant layout applied live.</string>
+    <string name="camera_quad_remap_saved_restart">Quadrant layout saved — restarting camera daemon.</string>
+    <string name="camera_quad_remap_hint_live">DiLink 4 applies changes live to recording, streaming, and AI without restarting the daemon.</string>
+    <string name="camera_quad_remap_hint_restart">Saving restarts the camera daemon so recording, streaming, and AI pick up the new 4-way order.</string>
+    <string name="camera_quad_opt_tl">Top-Left (TL)</string>
+    <string name="camera_quad_opt_tr">Top-Right (TR)</string>
+    <string name="camera_quad_opt_bl">Bottom-Left (BL)</string>
+    <string name="camera_quad_opt_br">Bottom-Right (BR)</string>
+    <string name="camera_quad_opt_slice4">Slice 4 (Default Front)</string>
+    <string name="camera_quad_opt_slice3">Slice 3 (Default Right)</string>
+    <string name="camera_quad_opt_slice1">Slice 1 (Default Rear)</string>
+    <string name="camera_quad_opt_slice2">Slice 2 (Default Left)</string>
 
     <!-- Camera wizard coach: pairing-first step (replaces the two-radio-group
          walkthrough when the pairing card is present) -->

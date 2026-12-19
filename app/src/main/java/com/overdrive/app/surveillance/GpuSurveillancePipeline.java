@@ -1588,15 +1588,17 @@ public class GpuSurveillancePipeline {
         boolean dilink5 = com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled();
         rec.setCameraLayout(layoutMode);
         if (layoutMode == 3 && !dilink5) {
+            com.overdrive.app.camera.CameraQuadrantLayout.Dilink4Layout d4Layout =
+                com.overdrive.app.camera.CameraQuadrantLayout.resolveDilink4FromConfig();
             rec.setProducerLayout(
-                com.overdrive.app.camera.Dilink4Constants.CORNER_FRONT,
-                com.overdrive.app.camera.Dilink4Constants.CORNER_RIGHT,
-                com.overdrive.app.camera.Dilink4Constants.CORNER_REAR,
-                com.overdrive.app.camera.Dilink4Constants.CORNER_LEFT,
-                com.overdrive.app.camera.Dilink4Constants.FLIP_FRONT,
-                com.overdrive.app.camera.Dilink4Constants.FLIP_RIGHT,
-                com.overdrive.app.camera.Dilink4Constants.FLIP_REAR,
-                com.overdrive.app.camera.Dilink4Constants.FLIP_LEFT);
+                d4Layout.getCornerFront(),
+                d4Layout.getCornerRight(),
+                d4Layout.getCornerRear(),
+                d4Layout.getCornerLeft(),
+                d4Layout.getFlipFront(),
+                d4Layout.getFlipRight(),
+                d4Layout.getFlipRear(),
+                d4Layout.getFlipLeft());
         }
         if (dilink5) {
             rec.setRedMaskEnabled(false);
@@ -1623,6 +1625,68 @@ public class GpuSurveillancePipeline {
         } catch (Throwable t) {
             logger.warn("Failed to apply dilink4 red-mask/inset to recorder: " + t.getMessage());
         }
+    }
+
+    /**
+     * Live-apply the persisted DiLink 4 quadrant corner+flip remap across all
+     * active GPU consumers (recorder, live stream scaler, blind-spot scaler,
+     * AI downscaler, and foveated cropper) so the change takes effect immediately
+     * without killing the daemon.
+     *
+     * @return true if running on DiLink 4 layoutMode 3 and applied live
+     */
+    public boolean reapplyDilink4QuadrantLayout() {
+        boolean dilink5 = com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled();
+        if (dilink5) return false;
+        int layoutMode = camera != null ? camera.getCameraLayoutMode() : 0;
+        if (layoutMode != 3) return false;
+
+        com.overdrive.app.camera.CameraQuadrantLayout.Dilink4Layout d4Layout =
+            com.overdrive.app.camera.CameraQuadrantLayout.resolveDilink4FromConfig();
+
+        GpuMosaicRecorder rec = recorder;
+        if (rec != null) {
+            rec.setProducerLayout(
+                d4Layout.getCornerFront(),
+                d4Layout.getCornerRight(),
+                d4Layout.getCornerRear(),
+                d4Layout.getCornerLeft(),
+                d4Layout.getFlipFront(),
+                d4Layout.getFlipRight(),
+                d4Layout.getFlipRear(),
+                d4Layout.getFlipLeft());
+        }
+        com.overdrive.app.streaming.GpuStreamScaler ss = streamScaler;
+        if (ss != null) {
+            ss.setProducerLayout(
+                d4Layout.getCornerFront(),
+                d4Layout.getCornerRight(),
+                d4Layout.getCornerRear(),
+                d4Layout.getCornerLeft(),
+                d4Layout.getFlipFront(),
+                d4Layout.getFlipRight(),
+                d4Layout.getFlipRear(),
+                d4Layout.getFlipLeft());
+        }
+        com.overdrive.app.streaming.GpuStreamScaler bs = bsScaler;
+        if (bs != null) {
+            bs.setProducerLayout(
+                d4Layout.getCornerFront(),
+                d4Layout.getCornerRight(),
+                d4Layout.getCornerRear(),
+                d4Layout.getCornerLeft(),
+                d4Layout.getFlipFront(),
+                d4Layout.getFlipRight(),
+                d4Layout.getFlipRear(),
+                d4Layout.getFlipLeft());
+        }
+        com.overdrive.app.camera.PanoramicCameraGpu cam = camera;
+        if (cam != null) {
+            cam.reapplyDilink4QuadrantLayout();
+        }
+        logger.info("Live-applied DiLink 4 quadrant layout across all pipeline lanes: "
+            + d4Layout.orderToJson());
+        return true;
     }
 
     /**
@@ -5023,23 +5087,22 @@ public class GpuSurveillancePipeline {
         // APA, 3=four-corner DiLink 4 remap.
         streamScaler.setCameraLayout(streamLayout);
 
-        // Hardcoded Variant A corner+flip constants on DiLink 4. Mirrors
-        // GpuMosaicRecorder so live stream and recording stay aligned. On
-        // legacy cars the uniforms are unused (uApaMode != 3 path).
+        // Resolved corner+flip layout on DiLink 4 (defaults match Dilink4Constants;
+        // honors any user quadrant remap). Mirrors GpuMosaicRecorder so live stream
+        // and recording stay aligned. On legacy cars the uniforms are unused.
         if (streamLayout == 3
                 && !com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
-            // Single combined call referencing the shared Dilink4Constants
-            // so the stream scaler can never silently diverge from the
-            // recorder's mosaic arrangement.
+            com.overdrive.app.camera.CameraQuadrantLayout.Dilink4Layout d4Layout =
+                com.overdrive.app.camera.CameraQuadrantLayout.resolveDilink4FromConfig();
             streamScaler.setProducerLayout(
-                com.overdrive.app.camera.Dilink4Constants.CORNER_FRONT,
-                com.overdrive.app.camera.Dilink4Constants.CORNER_RIGHT,
-                com.overdrive.app.camera.Dilink4Constants.CORNER_REAR,
-                com.overdrive.app.camera.Dilink4Constants.CORNER_LEFT,
-                com.overdrive.app.camera.Dilink4Constants.FLIP_FRONT,
-                com.overdrive.app.camera.Dilink4Constants.FLIP_RIGHT,
-                com.overdrive.app.camera.Dilink4Constants.FLIP_REAR,
-                com.overdrive.app.camera.Dilink4Constants.FLIP_LEFT);
+                d4Layout.getCornerFront(),
+                d4Layout.getCornerRight(),
+                d4Layout.getCornerRear(),
+                d4Layout.getCornerLeft(),
+                d4Layout.getFlipFront(),
+                d4Layout.getFlipRight(),
+                d4Layout.getFlipRear(),
+                d4Layout.getFlipLeft());
         }
         if (com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
             streamScaler.setRedMaskEnabled(false);
@@ -6758,15 +6821,17 @@ public class GpuSurveillancePipeline {
         }
         bsScaler.setCameraLayout(bsLayout);
         if (bsLayout == 3 && !dilink5) {
+            com.overdrive.app.camera.CameraQuadrantLayout.Dilink4Layout d4Layout =
+                com.overdrive.app.camera.CameraQuadrantLayout.resolveDilink4FromConfig();
             bsScaler.setProducerLayout(
-                com.overdrive.app.camera.Dilink4Constants.CORNER_FRONT,
-                com.overdrive.app.camera.Dilink4Constants.CORNER_RIGHT,
-                com.overdrive.app.camera.Dilink4Constants.CORNER_REAR,
-                com.overdrive.app.camera.Dilink4Constants.CORNER_LEFT,
-                com.overdrive.app.camera.Dilink4Constants.FLIP_FRONT,
-                com.overdrive.app.camera.Dilink4Constants.FLIP_RIGHT,
-                com.overdrive.app.camera.Dilink4Constants.FLIP_REAR,
-                com.overdrive.app.camera.Dilink4Constants.FLIP_LEFT);
+                d4Layout.getCornerFront(),
+                d4Layout.getCornerRight(),
+                d4Layout.getCornerRear(),
+                d4Layout.getCornerLeft(),
+                d4Layout.getFlipFront(),
+                d4Layout.getFlipRight(),
+                d4Layout.getFlipRear(),
+                d4Layout.getFlipLeft());
         }
         if (dilink5) {
             bsScaler.setRedMaskEnabled(false);
