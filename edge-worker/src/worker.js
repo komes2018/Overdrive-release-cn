@@ -207,12 +207,14 @@ export function pickLatestApkRelease(releases) {
   if (!Array.isArray(releases)) return null;
   const nonDrafts = releases.filter((rel) => rel && !rel.draft);
   if (nonDrafts.length === 0) return null;
-  const withApk = nonDrafts.find(
+  const stable = nonDrafts.filter((rel) => !rel.prerelease);
+  const pool = stable.length > 0 ? stable : nonDrafts;
+  const withApk = pool.find(
     (rel) =>
       Array.isArray(rel.assets) &&
       rel.assets.some((a) => typeof a?.name === "string" && a.name.toLowerCase().endsWith(".apk")),
   );
-  return withApk || nonDrafts[0];
+  return withApk || pool[0];
 }
 
 function applyR2BaseToRelease(rel, r2PublicBaseUrl) {

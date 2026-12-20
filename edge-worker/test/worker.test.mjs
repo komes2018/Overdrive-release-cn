@@ -367,7 +367,13 @@ test("sanitizeRelease, rewriteReleaseAssetsForR2, and pickLatestApkRelease work 
   assert.equal(dlSummary.byRelease[0].kind, "fpk");
   assert.equal(dlSummary.byRelease[1].kind, "apk");
 
-  const picked = pickLatestApkRelease([fnosRel, apkRel]);
+  const braveheartPre = {
+    tag_name: "braveheart",
+    draft: false,
+    prerelease: true,
+    assets: [{ name: "Overdrive-braveheart-v50.2.1-cn-sec.apk" }],
+  };
+  const picked = pickLatestApkRelease([braveheartPre, fnosRel, apkRel]);
   assert.equal(picked.tag_name, "v50.1.0-cn-sec");
 
   // Non-APK assets are not rewritten by R2 helper
