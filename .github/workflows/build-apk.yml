@@ -287,6 +287,7 @@ jobs:
           node app/src/test/js/events_video_error_harness.js
           node app/src/test/js/charging_behavior_harness.js
           node app/src/test/js/update_passive_check_clock_harness.js
+          node app/src/test/js/update_progress_reconnect_harness.js
           node app/src/test/js/update_badge_ui_harness.js
           node app/src/test/js/events_escape_harness.js
           node app/src/test/js/events_thumbnail_lifecycle_harness.js

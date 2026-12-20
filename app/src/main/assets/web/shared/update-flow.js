@@ -674,8 +674,52 @@
         if (pollTimer) clearInterval(pollTimer);
         var consecutiveFailures = 0;
         var sawTerminalPhase = false;  // stopping_daemons or installing — daemon dies here
+        var sawActivePhase = false;    // downloading/verifying/stopping/installing
+        var idleAfterActive = 0;
+        var pollInFlight = false;
+        var preInstallVersion = '';
+        try { preInstallVersion = localStorage.getItem('upd_preInstallVersion') || ''; } catch (e) {}
+
+        function recordPollFailure() {
+            consecutiveFailures++;
+            // After 2 consecutive failures (~3s), assume the daemon is
+            // dying mid-install and switch to reconnect-watch mode IF we
+            // already saw stopping_daemons or installing. Otherwise wait
+            // for 4 failures (~6s) — covers transient network blips
+            // without false-positive "lost" state on a healthy daemon.
+            if (consecutiveFailures >= 2 && sawTerminalPhase) {
+                clearInterval(pollTimer); pollTimer = null;
+                enterReconnectMode(true);  // install was underway → reconnect = success
+            } else if (consecutiveFailures >= 4) {
+                clearInterval(pollTimer); pollTimer = null;
+                enterReconnectMode(sawTerminalPhase);
+            }
+        }
+
+        function checkCompletedAfterIdle() {
+            fetch('/status', { cache: 'no-store' })
+                .then(function (sr) { return sr.ok ? sr.json() : null; })
+                .then(function (s) {
+                    if (!s) return;
+                    var newV = s.appVersion || '';
+                    if ((newV && preInstallVersion && newV !== preInstallVersion) || sawTerminalPhase) {
+                        clearInterval(pollTimer); pollTimer = null;
+                        showSuccessAndReload(newV || preInstallVersion);
+                    }
+                })
+                .catch(function () { /* keep polling */ });
+        }
 
         pollTimer = setInterval(function () {
+            if (pollInFlight) return;
+            pollInFlight = true;
+            var timedOut = false;
+            var timeoutId = setTimeout(function () {
+                timedOut = true;
+                pollInFlight = false;
+                recordPollFailure();
+            }, 8000);
+
             fetch('/api/update/progress', { cache: 'no-store' })
                 .then(function (r) {
                     if (!r.ok) {
@@ -684,21 +728,32 @@
                     return r.json();
                 })
                 .then(function (p) {
+                    if (timedOut) return;
+                    clearTimeout(timeoutId);
+                    pollInFlight = false;
                     if (!p || typeof p.phase !== 'string' || !p.phase) {
                         throw new Error('Invalid progress payload');
                     }
                     consecutiveFailures = 0;
-                    // The idle sentinel is what both progress readers return for a
-                    // torn / empty / malformed / stale-recovered read (the r1/r4
-                    // alignment so a torn read is a harmless keep-polling no-op, not
-                    // a connection failure). The non-atomic writeProgress truncates-
-                    // then-rewrites every ~500ms during download, so a poll can land
-                    // mid-install on the zero-length file. Skip the render for idle
-                    // (mirrors MainActivity's `"idle" -> {}` branch): keep the prior
-                    // phase label and bar fill instead of flashing the untranslated
-                    // word "idle" and collapsing a held-100 bar to indeterminate for
-                    // one tick. The poll already counted as healthy above.
-                    if (p.phase === 'idle') { return; }
+                    // The idle sentinel is returned both for a brief torn-file
+                    // read mid-write AND after the new daemon boots and clears
+                    // the progress file. If we already saw an active phase
+                    // (especially installing/100% download) and receive idle
+                    // repeatedly (e.g. phone screen was off during restart),
+                    // probe /status so we don't sit stuck on the modal forever.
+                    if (p.phase === 'idle') {
+                        if (sawActivePhase) {
+                            idleAfterActive++;
+                            if (idleAfterActive >= 2) {
+                                checkCompletedAfterIdle();
+                            }
+                        }
+                        return;
+                    }
+                    idleAfterActive = 0;
+                    if (p.phase !== 'queued') {
+                        sawActivePhase = true;
+                    }
                     renderProgress(p);
                     if (p.phase === 'stopping_daemons' || p.phase === 'installing') {
                         sawTerminalPhase = true;
@@ -708,19 +763,10 @@
                         toast(BYD.i18n.t('update.install_failed', {error: p.error || p.message || BYD.i18n.t('common.unknown')}), 'error');
                     }
                 }).catch(function () {
-                    consecutiveFailures++;
-                    // After 2 consecutive failures (~3s), assume the daemon is
-                    // dying mid-install and switch to reconnect-watch mode IF we
-                    // already saw stopping_daemons or installing. Otherwise wait
-                    // for 4 failures (~6s) — covers transient network blips
-                    // without false-positive "lost" state on a healthy daemon.
-                    if (consecutiveFailures >= 2 && sawTerminalPhase) {
-                        clearInterval(pollTimer); pollTimer = null;
-                        enterReconnectMode(true);  // install was underway → reconnect = success
-                    } else if (consecutiveFailures >= 4) {
-                        clearInterval(pollTimer); pollTimer = null;
-                        enterReconnectMode(sawTerminalPhase);
-                    }
+                    if (timedOut) return;
+                    clearTimeout(timeoutId);
+                    pollInFlight = false;
+                    recordPollFailure();
                 });
         }, 1500);
     }
@@ -855,13 +901,15 @@
 
         var attempts = 0;
         var maxAttempts = 60;  // 60 * 5s = 5 minutes
+        var probeInFlight = false;
         var hintEl = $('updReconnectHint');
         if (hintEl) {
             hintEl.textContent = BYD.i18n.t('update.attempt_of', {n: 1, total: maxAttempts, remaining: maxAttempts * 5});
         }
 
-        if (reconnectTimer) clearInterval(reconnectTimer);
-        reconnectTimer = setInterval(function () {
+        function probeOnce() {
+            if (probeInFlight) return;
+            probeInFlight = true;
             attempts++;
             if (hintEl) {
                 hintEl.textContent = BYD.i18n.t('update.attempt_of', {n: attempts, total: maxAttempts, remaining: Math.max(0, (maxAttempts - attempts) * 5)});
@@ -869,6 +917,7 @@
             fetch('/status', { cache: 'no-store' })
                 .then(function (r) { return r.ok ? r.json() : null; })
                 .then(function (s) {
+                    probeInFlight = false;
                     if (!s) return;
                     var newV = s.appVersion || '';
                     // The daemon is back online.
@@ -905,14 +954,19 @@
                         if (phEl) phEl.textContent = BYD.i18n.t('update.version_unchanged');
                     }
                 })
-                .catch(function () { /* still down */ });
+                .catch(function () { probeInFlight = false; /* still down */ });
 
             if (attempts >= maxAttempts) {
                 clearInterval(reconnectTimer); reconnectTimer = null;
                 var phEl = $('updPhase');
                 if (phEl) phEl.textContent = BYD.i18n.t('update.cannot_reach_headunit');
             }
-        }, 5000);
+        }
+
+        if (reconnectTimer) clearInterval(reconnectTimer);
+        // Probe once right away (in case daemon already restarted during gateway timeout)
+        probeOnce();
+        reconnectTimer = setInterval(probeOnce, 5000);
     }
 
     function showSuccessAndReload(newVersion) {
@@ -920,7 +974,12 @@
         if (modal) {
             modal.innerHTML =
                 '<h2>' + escapeHtml(BYD.i18n.t('update.updated_to', {version: newVersion})) + '</h2>' +
-                '<div class="upd-current">' + escapeHtml(BYD.i18n.t('update.reloading')) + '</div>';
+                '<div class="upd-current">' + escapeHtml(BYD.i18n.t('update.reloading')) + '</div>' +
+                '<div class="upd-actions" style="margin-top:14px;">' +
+                  '<button class="upd-btn upd-btn-confirm" id="updSuccessReloadBtn">' + escapeHtml(BYD.i18n.t('update.refresh_now') || 'Refresh now') + '</button>' +
+                '</div>';
+            var btn = $('updSuccessReloadBtn');
+            if (btn) btn.addEventListener('click', function () { window.location.reload(); });
         }
         try {
             localStorage.setItem('upd_lastSeenVersion', newVersion);
