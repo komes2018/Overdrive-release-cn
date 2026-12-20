@@ -56,6 +56,8 @@ public class AppUpdaterProxyFallbackTest {
         assertTrue(src.contains("executeWithFallback(client, releaseListUrls())"));
         assertTrue(src.contains("executeWithFallback(client, releaseTagUrls(tag))"));
         assertTrue(src.contains("executeTagOrLatestWithFallback(client, channel)"));
+        assertTrue("Proxy tag failures must still try proxy /releases/latest before falling back to GitHub",
+                src.contains("trying proxy /releases/latest before GitHub fallback"));
         assertFalse("Update metadata requests must stay anonymous",
                 src.contains("X-Device-Id"));
     }

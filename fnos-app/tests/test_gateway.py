@@ -368,5 +368,229 @@ class GatewayIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 pass
 
 
+class GatewayResilienceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_read_body_bytes_idle_timeout_allows_slow_chunked_transfer(self) -> None:
+        reader = asyncio.StreamReader()
+        hdrs = [("Content-Length", "10")]
+
+        async def trickle() -> None:
+            for chunk in (b"ab", b"cd", b"ef", b"gh", b"ij"):
+                await asyncio.sleep(0.06)
+                reader.feed_data(chunk)
+            reader.feed_eof()
+
+        feeder = asyncio.create_task(trickle())
+        # Total ~0.30s > idle_timeout(0.15s), but each chunk < 0.15s -> must succeed
+        data = await gw.read_body_bytes(reader, hdrs, timeout=1.5, idle_timeout=0.15)
+        await feeder
+        self.assertEqual(data, b"abcdefghij")
+
+        # Stalled mid-body past idle_timeout -> must raise TimeoutError
+        stalled_reader = asyncio.StreamReader()
+        stalled_reader.feed_data(b"ab")
+        with self.assertRaises(TimeoutError):
+            await gw.read_body_bytes(stalled_reader, hdrs, timeout=1.5, idle_timeout=0.08)
+
+    async def test_transient_timeout_retries_transparently(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            sock_path = tmp / "overdrive.sock"
+            cfg_path = tmp / "config.json"
+            state = {"proxy_hits": 0}
+
+            async def flaky_backend(
+                reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+            ) -> None:
+                try:
+                    head = await gw.read_http_head(reader, timeout=2.0)
+                    if head is None:
+                        return
+                    method, target, _ = head[0].decode("latin-1").split(" ", 2)
+                    await gw.read_body_bytes(reader, head[1], timeout=2.0, eof_ok=False)
+                    if target == "/auth/status":
+                        resp = b'{"status":"ok"}'
+                        writer.write(
+                            f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(resp)}\r\nConnection: close\r\n\r\n".encode("latin-1")
+                            + resp
+                        )
+                    else:
+                        state["proxy_hits"] += 1
+                        if state["proxy_hits"] == 1:
+                            # Simulate transient hang/drop on first non-probe request
+                            await asyncio.sleep(0.35)
+                            return
+                        html_doc = b"<html><body>Recovered OK</body></html>"
+                        writer.write(
+                            f"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {len(html_doc)}\r\nConnection: close\r\n\r\n".encode("latin-1")
+                            + html_doc
+                        )
+                    await writer.drain()
+                finally:
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except Exception:
+                        pass
+
+            srv = await asyncio.start_server(flaky_backend, "127.0.0.1", 0)
+            port = int(srv.sockets[0].getsockname()[1])
+            gw.save_config(
+                cfg_path,
+                {"candidates": [{"label": "主通道", "url": f"http://127.0.0.1:{port}"}]},
+            )
+            gateway = gw.GatewayServer(
+                socket_path=sock_path, config_path=cfg_path, prefix="/app/overdrive-fnos"
+            )
+            old_hdr_timeout = gw.STREAM_TIMEOUT_HEADER_SEC
+            gw.STREAM_TIMEOUT_HEADER_SEC = 0.15
+            try:
+                await gateway.start()
+                code, _, body = await unix_http_request(sock_path, "GET", "/app/overdrive-fnos/index.html")
+                self.assertEqual(code, 200)
+                self.assertIn("Recovered OK", body.decode("utf-8"))
+                self.assertEqual(state["proxy_hits"], 2)
+            finally:
+                gw.STREAM_TIMEOUT_HEADER_SEC = old_hdr_timeout
+                await gateway.close()
+                srv.close()
+                await srv.wait_closed()
+
+    async def test_synchronous_failover_and_offline_502(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            sock_path = tmp / "overdrive.sock"
+            cfg_path = tmp / "config.json"
+            dead_port = unused_tcp_port()
+
+            async def backup_backend(
+                reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+            ) -> None:
+                try:
+                    head = await gw.read_http_head(reader, timeout=2.0)
+                    if head is None:
+                        return
+                    _, target, _ = head[0].decode("latin-1").split(" ", 2)
+                    await gw.read_body_bytes(reader, head[1], timeout=2.0, eof_ok=False)
+                    if target == "/auth/status":
+                        resp = b'{"status":"ok"}'
+                        writer.write(
+                            f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(resp)}\r\nConnection: close\r\n\r\n".encode("latin-1")
+                            + resp
+                        )
+                    else:
+                        doc = b"<html><body>Backup Channel</body></html>"
+                        writer.write(
+                            f"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {len(doc)}\r\nConnection: close\r\n\r\n".encode("latin-1")
+                            + doc
+                        )
+                    await writer.drain()
+                finally:
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except Exception:
+                        pass
+
+            srv = await asyncio.start_server(backup_backend, "127.0.0.1", 0)
+            backup_port = int(srv.sockets[0].getsockname()[1])
+            gw.save_config(
+                cfg_path,
+                {
+                    "candidates": [
+                        {"label": "主车机通道", "url": f"http://127.0.0.1:{dead_port}"},
+                        {"label": "备用车机通道", "url": f"http://127.0.0.1:{backup_port}"},
+                    ]
+                },
+            )
+            gateway = gw.GatewayServer(
+                socket_path=sock_path, config_path=cfg_path, prefix="/app/overdrive-fnos"
+            )
+            try:
+                await gateway.start()
+                # Pretend primary was recently probed so ensure_probe_fresh skips and first attempt hits dead_port
+                gateway.last_probe_at = gw.time.monotonic()
+                gateway.active_index = 0
+                code, _, body = await unix_http_request(sock_path, "GET", "/app/overdrive-fnos/index.html")
+                self.assertEqual(code, 200)
+                self.assertIn("Backup Channel", body.decode("utf-8"))
+                self.assertEqual(gateway.active_index, 1)
+
+                # Stop backup -> both offline -> returns 502 HTML & 502 JSON
+                srv.close()
+                await srv.wait_closed()
+                code, _, body = await unix_http_request(sock_path, "GET", "/app/overdrive-fnos/index.html")
+                self.assertEqual(code, 502)
+                self.assertIn("OverDrive 网关暂无法连接车机", body.decode("utf-8"))
+                code, _, body = await unix_http_request(sock_path, "GET", "/app/overdrive-fnos/api/status")
+                self.assertEqual(code, 502)
+                self.assertFalse(json.loads(body.decode("utf-8"))["ok"])
+            finally:
+                await gateway.close()
+
+    async def test_slow_update_api_header_timeout_and_distinct_timeout_error(self) -> None:
+        self.assertEqual(gw.header_timeout_for_path("/api/update/check"), gw.SLOW_API_TIMEOUT_HEADER_SEC)
+        self.assertEqual(gw.header_timeout_for_path("/api/update/versions"), gw.SLOW_API_TIMEOUT_HEADER_SEC)
+        self.assertEqual(gw.header_timeout_for_path("/api/logs/download"), gw.SLOW_API_TIMEOUT_HEADER_SEC)
+        self.assertEqual(gw.header_timeout_for_path("/video/cam_1.mp4"), gw.VIDEO_TIMEOUT_HEADER_SEC)
+        self.assertEqual(gw.header_timeout_for_path("/api/status"), gw.STREAM_TIMEOUT_HEADER_SEC)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            sock_path = tmp / "overdrive.sock"
+            cfg_path = tmp / "config.json"
+
+            async def slow_backend(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+                try:
+                    head = await gw.read_http_head(reader, timeout=2.0)
+                    if head is None:
+                        return
+                    _, target, _ = head[0].decode("latin-1").split(" ", 2)
+                    if target == "/auth/status":
+                        resp = b'{"status":"ok"}'
+                        writer.write(
+                            f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(resp)}\r\nConnection: close\r\n\r\n".encode("latin-1")
+                            + resp
+                        )
+                        await writer.drain()
+                    else:
+                        # Stall longer than patched SLOW_API_TIMEOUT_HEADER_SEC to verify distinct TimeoutError wording.
+                        await asyncio.sleep(0.5)
+                finally:
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except Exception:
+                        pass
+
+            srv = await asyncio.start_server(slow_backend, "127.0.0.1", 0)
+            port = int(srv.sockets[0].getsockname()[1])
+            gw.save_config(
+                cfg_path,
+                {"candidates": [{"label": "主车机通道", "url": f"http://127.0.0.1:{port}"}]},
+            )
+            gateway = gw.GatewayServer(
+                socket_path=sock_path, config_path=cfg_path, prefix="/app/overdrive-fnos"
+            )
+            orig_slow = gw.SLOW_API_TIMEOUT_HEADER_SEC
+            try:
+                gw.SLOW_API_TIMEOUT_HEADER_SEC = 0.15
+                await gateway.start()
+                gateway.last_probe_at = gw.time.monotonic()
+                gateway.active_index = 0
+                code, _, body = await unix_http_request(
+                    sock_path, "GET", "/app/overdrive-fnos/api/update/check"
+                )
+                self.assertEqual(code, 502)
+                payload = json.loads(body.decode("utf-8"))
+                self.assertFalse(payload["ok"])
+                self.assertIn("等待车机响应超时", payload["error"])
+                self.assertNotIn("提前断开", payload["error"])
+            finally:
+                gw.SLOW_API_TIMEOUT_HEADER_SEC = orig_slow
+                await gateway.close()
+                srv.close()
+                await srv.wait_closed()
+
+
 if __name__ == "__main__":
     unittest.main()

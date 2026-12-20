@@ -179,6 +179,9 @@ export function rewriteReleaseAssetsForR2(assets, tagName, r2PublicBaseUrl = "")
         name,
         browser_download_url: downloadUrl,
         size: Number.isFinite(Number(asset.size)) ? Number(asset.size) : 0,
+        download_count: Number.isFinite(Number(asset.download_count))
+          ? Math.max(0, Math.floor(Number(asset.download_count)))
+          : 0,
         updated_at: typeof asset.updated_at === "string" ? asset.updated_at : "",
         content_type: typeof asset.content_type === "string" ? asset.content_type : "",
       };
@@ -344,28 +347,106 @@ async function fetchGithubJson(url, etag, fetchImpl = fetch) {
   return fetchImpl(url, { headers });
 }
 
-async function getCachedReleases(env, nowMs = Date.now(), fetchImpl = fetch) {
+function releaseListHasDownloadCounts(releases) {
+  if (!Array.isArray(releases)) return false;
+  return releases.every(
+    (rel) =>
+      !Array.isArray(rel?.assets) ||
+      rel.assets.every((a) => Object.prototype.hasOwnProperty.call(a, "download_count")),
+  );
+}
+
+export function summarizeGithubDownloads(releases) {
+  const nonDrafts = Array.isArray(releases) ? releases.filter((rel) => rel && !rel.draft) : [];
+  let totalDownloads = 0;
+  let apkDownloads = 0;
+  let fpkDownloads = 0;
+  let otherDownloads = 0;
+  const byRelease = [];
+
+  for (const rel of nonDrafts) {
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    let relApk = 0;
+    let relFpk = 0;
+    let relOther = 0;
+    let hasApk = false;
+    let hasFpk = false;
+
+    for (const asset of assets) {
+      const name = typeof asset?.name === "string" ? asset.name : "";
+      const lower = name.toLowerCase();
+      const dl = Number.isFinite(Number(asset?.download_count))
+        ? Math.max(0, Math.floor(Number(asset.download_count)))
+        : 0;
+      if (lower.endsWith(".apk")) {
+        hasApk = true;
+        relApk += dl;
+      } else if (lower.endsWith(".fpk")) {
+        hasFpk = true;
+        relFpk += dl;
+      } else {
+        relOther += dl;
+      }
+    }
+
+    const relTotal = relApk + relFpk + relOther;
+    totalDownloads += relTotal;
+    apkDownloads += relApk;
+    fpkDownloads += relFpk;
+    otherDownloads += relOther;
+
+    byRelease.push({
+      tag: typeof rel.tag_name === "string" ? rel.tag_name : "",
+      name: typeof rel.name === "string" ? rel.name : "",
+      publishedAt: typeof rel.published_at === "string" ? rel.published_at : "",
+      kind: hasApk ? "apk" : hasFpk ? "fpk" : "other",
+      downloads: relTotal,
+      apkDownloads: relApk,
+      fpkDownloads: relFpk,
+    });
+  }
+
+  return {
+    releaseCount: nonDrafts.length,
+    totalDownloads,
+    apkDownloads,
+    fpkDownloads,
+    otherDownloads,
+    byRelease,
+  };
+}
+
+async function getCachedReleases(env, nowMs = Date.now(), fetchImpl = fetch, options = {}) {
   const repo = (env.GITHUB_REPO || DEFAULT_GITHUB_REPO).trim();
   const r2Base = env.R2_PUBLIC_BASE_URL || "";
+  const requireDownloadCount = Boolean(options?.requireDownloadCount);
   const cacheKey = "releases_list";
   const row = await readCacheRow(env.DB, cacheKey);
+  let cachedHasDownloadCounts = false;
 
-  if (row && row.body && nowMs - Number(row.updated_at || 0) < CACHE_TTL_MS) {
+  if (row && row.body) {
     try {
       const parsed = JSON.parse(row.body);
-      return {
-        ok: true,
-        releases: parsed.map((rel) => applyR2BaseToRelease(rel, r2Base)),
-        cacheStatus: "HIT-D1",
-      };
+      cachedHasDownloadCounts = releaseListHasDownloadCounts(parsed);
+      if (
+        nowMs - Number(row.updated_at || 0) < CACHE_TTL_MS &&
+        (!requireDownloadCount || cachedHasDownloadCounts)
+      ) {
+        return {
+          ok: true,
+          releases: parsed.map((rel) => applyR2BaseToRelease(rel, r2Base)),
+          cacheStatus: "HIT-D1",
+        };
+      }
     } catch {
       // Fall through to refresh
     }
   }
 
   const upstreamUrl = `https://api.github.com/repos/${repo}/releases?per_page=100`;
+  const sendEtag = !requireDownloadCount || cachedHasDownloadCounts ? row?.etag || "" : "";
   try {
-    const resp = await fetchGithubJson(upstreamUrl, row?.etag || "", fetchImpl);
+    const resp = await fetchGithubJson(upstreamUrl, sendEtag, fetchImpl);
     if (resp.status === 304 && row?.body) {
       await writeCacheRow(env.DB, cacheKey, row.body, row.etag || "", nowMs);
       const parsed = JSON.parse(row.body);
@@ -414,6 +495,14 @@ async function getCachedTagRelease(tag, env, nowMs = Date.now(), fetchImpl = fet
     const found = listResult.releases.find((r) => r && r.tag_name === tag);
     if (found) {
       return { ok: true, release: found, cacheStatus: listResult.cacheStatus };
+    }
+    // getCachedReleases queries per_page=100; when fewer than 100 non-draft
+    // releases exist, the cached list is already authoritative. Return 404
+    // immediately instead of burning an unauthenticated GitHub tag request
+    // (which frequently gets 403 rate-limited on shared egress IPs and turned
+    // absent channel tags like "braveheart" into HTTP 502).
+    if (listResult.releases.length < 100) {
+      return { ok: false, status: 404, error: `Release tag not found: ${tag}` };
     }
   }
 
@@ -487,7 +576,48 @@ function normalizeDaysParam(rawDays) {
   return 30;
 }
 
-async function queryStatsPayload(db, daysParam, now = new Date()) {
+async function queryGithubDownloads(env, nowMs) {
+  const repo = (env.GITHUB_REPO || DEFAULT_GITHUB_REPO).trim();
+  try {
+    const res = await getCachedReleases(env, nowMs, fetch, { requireDownloadCount: true });
+    if (res.ok) {
+      return {
+        ok: true,
+        repo,
+        cacheStatus: res.cacheStatus,
+        ...summarizeGithubDownloads(res.releases),
+      };
+    }
+    return {
+      ok: false,
+      repo,
+      cacheStatus: "UNAVAILABLE",
+      error: res.error || "GitHub releases unavailable",
+      releaseCount: 0,
+      totalDownloads: 0,
+      apkDownloads: 0,
+      fpkDownloads: 0,
+      otherDownloads: 0,
+      byRelease: [],
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      repo,
+      cacheStatus: "ERROR",
+      error: err instanceof Error ? err.message : "Failed to fetch GitHub downloads",
+      releaseCount: 0,
+      totalDownloads: 0,
+      apkDownloads: 0,
+      fpkDownloads: 0,
+      otherDownloads: 0,
+      byRelease: [],
+    };
+  }
+}
+
+async function queryStatsPayload(env, daysParam, now = new Date()) {
+  const db = env.DB;
   const days = normalizeDaysParam(daysParam);
   const today = utcDayString(now);
   const yesterday = shiftUtcDay(today, -1);
@@ -509,6 +639,7 @@ async function queryStatsPayload(db, daysParam, now = new Date()) {
     dilinkRowsRes,
     modelRowsRes,
     sdkRowsRes,
+    githubDownloads,
   ] = await Promise.all([
     db.prepare("SELECT COUNT(*) AS c FROM daily_pings WHERE day = ?1").bind(today).first(),
     db.prepare("SELECT COUNT(*) AS c FROM daily_pings WHERE day = ?1").bind(yesterday).first(),
@@ -576,6 +707,7 @@ async function queryStatsPayload(db, daysParam, now = new Date()) {
       )
       .bind(trendStart)
       .all(),
+    queryGithubDownloads(env, now.getTime()),
   ]);
 
   const dauMap = new Map((dauRowsRes?.results || []).map((r) => [r.day, Number(r.dau || 0)]));
@@ -620,6 +752,7 @@ async function queryStatsPayload(db, daysParam, now = new Date()) {
     byDilinkGen: normalizeRows(dilinkRowsRes, (k) => DILINK_LABELS_ZH[k] || k),
     byVehicleModel: normalizeRows(modelRowsRes, (k) => VEHICLE_LABELS_ZH[k] || k),
     byAndroidSdk: normalizeRows(sdkRowsRes, (k) => ANDROID_SDK_LABELS[Number(k)] || `Android API ${k}`),
+    githubDownloads,
   };
 }
 
@@ -723,7 +856,7 @@ export function renderDashboardHtml() {
     }
     .btn.active { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
     .kpis {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px;
       margin-bottom: 18px;
     }
     .card {
@@ -781,6 +914,7 @@ export function renderDashboardHtml() {
       <div class="card"><div class="kpi-label">30 日月活 (MAU)</div><div class="kpi-val" id="kMau">—</div><div class="kpi-sub">近 30 天去重安装</div></div>
       <div class="card"><div class="kpi-label">累计装车 (去重)</div><div class="kpi-val" id="kTotal">—</div><div class="kpi-sub">历史去重匿名 ID</div></div>
       <div class="card"><div class="kpi-label">今日更新检查</div><div class="kpi-val" id="kChecks">—</div><div class="kpi-sub">代理清单请求次数</div></div>
+      <div class="card"><div class="kpi-label">GitHub 累计下载</div><div class="kpi-val" id="kGhDl">—</div><div class="kpi-sub" id="kGhSub">APK — · 飞牛 —</div></div>
     </section>
 
     <section class="card chart-card">
@@ -801,6 +935,17 @@ export function renderDashboardHtml() {
       <div class="card"><div class="card-head"><h2 class="card-title">Android 系统版本分布</h2></div><div id="listSdk" class="bar-list"></div></div>
     </section>
 
+    <section class="card" style="margin-top:14px">
+      <div class="card-head">
+        <h2 class="card-title">GitHub Releases 各版本下载统计</h2>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <span class="legend" id="ghMeta">仅统计 GitHub 拉取，不含夸克网盘</span>
+          <button class="btn" id="btnGhToggle" style="display:none;padding:4px 10px;font-size:12px" onclick="toggleGhAll()">展开全部</button>
+        </div>
+      </div>
+      <div id="listGh" class="bar-list"></div>
+    </section>
+
     <footer>
       <span>零 PII · 仅统计 180 天轮换随机 ID 与低基数适配元数据，不存 IP / VIN / 位置</span>
       <span id="footUpdated">overdrive.komes2018.cloud</span>
@@ -809,6 +954,8 @@ export function renderDashboardHtml() {
 
   <script>
     let currentDays = 30;
+    let showAllGhReleases = false;
+    let lastGithubDownloads = null;
     function esc(s) {
       return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     }
@@ -861,6 +1008,57 @@ export function renderDashboardHtml() {
         '<polyline fill="none" stroke="var(--primary)" stroke-width="2.5" points="' + dauPts + '" />' +
         '<polyline fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 3" points="' + newPts + '" />';
     }
+    function toggleGhAll() {
+      showAllGhReleases = !showAllGhReleases;
+      renderGithubDownloads(lastGithubDownloads);
+    }
+    function renderGithubDownloads(gh) {
+      lastGithubDownloads = gh;
+      const valEl = document.getElementById('kGhDl');
+      const subEl = document.getElementById('kGhSub');
+      const metaEl = document.getElementById('ghMeta');
+      const listEl = document.getElementById('listGh');
+      const btnEl = document.getElementById('btnGhToggle');
+      if (!gh || !gh.ok) {
+        valEl.textContent = '—';
+        subEl.textContent = '暂无法读取 GitHub';
+        metaEl.textContent = '暂无法获取 GitHub Releases 数据';
+        listEl.innerHTML = '<div class="empty">暂无 GitHub 下载统计</div>';
+        btnEl.style.display = 'none';
+        return;
+      }
+      valEl.textContent = gh.totalDownloads;
+      subEl.textContent = 'APK ' + gh.apkDownloads + ' · 飞牛 ' + gh.fpkDownloads;
+      metaEl.textContent = esc(gh.repo) + ' · ' + gh.releaseCount + ' 个版本（不含夸克网盘 · ' + esc(gh.cacheStatus) + '）';
+      const rows = gh.byRelease || [];
+      if (rows.length === 0) {
+        listEl.innerHTML = '<div class="empty">暂无版本数据</div>';
+        btnEl.style.display = 'none';
+        return;
+      }
+      const limit = 12;
+      if (rows.length > limit) {
+        btnEl.style.display = '';
+        btnEl.textContent = showAllGhReleases ? '收起（仅显示最近 12 个）' : '展开全部 (' + rows.length + ')';
+      } else {
+        btnEl.style.display = 'none';
+      }
+      const visible = showAllGhReleases ? rows : rows.slice(0, limit);
+      const total = gh.totalDownloads || 1;
+      const max = Math.max(...rows.map((r) => Number(r.downloads || 0)), 1);
+      listEl.innerHTML = visible.map((r) => {
+        const dl = Number(r.downloads || 0);
+        const pct = Math.round((dl / total) * 100);
+        const w = dl === 0 ? 0 : Math.max(2, Math.round((dl / max) * 100));
+        const kindTag = r.kind === 'fpk' ? '[飞牛 FPK] ' : r.kind === 'apk' ? '[APK] ' : '';
+        const dateTag = r.publishedAt ? ' · ' + r.publishedAt.slice(0, 10) : '';
+        return '<div class="bar-row">' +
+          '<div class="bar-meta"><span class="bar-name">' + esc(kindTag + (r.tag || r.name) + dateTag) + '</span>' +
+          '<span class="bar-count">' + dl + ' 次 (' + pct + '%)</span></div>' +
+          '<div class="bar-track"><div class="bar-fill" style="width:' + w + '%;background:' + (r.kind === 'fpk' ? 'var(--accent)' : 'var(--primary)') + '"></div></div>' +
+        '</div>';
+      }).join('');
+    }
     async function loadStats() {
       const resp = await fetch('/api/stats?days=' + currentDays, { cache: 'no-store' });
       if (resp.status === 401) { location.reload(); return; }
@@ -878,6 +1076,7 @@ export function renderDashboardHtml() {
       renderBars('listDilink', d.byDilinkGen);
       renderBars('listModel', d.byVehicleModel);
       renderBars('listSdk', d.byAndroidSdk);
+      renderGithubDownloads(d.githubDownloads);
     }
     loadStats();
   </script>
@@ -1088,7 +1287,7 @@ export default {
       if (!env.DB) {
         return jsonResponse({ error: "D1 binding missing" }, 500);
       }
-      const data = await queryStatsPayload(env.DB, url.searchParams.get("days"));
+      const data = await queryStatsPayload(env, url.searchParams.get("days"));
       return jsonResponse(data, 200, {
         "Cache-Control": "no-store",
         "X-Robots-Tag": "noindex, nofollow",

@@ -31,8 +31,20 @@ DEFAULT_PROBE_INTERVAL_SEC = 15
 DEFAULT_IDLE_TIMEOUT_SEC = 180
 WAKE_STALE_SEC = 30
 PROBE_TIMEOUT_SEC = 2.0
-STREAM_TIMEOUT_HEADER_SEC = 5.0
+CONNECT_TIMEOUT_SEC = 6.0
+STREAM_TIMEOUT_HEADER_SEC = 8.0
 VIDEO_TIMEOUT_HEADER_SEC = 20.0
+SLOW_API_TIMEOUT_HEADER_SEC = 25.0
+SLOW_API_PREFIXES = (
+    "/api/update/",
+    "/api/logs/",
+    "/api/backup/",
+    "/api/diagnostics/",
+    "/api/adb/",
+)
+BODY_IDLE_TIMEOUT_SEC = 10.0
+BODY_TOTAL_TIMEOUT_SEC = 30.0
+RETRY_BACKOFF_SEC = 0.1
 READ_LIMIT = 262144  # 256 KiB
 
 GW_ASSET_TAG = "fnos_20261216_v200"
@@ -974,12 +986,26 @@ def make_ssl_context(verify_tls: bool) -> ssl.SSLContext:
     return ctx
 
 
+def header_timeout_for_path(clean_path: str) -> float:
+    if clean_path.startswith("/video/"):
+        return VIDEO_TIMEOUT_HEADER_SEC
+    if any(clean_path.startswith(prefix) for prefix in SLOW_API_PREFIXES):
+        return SLOW_API_TIMEOUT_HEADER_SEC
+    return STREAM_TIMEOUT_HEADER_SEC
+
+
 async def read_http_head(
-    reader: asyncio.StreamReader, timeout: float = 30.0
+    reader: asyncio.StreamReader,
+    timeout: float = 30.0,
+    raise_timeout: bool = False,
 ) -> tuple[bytes, list[tuple[str, str]]] | None:
     try:
         raw_head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=timeout)
-    except (asyncio.IncompleteReadError, ConnectionError, TimeoutError, asyncio.LimitOverrunError):
+    except TimeoutError:
+        if raise_timeout:
+            raise
+        return None
+    except (asyncio.IncompleteReadError, ConnectionError, asyncio.LimitOverrunError):
         return None
     header_bytes = raw_head[:-4]
     lines = header_bytes.split(b"\r\n")
@@ -988,12 +1014,49 @@ async def read_http_head(
     return lines[0], parse_http_headers(lines[1:])
 
 
+async def _read_exactly_with_timeout(
+    reader: asyncio.StreamReader,
+    total_len: int,
+    timeout: float,
+    idle_timeout: float | None = None,
+) -> bytes:
+    """Read exact byte count using per-chunk idle timeout and overall deadline."""
+    out = bytearray()
+    deadline = time.monotonic() + timeout
+    chunk_timeout = idle_timeout if idle_timeout is not None else timeout
+    while len(out) < total_len:
+        rem_total = deadline - time.monotonic()
+        if rem_total <= 0:
+            raise TimeoutError()
+        step_timeout = min(chunk_timeout, rem_total) if idle_timeout is not None else rem_total
+        chunk = await asyncio.wait_for(
+            reader.read(min(65536, total_len - len(out))),
+            timeout=step_timeout,
+        )
+        if not chunk:
+            raise asyncio.IncompleteReadError(bytes(out), total_len)
+        out.extend(chunk)
+    return bytes(out)
+
+
 async def read_chunked_body(
-    reader: asyncio.StreamReader, timeout: float, max_bytes: int | None = None
+    reader: asyncio.StreamReader,
+    timeout: float,
+    max_bytes: int | None = None,
+    idle_timeout: float | None = None,
 ) -> bytes:
     out = bytearray()
+    deadline = time.monotonic() + timeout
+    chunk_timeout = idle_timeout if idle_timeout is not None else timeout
+
+    def next_timeout() -> float:
+        rem_total = deadline - time.monotonic()
+        if rem_total <= 0:
+            raise TimeoutError()
+        return min(chunk_timeout, rem_total) if idle_timeout is not None else rem_total
+
     while True:
-        size_line = await asyncio.wait_for(reader.readline(), timeout=timeout)
+        size_line = await asyncio.wait_for(reader.readline(), timeout=next_timeout())
         if not size_line:
             break
         size_hex = size_line.split(b";", 1)[0].strip()
@@ -1002,15 +1065,19 @@ async def read_chunked_body(
         chunk_len = int(size_hex, 16)
         if chunk_len == 0:
             while True:
-                trailer = await asyncio.wait_for(reader.readline(), timeout=timeout)
+                trailer = await asyncio.wait_for(reader.readline(), timeout=next_timeout())
                 if not trailer or trailer == b"\r\n":
                     break
             break
         if max_bytes is not None and len(out) + chunk_len > max_bytes:
             raise ValueError("Response body exceeds rewrite limit")
-        chunk_data = await asyncio.wait_for(reader.readexactly(chunk_len), timeout=timeout)
+        chunk_data = await _read_exactly_with_timeout(
+            reader, chunk_len, timeout=max(0.001, deadline - time.monotonic()), idle_timeout=idle_timeout
+        )
         out.extend(chunk_data)
-        crlf = await asyncio.wait_for(reader.readexactly(2), timeout=timeout)
+        crlf = await _read_exactly_with_timeout(
+            reader, 2, timeout=max(0.001, deadline - time.monotonic()), idle_timeout=idle_timeout
+        )
         if crlf != b"\r\n":
             break
     return bytes(out)
@@ -1022,10 +1089,13 @@ async def read_body_bytes(
     timeout: float,
     max_bytes: int | None = 32 * 1024 * 1024,
     eof_ok: bool = True,
+    idle_timeout: float | None = None,
 ) -> bytes:
     te = (get_header(headers, "transfer-encoding") or "").lower()
     if "chunked" in te:
-        return await read_chunked_body(reader, timeout=timeout, max_bytes=max_bytes)
+        return await read_chunked_body(
+            reader, timeout=timeout, max_bytes=max_bytes, idle_timeout=idle_timeout
+        )
 
     cl_raw = get_header(headers, "content-length")
     if cl_raw is not None:
@@ -1037,21 +1107,50 @@ async def read_body_bytes(
             raise ValueError("Body exceeds limit")
         if cl == 0:
             return b""
-        return await asyncio.wait_for(reader.readexactly(cl), timeout=timeout)
+        return await _read_exactly_with_timeout(
+            reader, cl, timeout=timeout, idle_timeout=idle_timeout
+        )
 
     if not eof_ok:
         return b""
 
     # Connection: close EOF read
     out = bytearray()
+    deadline = time.monotonic() + timeout
+    chunk_timeout = idle_timeout if idle_timeout is not None else timeout
     while True:
-        chunk = await asyncio.wait_for(reader.read(65536), timeout=timeout)
+        rem_total = deadline - time.monotonic()
+        if rem_total <= 0:
+            raise TimeoutError()
+        step_timeout = min(chunk_timeout, rem_total) if idle_timeout is not None else rem_total
+        chunk = await asyncio.wait_for(reader.read(65536), timeout=step_timeout)
         if not chunk:
             break
         if max_bytes is not None and len(out) + len(chunk) > max_bytes:
             raise ValueError("Body exceeds limit")
         out.extend(chunk)
     return bytes(out)
+
+
+def _has_request_body(req_headers: list[tuple[str, str]]) -> bool:
+    te = (get_header(req_headers, "transfer-encoding") or "").lower()
+    if "chunked" in te:
+        return True
+    cl_raw = get_header(req_headers, "content-length")
+    if cl_raw is None:
+        return False
+    try:
+        return int(cl_raw) != 0
+    except ValueError:
+        return True
+
+
+def _format_upstream_error(phase: str, exc: Exception | None) -> str:
+    if exc is None:
+        return f"{phase}失败"
+    if isinstance(exc, TimeoutError) and not str(exc):
+        return f"{phase}超时 (TimeoutError)"
+    return str(exc) or exc.__class__.__name__
 
 
 async def forward_request_body(
@@ -1522,65 +1621,76 @@ class GatewayServer:
             return
 
         await self.ensure_probe_fresh()
-        target = self.active_candidate()
-        if target is None:
-            return
 
-        upstream_writer: asyncio.StreamWriter | None = None
-        try:
-            verify_tls = bool(self.config.get("verifyTls", False))
-            ssl_ctx = make_ssl_context(verify_tls) if target.scheme == "https" else None
-            upstream_reader, upstream_writer = await asyncio.wait_for(
-                asyncio.open_connection(
-                    target.host,
-                    target.port,
-                    ssl=ssl_ctx,
-                    server_hostname=target.host if ssl_ctx else None,
-                ),
-                timeout=5.0,
-            )
+        for attempt in range(2):
+            target = self.active_candidate()
+            if target is None:
+                return
 
-            buf = bytearray(f"{method} {subpath} HTTP/1.1\r\n".encode("latin-1"))
-            for k, v in req_headers:
-                if k.lower() == "host":
-                    continue
-                buf.extend(f"{k}: {v}\r\n".encode("latin-1"))
-            buf.extend(f"Host: {target.netloc}\r\n\r\n".encode("latin-1"))
+            upstream_writer: asyncio.StreamWriter | None = None
+            pumping = False
+            try:
+                verify_tls = bool(self.config.get("verifyTls", False))
+                ssl_ctx = make_ssl_context(verify_tls) if target.scheme == "https" else None
+                upstream_reader, upstream_writer = await asyncio.wait_for(
+                    asyncio.open_connection(
+                        target.host,
+                        target.port,
+                        ssl=ssl_ctx,
+                        server_hostname=target.host if ssl_ctx else None,
+                    ),
+                    timeout=CONNECT_TIMEOUT_SEC,
+                )
 
-            upstream_writer.write(bytes(buf))
-            await upstream_writer.drain()
+                buf = bytearray(f"{method} {subpath} HTTP/1.1\r\n".encode("latin-1"))
+                for k, v in req_headers:
+                    if k.lower() == "host":
+                        continue
+                    buf.extend(f"{k}: {v}\r\n".encode("latin-1"))
+                buf.extend(f"Host: {target.netloc}\r\n\r\n".encode("latin-1"))
 
-            async def pump(
-                src: asyncio.StreamReader,
-                dst: asyncio.StreamWriter,
-                on_data: bool = False,
-            ) -> None:
-                while True:
-                    chunk = await src.read(65536)
-                    if not chunk:
-                        break
-                    if on_data:
-                        self.mark_client_activity(trigger_warm=False)
-                    dst.write(chunk)
-                    await dst.drain()
+                upstream_writer.write(bytes(buf))
+                await upstream_writer.drain()
 
-            t1 = asyncio.create_task(pump(client_reader, upstream_writer, on_data=True))
-            t2 = asyncio.create_task(pump(upstream_reader, client_writer, on_data=False))
-            done, pending = await asyncio.wait({t1, t2}, return_when=asyncio.FIRST_COMPLETED)
-            for p in pending:
-                p.cancel()
-            await asyncio.gather(*pending, return_exceptions=True)
-            for d in done:
-                _ = d.exception()
-        except Exception:
-            asyncio.create_task(self.probe_hosts())
-        finally:
-            if upstream_writer is not None:
-                upstream_writer.close()
-                try:
-                    await upstream_writer.wait_closed()
-                except Exception:
-                    pass
+                async def pump(
+                    src: asyncio.StreamReader,
+                    dst: asyncio.StreamWriter,
+                    on_data: bool = False,
+                ) -> None:
+                    while True:
+                        chunk = await src.read(65536)
+                        if not chunk:
+                            break
+                        if on_data:
+                            self.mark_client_activity(trigger_warm=False)
+                        dst.write(chunk)
+                        await dst.drain()
+
+                pumping = True
+                t1 = asyncio.create_task(pump(client_reader, upstream_writer, on_data=True))
+                t2 = asyncio.create_task(pump(upstream_reader, client_writer, on_data=False))
+                done, pending = await asyncio.wait({t1, t2}, return_when=asyncio.FIRST_COMPLETED)
+                for p in pending:
+                    p.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
+                for d in done:
+                    _ = d.exception()
+                return
+            except Exception:
+                if pumping or attempt == 1:
+                    asyncio.create_task(self.probe_hosts())
+                    return
+                ok = await self.probe_hosts()
+                if not ok:
+                    return
+                await asyncio.sleep(RETRY_BACKOFF_SEC)
+            finally:
+                if upstream_writer is not None:
+                    upstream_writer.close()
+                    try:
+                        await upstream_writer.wait_closed()
+                    except Exception:
+                        pass
 
     async def handle_http_proxy(
         self,
@@ -1616,230 +1726,268 @@ class GatewayServer:
         self.mark_client_activity(trigger_warm=True)
         await self.ensure_probe_fresh()
 
-        target = self.active_candidate()
-        if target is None:
-            return
-
         is_video_stream = clean_path.startswith("/video/")
-        hdr_timeout = VIDEO_TIMEOUT_HEADER_SEC if is_video_stream else STREAM_TIMEOUT_HEADER_SEC
+        hdr_timeout = header_timeout_for_path(clean_path)
         has_range = get_header(req_headers, "range") is not None
         strip_range_etag = bool(self.config.get("stripRangeIfNoneMatch", True))
         client_accepts_gzip = "gzip" in (get_header(req_headers, "accept-encoding") or "").lower()
+        has_req_body = _has_request_body(req_headers)
+        idempotent_retryable = method in ("GET", "HEAD", "OPTIONS") and (not has_req_body)
 
-        upstream_writer: asyncio.StreamWriter | None = None
-        try:
-            verify_tls = bool(self.config.get("verifyTls", False))
-            ssl_ctx = make_ssl_context(verify_tls) if target.scheme == "https" else None
-            upstream_reader, upstream_writer = await asyncio.wait_for(
-                asyncio.open_connection(
-                    target.host,
-                    target.port,
-                    ssl=ssl_ctx,
-                    server_hostname=target.host if ssl_ctx else None,
-                ),
-                timeout=hdr_timeout,
-            )
+        last_target = self.active_candidate()
+        if last_target is None:
+            return
+        last_exc: Exception | None = None
+        last_phase = "连接车机"
 
-            out_req_hdrs: list[tuple[str, str]] = []
-            for k, v in req_headers:
-                kl = k.lower()
-                if kl in ("host", "connection", "keep-alive", "proxy-connection", "accept-encoding"):
-                    continue
-                if is_video_stream and has_range and strip_range_etag and kl in (
-                    "if-none-match",
-                    "if-modified-since",
-                ):
-                    continue
-                out_req_hdrs.append((k, v))
-            out_req_hdrs.append(("Host", target.netloc))
-            out_req_hdrs.append(("Connection", "close"))
+        for attempt in range(2):
+            target = self.active_candidate()
+            if target is None:
+                return
+            last_target = target
 
-            req_head = bytearray(f"{method} {subpath} HTTP/1.1\r\n".encode("latin-1"))
-            for k, v in out_req_hdrs:
-                req_head.extend(f"{k}: {v}\r\n".encode("latin-1"))
-            req_head.extend(b"\r\n")
-            upstream_writer.write(bytes(req_head))
-            await upstream_writer.drain()
-
-            body_task = asyncio.create_task(
-                forward_request_body(client_reader, upstream_writer, req_headers)
-            )
-            # Wait briefly for body send if small POST, while also allowing upstream response
-            await body_task
-
-            # Read response status & headers (skip 100-Continue if emitted)
-            while True:
-                resp_head = await read_http_head(upstream_reader, timeout=hdr_timeout)
-                if resp_head is None:
-                    raise ConnectionError("车机提前断开响应连接")
-                status_line_bytes, resp_hdrs = resp_head
-                status_line = status_line_bytes.decode("latin-1")
-                parts = status_line.split(" ", 2)
-                status_code = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 502
-                reason = parts[2] if len(parts) >= 3 else ""
-                if status_code == 100:
-                    continue
-                break
-
-            rewritten_hdrs: list[tuple[str, str]] = []
-            for k, v in resp_hdrs:
-                kl = k.lower()
-                if kl in (
-                    "x-frame-options",
-                    "content-security-policy",
-                    "connection",
-                    "keep-alive",
-                    "proxy-connection",
-                ):
-                    continue
-                if kl == "location":
-                    if is_fnos_app and v.startswith("/") and not v.startswith(self.prefix):
-                        v = self.prefix + v
-                    elif not is_fnos_app and v.startswith(self.prefix):
-                        v = v[len(self.prefix) :] or "/"
-                elif kl == "set-cookie":
-                    target_path = f"Path={self.prefix}" if is_fnos_app else "Path=/"
-                    v = re.sub(r"(?i)\bPath=[^;]+", target_path, v)
-                rewritten_hdrs.append((k, v))
-
-            ct = (get_header(rewritten_hdrs, "content-type") or "").lower()
-            no_body = method == "HEAD" or status_code in (204, 304)
-            is_html = (not no_body) and ("text/html" in ct)
-            is_js = (not no_body) and (
-                "javascript" in ct or clean_path.endswith(".js")
-            ) and ("text/html" not in ct)
-
-            if is_html or is_js:
-                raw_body = await read_body_bytes(
-                    upstream_reader, rewritten_hdrs, timeout=hdr_timeout, max_bytes=16 * 1024 * 1024
+            upstream_writer: asyncio.StreamWriter | None = None
+            response_started = False
+            body_consumed = False
+            phase = "连接车机"
+            try:
+                verify_tls = bool(self.config.get("verifyTls", False))
+                ssl_ctx = make_ssl_context(verify_tls) if target.scheme == "https" else None
+                upstream_reader, upstream_writer = await asyncio.wait_for(
+                    asyncio.open_connection(
+                        target.host,
+                        target.port,
+                        ssl=ssl_ctx,
+                        server_hostname=target.host if ssl_ctx else None,
+                    ),
+                    timeout=CONNECT_TIMEOUT_SEC,
                 )
-                ce = (get_header(rewritten_hdrs, "content-encoding") or "").lower()
-                if "gzip" in ce:
-                    try:
-                        raw_body = gzip.decompress(raw_body)
-                    except OSError:
-                        pass
 
-                text = raw_body.decode("utf-8", errors="replace")
-                if is_html:
-                    is_login = clean_path == "/login.html"
-                    text = transform_html(
-                        text, self.prefix, is_fnos_app=is_fnos_app, is_login_page=is_login
+                out_req_hdrs: list[tuple[str, str]] = []
+                for k, v in req_headers:
+                    kl = k.lower()
+                    if kl in ("host", "connection", "keep-alive", "proxy-connection", "accept-encoding"):
+                        continue
+                    if is_video_stream and has_range and strip_range_etag and kl in (
+                        "if-none-match",
+                        "if-modified-since",
+                    ):
+                        continue
+                    out_req_hdrs.append((k, v))
+                out_req_hdrs.append(("Host", target.netloc))
+                out_req_hdrs.append(("Connection", "close"))
+
+                req_head = bytearray(f"{method} {subpath} HTTP/1.1\r\n".encode("latin-1"))
+                for k, v in out_req_hdrs:
+                    req_head.extend(f"{k}: {v}\r\n".encode("latin-1"))
+                req_head.extend(b"\r\n")
+                upstream_writer.write(bytes(req_head))
+                await upstream_writer.drain()
+
+                if has_req_body:
+                    body_consumed = True
+                    await forward_request_body(client_reader, upstream_writer, req_headers)
+
+                phase = "等待车机响应"
+                # Read response status & headers (skip 100-Continue if emitted)
+                while True:
+                    resp_head = await read_http_head(
+                        upstream_reader, timeout=hdr_timeout, raise_timeout=True
                     )
-                    out_ct = "text/html; charset=utf-8"
-                else:
-                    text = transform_js(text, self.prefix, is_fnos_app=is_fnos_app)
-                    out_ct = get_header(rewritten_hdrs, "content-type") or "application/javascript; charset=utf-8"
+                    if resp_head is None:
+                        raise ConnectionError("车机未返回 HTTP 响应或提前断开连接")
+                    status_line_bytes, resp_hdrs = resp_head
+                    status_line = status_line_bytes.decode("latin-1")
+                    parts = status_line.split(" ", 2)
+                    status_code = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 502
+                    reason = parts[2] if len(parts) >= 3 else ""
+                    if status_code == 100:
+                        continue
+                    break
 
-                encoded = text.encode("utf-8")
-                final_hdrs = [
-                    (k, v)
-                    for k, v in rewritten_hdrs
-                    if k.lower()
-                    not in ("content-length", "transfer-encoding", "content-encoding", "content-type")
-                ]
-                final_hdrs.append(("Content-Type", out_ct))
-                if client_accepts_gzip and len(encoded) >= 256:
-                    payload = gzip.compress(encoded, compresslevel=6)
-                    final_hdrs.append(("Content-Encoding", "gzip"))
-                else:
-                    payload = encoded
-                final_hdrs.append(("Content-Length", str(len(payload))))
-                final_hdrs.append(("Connection", "close"))
+                rewritten_hdrs: list[tuple[str, str]] = []
+                for k, v in resp_hdrs:
+                    kl = k.lower()
+                    if kl in (
+                        "x-frame-options",
+                        "content-security-policy",
+                        "connection",
+                        "keep-alive",
+                        "proxy-connection",
+                    ):
+                        continue
+                    if kl == "location":
+                        if is_fnos_app and v.startswith("/") and not v.startswith(self.prefix):
+                            v = self.prefix + v
+                        elif not is_fnos_app and v.startswith(self.prefix):
+                            v = v[len(self.prefix) :] or "/"
+                    elif kl == "set-cookie":
+                        target_path = f"Path={self.prefix}" if is_fnos_app else "Path=/"
+                        v = re.sub(r"(?i)\bPath=[^;]+", target_path, v)
+                    rewritten_hdrs.append((k, v))
+
+                ct = (get_header(rewritten_hdrs, "content-type") or "").lower()
+                no_body = method == "HEAD" or status_code in (204, 304)
+                is_html = (not no_body) and ("text/html" in ct)
+                is_js = (not no_body) and (
+                    "javascript" in ct or clean_path.endswith(".js")
+                ) and ("text/html" not in ct)
+
+                if is_html or is_js:
+                    phase = "读取页面/脚本"
+                    raw_body = await read_body_bytes(
+                        upstream_reader,
+                        rewritten_hdrs,
+                        timeout=BODY_TOTAL_TIMEOUT_SEC,
+                        max_bytes=16 * 1024 * 1024,
+                        idle_timeout=BODY_IDLE_TIMEOUT_SEC,
+                    )
+                    ce = (get_header(rewritten_hdrs, "content-encoding") or "").lower()
+                    if "gzip" in ce:
+                        try:
+                            raw_body = gzip.decompress(raw_body)
+                        except OSError:
+                            pass
+
+                    text = raw_body.decode("utf-8", errors="replace")
+                    if is_html:
+                        is_login = clean_path == "/login.html"
+                        text = transform_html(
+                            text, self.prefix, is_fnos_app=is_fnos_app, is_login_page=is_login
+                        )
+                        out_ct = "text/html; charset=utf-8"
+                    else:
+                        text = transform_js(text, self.prefix, is_fnos_app=is_fnos_app)
+                        out_ct = get_header(rewritten_hdrs, "content-type") or "application/javascript; charset=utf-8"
+
+                    encoded = text.encode("utf-8")
+                    final_hdrs = [
+                        (k, v)
+                        for k, v in rewritten_hdrs
+                        if k.lower()
+                        not in ("content-length", "transfer-encoding", "content-encoding", "content-type")
+                    ]
+                    final_hdrs.append(("Content-Type", out_ct))
+                    if client_accepts_gzip and len(encoded) >= 256:
+                        payload = gzip.compress(encoded, compresslevel=6)
+                        final_hdrs.append(("Content-Encoding", "gzip"))
+                    else:
+                        payload = encoded
+                    final_hdrs.append(("Content-Length", str(len(payload))))
+                    final_hdrs.append(("Connection", "close"))
+
+                    head_buf = bytearray(f"HTTP/1.1 {status_code} {reason}\r\n".encode("latin-1"))
+                    for k, v in final_hdrs:
+                        head_buf.extend(f"{k}: {v}\r\n".encode("latin-1"))
+                    head_buf.extend(b"\r\n")
+                    response_started = True
+                    client_writer.write(bytes(head_buf))
+                    if payload:
+                        client_writer.write(payload)
+                    await client_writer.drain()
+                    return
+
+                # Streaming passthrough for MP4 Range / JSON / CSS / images / ZIP
+                stream_hdrs = list(rewritten_hdrs)
+                if is_video_stream:
+                    stream_hdrs = [(k, v) for k, v in stream_hdrs if k.lower() != "x-accel-buffering"]
+                    stream_hdrs.append(("X-Accel-Buffering", "no"))
+                stream_hdrs.append(("Connection", "close"))
 
                 head_buf = bytearray(f"HTTP/1.1 {status_code} {reason}\r\n".encode("latin-1"))
-                for k, v in final_hdrs:
+                for k, v in stream_hdrs:
                     head_buf.extend(f"{k}: {v}\r\n".encode("latin-1"))
                 head_buf.extend(b"\r\n")
+                response_started = True
                 client_writer.write(bytes(head_buf))
-                if payload:
-                    client_writer.write(payload)
                 await client_writer.drain()
-                return
 
-            # Streaming passthrough for MP4 Range / JSON / CSS / images / ZIP
-            stream_hdrs = list(rewritten_hdrs)
-            if is_video_stream:
-                stream_hdrs = [(k, v) for k, v in stream_hdrs if k.lower() != "x-accel-buffering"]
-                stream_hdrs.append(("X-Accel-Buffering", "no"))
-            stream_hdrs.append(("Connection", "close"))
-
-            head_buf = bytearray(f"HTTP/1.1 {status_code} {reason}\r\n".encode("latin-1"))
-            for k, v in stream_hdrs:
-                head_buf.extend(f"{k}: {v}\r\n".encode("latin-1"))
-            head_buf.extend(b"\r\n")
-            client_writer.write(bytes(head_buf))
-            await client_writer.drain()
-
-            if not no_body:
-                te_resp = (get_header(stream_hdrs, "transfer-encoding") or "").lower()
-                cl_resp = get_header(stream_hdrs, "content-length")
-                if ("chunked" not in te_resp) and (cl_resp is not None):
-                    try:
-                        remaining = max(0, int(cl_resp))
-                    except ValueError:
-                        remaining = -1
-                    while remaining > 0:
-                        chunk = await upstream_reader.read(min(65536, remaining))
-                        if not chunk:
-                            break
-                        client_writer.write(chunk)
-                        await client_writer.drain()
-                        remaining -= len(chunk)
-                    if remaining < 0:
+                if not no_body:
+                    te_resp = (get_header(stream_hdrs, "transfer-encoding") or "").lower()
+                    cl_resp = get_header(stream_hdrs, "content-length")
+                    if ("chunked" not in te_resp) and (cl_resp is not None):
+                        try:
+                            remaining = max(0, int(cl_resp))
+                        except ValueError:
+                            remaining = -1
+                        while remaining > 0:
+                            chunk = await upstream_reader.read(min(65536, remaining))
+                            if not chunk:
+                                break
+                            client_writer.write(chunk)
+                            await client_writer.drain()
+                            remaining -= len(chunk)
+                        if remaining < 0:
+                            while True:
+                                chunk = await upstream_reader.read(65536)
+                                if not chunk:
+                                    break
+                                client_writer.write(chunk)
+                                await client_writer.drain()
+                    else:
                         while True:
                             chunk = await upstream_reader.read(65536)
                             if not chunk:
                                 break
                             client_writer.write(chunk)
                             await client_writer.drain()
-                else:
-                    while True:
-                        chunk = await upstream_reader.read(65536)
-                        if not chunk:
-                            break
-                        client_writer.write(chunk)
-                        await client_writer.drain()
-        except (ConnectionResetError, BrokenPipeError):
-            # Client aborted mid-stream; upstream closes in finally
-            return
-        except Exception as exc:
-            asyncio.create_task(self.probe_hosts())
-            if clean_path.startswith("/api/") or clean_path.startswith("/auth/"):
-                try:
-                    await self.send_json(
-                        client_writer,
-                        502,
-                        "Bad Gateway",
-                        {
-                            "ok": False,
-                            "error": f"无法连接车机 {target.label} ({target.url}): {exc}",
-                        },
-                    )
-                except Exception:
-                    pass
-            else:
-                try:
-                    body = render_502_html(
-                        prefix_base, target.label, target.url, str(exc) or exc.__class__.__name__
-                    ).encode("utf-8")
-                    await self.send_simple(
-                        client_writer,
-                        502,
-                        "Bad Gateway",
-                        body,
-                        "text/html; charset=utf-8",
-                        head_only=(method == "HEAD"),
-                    )
-                except Exception:
-                    pass
-        finally:
-            if upstream_writer is not None:
-                upstream_writer.close()
-                try:
-                    await upstream_writer.wait_closed()
-                except Exception:
-                    pass
+                return
+            except Exception as exc:
+                if response_started:
+                    # Client aborted or upstream dropped mid-stream; avoid appending HTML onto partial stream
+                    return
+                last_exc = exc
+                last_phase = phase
+                can_retry = (
+                    attempt == 0
+                    and (not body_consumed)
+                    and (idempotent_retryable or phase == "连接车机")
+                    and not (isinstance(exc, TimeoutError) and hdr_timeout >= SLOW_API_TIMEOUT_HEADER_SEC)
+                )
+                if not can_retry:
+                    asyncio.create_task(self.probe_hosts())
+                    break
+                ok = await self.probe_hosts()
+                if not ok:
+                    break
+                await asyncio.sleep(RETRY_BACKOFF_SEC)
+            finally:
+                if upstream_writer is not None:
+                    upstream_writer.close()
+                    try:
+                        await upstream_writer.wait_closed()
+                    except Exception:
+                        pass
+
+        err_msg = _format_upstream_error(last_phase, last_exc)
+        if clean_path.startswith("/api/") or clean_path.startswith("/auth/"):
+            try:
+                await self.send_json(
+                    client_writer,
+                    502,
+                    "Bad Gateway",
+                    {
+                        "ok": False,
+                        "error": f"无法连接车机 {last_target.label} ({last_target.url}): {err_msg}",
+                    },
+                )
+            except Exception:
+                pass
+        else:
+            try:
+                body = render_502_html(
+                    prefix_base, last_target.label, last_target.url, err_msg
+                ).encode("utf-8")
+                await self.send_simple(
+                    client_writer,
+                    502,
+                    "Bad Gateway",
+                    body,
+                    "text/html; charset=utf-8",
+                    head_only=(method == "HEAD"),
+                )
+            except Exception:
+                pass
 
     async def handle_client(
         self, client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter

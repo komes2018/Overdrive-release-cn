@@ -396,23 +396,23 @@ public class AppUpdater {
             if (proxyTagRes.isSuccessful()) {
                 return proxyTagRes;
             }
-            if (proxyTagRes.code() == 404) {
-                proxyTagRes.close();
-                Response proxyLatestRes = client.newCall(new Request.Builder()
-                        .url(latestUrls[0])
-                        .header("Accept", "application/vnd.github.v3+json")
-                        .build()).execute();
-                if (proxyLatestRes.isSuccessful()) {
-                    return proxyLatestRes;
-                }
-                int code = proxyLatestRes.code();
-                proxyLatestRes.close();
-                Log.w(TAG, "Update proxy failed (HTTP " + code + "), falling back to GitHub API");
-            } else {
-                int code = proxyTagRes.code();
-                proxyTagRes.close();
-                Log.w(TAG, "Update proxy failed (HTTP " + code + "), falling back to GitHub API");
+            int tagCode = proxyTagRes.code();
+            proxyTagRes.close();
+            if (tagCode != 404) {
+                Log.w(TAG, "Update proxy tag lookup returned HTTP " + tagCode
+                        + ", trying proxy /releases/latest before GitHub fallback");
             }
+            Response proxyLatestRes = client.newCall(new Request.Builder()
+                    .url(latestUrls[0])
+                    .header("Accept", "application/vnd.github.v3+json")
+                    .build()).execute();
+            if (proxyLatestRes.isSuccessful()) {
+                return proxyLatestRes;
+            }
+            int latestCode = proxyLatestRes.code();
+            proxyLatestRes.close();
+            Log.w(TAG, "Update proxy failed (tag HTTP " + tagCode
+                    + ", latest HTTP " + latestCode + "), falling back to GitHub API");
         } catch (java.io.IOException e) {
             Log.w(TAG, "Update proxy failed (" + e.getMessage() + "), falling back to GitHub API");
         }

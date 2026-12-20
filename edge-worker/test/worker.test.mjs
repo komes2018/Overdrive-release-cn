@@ -6,6 +6,7 @@ import worker, {
   sanitizeRelease,
   pickLatestApkRelease,
   rewriteReleaseAssetsForR2,
+  summarizeGithubDownloads,
   constantTimeEqual,
   parseAdminToken,
   renderDashboardHtml,
@@ -320,12 +321,14 @@ test("sanitizeRelease, rewriteReleaseAssetsForR2, and pickLatestApkRelease work 
         name: "overdrive-fnos-2.0.0.fpk",
         browser_download_url: "https://github.com/example/overdrive-fnos-2.0.0.fpk",
         size: 58000,
+        download_count: 3,
         updated_at: "2026-12-16T01:29:12Z",
         content_type: "application/octet-stream",
       },
     ],
   });
   assert.equal("author" in fnosRel, false);
+  assert.equal(fnosRel.assets[0].download_count, 3);
 
   const apkRel = sanitizeRelease(
     {
@@ -340,6 +343,7 @@ test("sanitizeRelease, rewriteReleaseAssetsForR2, and pickLatestApkRelease work 
           name: "Overdrive-v50.1.0-cn-sec.apk",
           browser_download_url: "https://github.com/example/Overdrive-v50.1.0-cn-sec.apk",
           size: 125000000,
+          download_count: 58,
           updated_at: "2026-12-15T03:47:45Z",
           content_type: "application/vnd.android.package-archive",
         },
@@ -353,6 +357,15 @@ test("sanitizeRelease, rewriteReleaseAssetsForR2, and pickLatestApkRelease work 
     apkRel.assets[0].browser_download_url,
     "https://dl.komes2018.cloud/v50.1.0-cn-sec/Overdrive-v50.1.0-cn-sec.apk",
   );
+  assert.equal(apkRel.assets[0].download_count, 58);
+
+  const dlSummary = summarizeGithubDownloads([fnosRel, apkRel]);
+  assert.equal(dlSummary.releaseCount, 2);
+  assert.equal(dlSummary.totalDownloads, 61);
+  assert.equal(dlSummary.apkDownloads, 58);
+  assert.equal(dlSummary.fpkDownloads, 3);
+  assert.equal(dlSummary.byRelease[0].kind, "fpk");
+  assert.equal(dlSummary.byRelease[1].kind, "apk");
 
   const picked = pickLatestApkRelease([fnosRel, apkRel]);
   assert.equal(picked.tag_name, "v50.1.0-cn-sec");
@@ -451,7 +464,25 @@ test("Releases proxy serves D1 cache hit, handles ETag 304, falls back to stale 
     assert.equal(resStale.status, 200);
     assert.equal(resStale.headers.get("X-Cache"), "STALE-D1");
 
-    // 5. Invalid tag -> 400
+    // 5. Missing tag (e.g. braveheart channel) returns 404 even when upstream is 403 rate-limited,
+    // and with a fresh cached list makes zero upstream GitHub calls.
+    const resMissingStale = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/releases/tags/braveheart"),
+      env,
+      ctx,
+    );
+    assert.equal(resMissingStale.status, 404);
+    db._releaseCache.get("releases_list").updated_at = Date.now();
+    const callsBeforeFreshMissing = fetchCalls;
+    const resMissingFresh = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/releases/tags/braveheart"),
+      env,
+      ctx,
+    );
+    assert.equal(resMissingFresh.status, 404);
+    assert.equal(fetchCalls, callsBeforeFreshMissing);
+
+    // 6. Invalid tag -> 400
     const resBadTag = await worker.fetch(
       new Request("https://overdrive.komes2018.cloud/releases/tags/bad%20tag!"),
       env,
@@ -470,6 +501,7 @@ test("Stats auth enforces constant-time token check, query redirect cookie, and 
   const db = createMockDb();
   const env = { DB: db, ADMIN_TOKEN: "super-secret-admin-token" };
   const ctx = makeCtx();
+  const origFetch = globalThis.fetch;
 
   assert.equal(constantTimeEqual("abc", "abc"), true);
   assert.equal(constantTimeEqual("abc", "abd"), false);
@@ -495,7 +527,7 @@ test("Stats auth enforces constant-time token check, query redirect cookie, and 
   assert.match(cookie, /od_stats_token=/);
   assert.match(cookie, /HttpOnly/);
 
-  // Seed one ping and query /api/stats via Bearer
+  // Seed one ping and query /api/stats via Bearer with mocked GitHub fetch
   await worker.fetch(
     new Request("https://overdrive.komes2018.cloud/ping", {
       method: "POST",
@@ -512,21 +544,100 @@ test("Stats auth enforces constant-time token check, query redirect cookie, and 
     ctx,
   );
 
-  const bearerReq = new Request("https://overdrive.komes2018.cloud/api/stats?days=7", {
-    headers: { Authorization: "Bearer super-secret-admin-token" },
-  });
-  assert.deepEqual(parseAdminToken(bearerReq), {
-    token: "super-secret-admin-token",
-    source: "bearer",
+  // Pre-seed legacy cache without download_count to verify seamless refresh (no If-None-Match)
+  db._releaseCache.set("releases_list", {
+    cache_key: "releases_list",
+    body: JSON.stringify([
+      {
+        tag_name: "v50.2.0-cn-sec",
+        assets: [{ name: "Overdrive-v50.2.0-cn-sec.apk", browser_download_url: "https://gh/app.apk", size: 100 }],
+      },
+    ]),
+    etag: '"legacy-etag"',
+    updated_at: Date.now(),
   });
 
-  const statsResp = await worker.fetch(bearerReq, env, ctx);
-  assert.equal(statsResp.status, 200);
-  const statsJson = await statsResp.json();
-  assert.equal(statsJson.windowDays, 7);
-  assert.equal(statsJson.kpis.todayDau, 1);
-  assert.equal(statsJson.dailyTrend.length, 7);
-  assert.equal(statsJson.byVehicleModel[0].key, "sealudmi");
-  assert.equal(statsJson.byVehicleModel[0].label, "宋 PLUS DM-i (Seal U DM-i)");
-  assert.match(renderDashboardHtml(), /OverDrive 国内版装车统计看板/);
+  let sawIfNoneMatch = false;
+  globalThis.fetch = async (_url, init) => {
+    if (init?.headers?.["If-None-Match"]) {
+      sawIfNoneMatch = true;
+    }
+    return new Response(
+      JSON.stringify([
+        {
+          tag_name: "v50.2.0-cn-sec",
+          name: "v50.2.0-cn-sec",
+          draft: false,
+          published_at: "2026-12-18T13:31:19Z",
+          assets: [
+            {
+              name: "Overdrive-v50.2.0-cn-sec.apk",
+              browser_download_url: "https://gh/Overdrive-v50.2.0-cn-sec.apk",
+              size: 125000000,
+              download_count: 33,
+            },
+          ],
+        },
+        {
+          tag_name: "fnos-v2.0.0",
+          name: "fnos-v2.0.0",
+          draft: false,
+          published_at: "2026-12-16T01:29:12Z",
+          assets: [
+            {
+              name: "overdrive-fnos-2.0.0.fpk",
+              browser_download_url: "https://gh/overdrive-fnos-2.0.0.fpk",
+              size: 56000,
+              download_count: 3,
+            },
+          ],
+        },
+      ]),
+      { status: 200, headers: { ETag: '"etag-v2"' } },
+    );
+  };
+
+  try {
+    const bearerReq = new Request("https://overdrive.komes2018.cloud/api/stats?days=7", {
+      headers: { Authorization: "Bearer super-secret-admin-token" },
+    });
+    assert.deepEqual(parseAdminToken(bearerReq), {
+      token: "super-secret-admin-token",
+      source: "bearer",
+    });
+
+    const statsResp = await worker.fetch(bearerReq, env, ctx);
+    assert.equal(statsResp.status, 200);
+    assert.equal(sawIfNoneMatch, false);
+    const statsJson = await statsResp.json();
+    assert.equal(statsJson.windowDays, 7);
+    assert.equal(statsJson.kpis.todayDau, 1);
+    assert.equal(statsJson.dailyTrend.length, 7);
+    assert.equal(statsJson.byVehicleModel[0].key, "sealudmi");
+    assert.equal(statsJson.byVehicleModel[0].label, "宋 PLUS DM-i (Seal U DM-i)");
+    assert.equal(statsJson.githubDownloads.ok, true);
+    assert.equal(statsJson.githubDownloads.totalDownloads, 36);
+    assert.equal(statsJson.githubDownloads.apkDownloads, 33);
+    assert.equal(statsJson.githubDownloads.fpkDownloads, 3);
+    assert.equal(statsJson.githubDownloads.byRelease.length, 2);
+    assert.match(renderDashboardHtml(), /OverDrive 国内版装车统计看板/);
+    assert.match(renderDashboardHtml(), /GitHub 累计下载/);
+
+    // Verify graceful degradation when GitHub is unavailable and cache is empty
+    db._releaseCache.clear();
+    globalThis.fetch = async () => new Response("upstream down", { status: 502 });
+    const degradedResp = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/api/stats?days=7", {
+        headers: { Authorization: "Bearer super-secret-admin-token" },
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(degradedResp.status, 200);
+    const degradedJson = await degradedResp.json();
+    assert.equal(degradedJson.kpis.todayDau, 1);
+    assert.equal(degradedJson.githubDownloads.ok, false);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
