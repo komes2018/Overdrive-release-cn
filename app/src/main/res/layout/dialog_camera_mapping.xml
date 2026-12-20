@@ -35,14 +35,20 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:fillViewport="true">
+    android:fillViewport="true"
+    android:scrollbars="vertical"
+    android:fadeScrollbars="false"
+    android:scrollbarStyle="outsideOverlay"
+    android:requiresFadingEdge="vertical"
+    android:fadingEdgeLength="24dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="?attr/colorSurfaceContainerHigh"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:paddingHorizontal="24dp"
+        android:paddingVertical="16dp">
 
         <!-- Header: icon + title + resolved-stream summary -->
         <LinearLayout
@@ -1395,28 +1401,28 @@
 
                 <!-- match_parent + adjustViewBounds=true + scaleType=fitCenter
                      → the ImageView width is the card width, height is
-                     auto-derived from image aspect. maxHeight caps run-away
-                     vertical growth on a 16:9 (Tang slice) source while the
-                     dialog still has room above/below. -->
+                     auto-derived from image aspect. maxHeight caps vertical
+                     growth on BYD landscape head units so the navigator and
+                     Clear/Save action row stay visible together above the
+                     sticky Close footer. -->
                 <ImageView
                     android:id="@+id/ivCameraCandidatePreview"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:adjustViewBounds="true"
                     android:contentDescription="@string/cd_camera"
-                    android:maxHeight="600dp"
+                    android:maxHeight="360dp"
                     android:scaleType="fitCenter" />
 
                 <!-- Placeholder min-height keeps the card visible while the
-                     ImageView is empty (waiting for first JPEG). 280dp is
-                     enough for the "Preview unavailable" text without
-                     dwarfing the dialog. Once the ImageView has content,
-                     adjustViewBounds drives the FrameLayout height. -->
+                     ImageView is empty (waiting for first JPEG). Sized at
+                     180dp so navigator + placeholder + Clear/Save buttons fit
+                     comfortably in a single BYD landscape dialog viewport. -->
                 <TextView
                     android:id="@+id/tvCameraPreviewPlaceholder"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:minHeight="280dp"
+                    android:minHeight="180dp"
                     android:gravity="center"
                     android:padding="16dp"
                     android:text="@string/camera_preview_unavailable"
