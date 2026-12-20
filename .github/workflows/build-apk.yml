@@ -334,9 +334,32 @@ jobs:
           path: release-assets/*.apk
           retention-days: 14
 
+      - name: Publish Braveheart Preview Release
+        uses: softprops/action-gh-release@v2
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.publish_release == 'true' && env.APP_CHANNEL == 'braveheart'
+        with:
+          tag_name: "braveheart"
+          target_commitish: "${{ github.sha }}"
+          name: "OverDrive 尝鲜版 braveheart-v${{ env.APP_VERSION }} - 四路环视象限重映射 & 仅驻车哨兵一键方案"
+          prerelease: true
+          make_latest: false
+          body: |
+            ## OverDrive 尝鲜版（braveheart-v${{ env.APP_VERSION }} · 滚动预览通道）
+
+            > 本通道用于提前体验主线已通过 CI 回归测试的新特性与修复，稳定版车友可继续停留在稳定版通道。
+
+            ### ✨ 本次尝鲜亮点（`versionName=${{ env.APP_VERSION }}` · `versionCode=${{ env.APP_VERSION_CODE }}` · `UPDATE_CHANNEL=braveheart`）
+            - **四路环视象限自定义重映射**：打通全部 6 处 DiLink 4 渲染/AI/预览消费点并支持实时热生效（含每路 X/Y 镜像翻转），同步支持经典 4-strip 与 DiLink 5，Web 设置页（带 2×2 实时预览）与车机原生摄像头映射弹窗均已上线。
+            - **「仅驻车哨兵（省资源）」一键方案**：一键关闭行车环视/前视录制与盲区保活并开启驻车低功耗限频，严禁 `force-stop`（DiLink 3 点火自动交还相机，DiLink 4/5 不强释防倒车黑屏）。
+            - **国内更新链路与重连体验加固**：配合 `overdrive.komes2018.cloud/dl/...` 国内流式 APK 加速；修复网关 502 JSON 吞掉更新重连界面的问题并补齐 1~3 分钟冷重启提示、手动刷新与失败详情展示；原生 `braveheart` 通道编译，升级后正确显示 `braveheart-v${{ env.APP_VERSION }}`。
+
+            ### 🔒 签名与覆盖安装
+            - 沿用永久独立车机密钥签名（SHA-256 指纹 `adc52cfa28f7b9ea723f11dae874639eb1bddc6bacadb2daf18a90435dc8e293`），支持直接应用内无损覆盖升级。
+          files: release-assets/*.apk
+
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2
-        if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.publish_release == 'true') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+        if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.publish_release == 'true' && env.APP_CHANNEL != 'braveheart') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         with:
           tag_name: "${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}-cn-sec', env.APP_VERSION) }}"
           name: "OverDrive v${{ env.APP_VERSION }} - 转向盲区影像、录像本地防覆盖加锁、企微充电汇总与闪灯/回放/WireGuard痛点全修"
