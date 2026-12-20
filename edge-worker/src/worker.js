@@ -7,6 +7,7 @@ const COOKIE_NAME = "od_stats_token";
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TAG_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const APK_FILENAME_RE = /^[A-Za-z0-9._-]{1,128}\.apk$/i;
 const MODEL_RE = /^[a-z0-9._-]{1,48}$/;
 const DILINK_ALLOWLIST = new Set(["dilink3", "dilink4", "dilink5", "dilink100", "unknown"]);
 
@@ -1191,6 +1192,75 @@ export default {
       return jsonResponse(latest, 200, {
         "Cache-Control": "public, max-age=60",
         "X-Cache": result.cacheStatus,
+      });
+    }
+
+    if (path.startsWith("/dl/") && (method === "GET" || method === "HEAD")) {
+      const rest = path.slice("/dl/".length);
+      const parts = rest.split("/");
+      if (parts.length !== 2 || !parts[0] || !parts[1]) {
+        return jsonResponse({ error: "Invalid download path" }, 400);
+      }
+      let tag = "";
+      let filename = "";
+      try {
+        tag = decodeURIComponent(parts[0]);
+        filename = decodeURIComponent(parts[1]);
+      } catch {
+        return jsonResponse({ error: "Invalid download path encoding" }, 400);
+      }
+      if (!TAG_RE.test(tag) || !APK_FILENAME_RE.test(filename) || filename.includes("..")) {
+        return jsonResponse({ error: "Invalid tag or APK filename" }, 400);
+      }
+      const repo = (env.GITHUB_REPO || DEFAULT_GITHUB_REPO).trim();
+      const upstreamUrl = `https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(filename)}`;
+      const upstreamHeaders = {
+        "User-Agent": "OverDrive-Edge-Worker/1.0",
+        Accept: "application/octet-stream",
+      };
+      const rangeHeader = request.headers.get("Range");
+      if (rangeHeader) {
+        upstreamHeaders.Range = rangeHeader;
+      }
+      let upstreamResp;
+      try {
+        upstreamResp = await fetch(upstreamUrl, {
+          method,
+          headers: upstreamHeaders,
+          redirect: "follow",
+        });
+      } catch {
+        return jsonResponse({ error: "Upstream APK download unreachable" }, 502);
+      }
+      if (upstreamResp.status === 404) {
+        return jsonResponse({ error: "APK asset not found" }, 404);
+      }
+      if (!upstreamResp.ok && upstreamResp.status !== 206) {
+        return jsonResponse({ error: `Upstream APK download HTTP ${upstreamResp.status}` }, 502);
+      }
+      const today = utcDayString();
+      if (method === "GET") {
+        if (ctx?.waitUntil) {
+          ctx.waitUntil(recordUpdateCheck(env.DB, today, "dl"));
+        } else {
+          await recordUpdateCheck(env.DB, today, "dl");
+        }
+      }
+      const outHeaders = new Headers();
+      outHeaders.set(
+        "Content-Type",
+        upstreamResp.headers.get("Content-Type") || "application/vnd.android.package-archive",
+      );
+      for (const h of ["Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"]) {
+        const v = upstreamResp.headers.get(h);
+        if (v) outHeaders.set(h, v);
+      }
+      outHeaders.set("Content-Disposition", `attachment; filename="${filename}"`);
+      outHeaders.set("Cache-Control", "public, max-age=3600");
+      outHeaders.set("X-Robots-Tag", "noindex, nofollow");
+      return new Response(method === "HEAD" ? null : upstreamResp.body, {
+        status: upstreamResp.status,
+        headers: outHeaders,
       });
     }
 

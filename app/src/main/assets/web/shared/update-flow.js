@@ -657,7 +657,12 @@
             '<div class="upd-disconnect" id="updDisconnect" style="display:none">' +
               '<strong>' + escapeHtml(BYD.i18n.t('update.reconnecting')) + '</strong> ' + escapeHtml(BYD.i18n.t('update.headunit_installing')) +
               '<div id="updReconnectHint" style="margin-top:8px;color:#9aa6b3;"></div>' +
+            '</div>' +
+            '<div class="upd-actions" id="updErrorActions" style="display:none;margin-top:14px;">' +
+              '<button class="upd-btn upd-btn-cancel" id="updErrorClose">' + escapeHtml(BYD.i18n.t('common.close') || 'Close') + '</button>' +
             '</div>';
+        var closeBtn = $('updErrorClose');
+        if (closeBtn) closeBtn.addEventListener('click', closeModal);
     }
 
     function startProgressPolling() {
@@ -737,6 +742,14 @@
         phaseEl.textContent = phaseLabels[p.phase] || p.phase || '';
 
         var msg = p.message || '';
+        if (p.phase === 'error' && p.error) {
+            var errDetail = String(p.error);
+            if (!msg) {
+                msg = errDetail;
+            } else if (msg.indexOf(errDetail) === -1) {
+                msg = msg + ' — ' + errDetail;
+            }
+        }
         // Stall hint while downloading. The poll runs every 1.5s so a
         // genuine slow download still ticks; only a stuck transfer goes
         // 60s without a percent change.
@@ -760,6 +773,11 @@
         }
         if (msgEl) msgEl.textContent = msg;
 
+        var errActions = $('updErrorActions');
+        if (errActions) {
+            errActions.style.display = p.phase === 'error' ? 'flex' : 'none';
+        }
+
         // Track whether we should latch at 100% for the post-download phases.
         if (p.phase === 'downloading' && typeof p.percent === 'number' && p.percent >= 100) {
             _holdAt100 = true;
@@ -769,13 +787,20 @@
         }
 
         if (fillEl) {
-            if (typeof p.percent === 'number' && p.percent >= 0) {
+            if (p.phase === 'error') {
+                fillEl.classList.remove('indeterminate');
+                fillEl.style.width = '100%';
+                fillEl.style.background = '#ef4444';
+            } else if (typeof p.percent === 'number' && p.percent >= 0) {
+                fillEl.style.background = '';
                 fillEl.classList.remove('indeterminate');
                 fillEl.style.width = p.percent + '%';
-            } else if (_holdAt100 && p.phase !== 'error' && p.phase !== 'idle') {
+            } else if (_holdAt100 && p.phase !== 'idle') {
+                fillEl.style.background = '';
                 fillEl.classList.remove('indeterminate');
                 fillEl.style.width = '100%';
             } else {
+                fillEl.style.background = '';
                 fillEl.classList.add('indeterminate');
             }
         }

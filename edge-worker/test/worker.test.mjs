@@ -389,6 +389,81 @@ test("sanitizeRelease, rewriteReleaseAssetsForR2, and pickLatestApkRelease work 
   assert.equal(rewrittenMixed[1].browser_download_url, "https://gh/notes.txt");
 });
 
+test("Streaming /dl/:tag/:filename proxies APK assets strictly and forwards Range/Content-Length", async () => {
+  const db = createMockDb();
+  const env = { DB: db, GITHUB_REPO: "komes2018/Overdrive-release-cn" };
+  const ctx = makeCtx();
+  const origFetch = globalThis.fetch;
+  const seenCalls = [];
+
+  globalThis.fetch = async (url, init = {}) => {
+    seenCalls.push({ url: String(url), method: init.method || "GET", headers: init.headers || {} });
+    if (String(url).includes("missing.apk")) {
+      return new Response("Not Found", { status: 404 });
+    }
+    const payload = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+    const isRange = Boolean(init.headers && init.headers.Range);
+    return new Response(init.method === "HEAD" ? null : payload, {
+      status: isRange ? 206 : 200,
+      headers: {
+        "Content-Type": "application/vnd.android.package-archive",
+        "Content-Length": String(payload.byteLength),
+        ...(isRange ? { "Content-Range": "bytes 0-5/6" } : {}),
+        "Accept-Ranges": "bytes",
+      },
+    });
+  };
+
+  try {
+    // Reject non-apk, traversal, and extra path segments
+    for (const badPath of [
+      "/dl/braveheart/notes.txt",
+      "/dl/braveheart/..%2Fevil.apk",
+      "/dl/braveheart/a/b.apk",
+      "/dl/bad%20tag!/app.apk",
+    ]) {
+      const r = await worker.fetch(new Request(`https://overdrive.komes2018.cloud${badPath}`), env, ctx);
+      assert.equal(r.status, 400, badPath);
+    }
+    assert.equal(seenCalls.length, 0);
+
+    // Valid GET streams payload & preserves Content-Length
+    const okGet = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/dl/braveheart/Overdrive-braveheart-v50.2.1-cn-sec.apk"),
+      env,
+      ctx,
+    );
+    assert.equal(okGet.status, 200);
+    assert.equal(okGet.headers.get("Content-Length"), "6");
+    assert.equal(okGet.headers.get("Accept-Ranges"), "bytes");
+    assert.equal(seenCalls[0].url, "https://github.com/komes2018/Overdrive-release-cn/releases/download/braveheart/Overdrive-braveheart-v50.2.1-cn-sec.apk");
+    const bytes = new Uint8Array(await okGet.arrayBuffer());
+    assert.deepEqual([...bytes], [0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+
+    // Valid Range GET forwards Range and returns 206
+    const okRange = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/dl/braveheart/Overdrive-braveheart-v50.2.1-cn-sec.apk", {
+        headers: { Range: "bytes=0-5" },
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(okRange.status, 206);
+    assert.equal(okRange.headers.get("Content-Range"), "bytes 0-5/6");
+
+    // Upstream 404 propagates cleanly
+    const notFound = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/dl/braveheart/missing.apk"),
+      env,
+      ctx,
+    );
+    assert.equal(notFound.status, 404);
+    await ctx.flush();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 test("Releases proxy serves D1 cache hit, handles ETag 304, falls back to stale on 403, and filters /latest", async () => {
   const db = createMockDb();
   const env = { DB: db, GITHUB_REPO: "komes2018/Overdrive-release-cn", R2_PUBLIC_BASE_URL: "" };

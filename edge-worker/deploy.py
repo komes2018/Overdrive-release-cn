@@ -140,7 +140,7 @@ def upload_worker(token: str, account_id: str, db_uuid: str) -> None:
         "bindings": [
             {"type": "d1", "name": "DB", "id": db_uuid},
             {"type": "plain_text", "name": "GITHUB_REPO", "text": GITHUB_REPO},
-            {"type": "plain_text", "name": "R2_PUBLIC_BASE_URL", "text": ""},
+            {"type": "plain_text", "name": "R2_PUBLIC_BASE_URL", "text": f"https://{CUSTOM_HOSTNAME}/dl"},
         ],
     }
 
