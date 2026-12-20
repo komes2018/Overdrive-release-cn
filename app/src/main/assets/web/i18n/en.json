@@ -3079,6 +3079,8 @@
         "phase_error": "Failed",
         "download_stalled": "Download seems stuck — check the head unit's connection or retry.",
         "waiting_for_headunit": "Installing — waiting for head unit to come back…",
+        "reconnect_wait_hint": "Installing and restarting head unit daemons typically takes 1–3 minutes. No manual car reboot needed — this page will refresh automatically once back online.",
+        "refresh_now": "Refresh now",
         "attempt_of": "Attempt {n} of {total} (~{remaining}s remaining)",
         "version_unchanged": "Daemon back online but version unchanged — install may have failed.",
         "cannot_reach_headunit": "Could not reach head unit. On a tunnel? Check Telegram for the new URL, or use the local IP.",

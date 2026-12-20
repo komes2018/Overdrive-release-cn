@@ -8,6 +8,24 @@ on:
         required: false
         default: 'false'
         type: boolean
+      update_channel:
+        description: 'Build update channel (alpha=stable, braveheart=preview)'
+        required: false
+        default: 'alpha'
+        type: choice
+        options:
+          - alpha
+          - braveheart
+      version_name:
+        description: 'Optional versionName override (e.g. 50.2.1; blank uses build.gradle.kts)'
+        required: false
+        default: ''
+        type: string
+      version_code:
+        description: 'Optional versionCode override (e.g. 50201; blank uses build.gradle.kts)'
+        required: false
+        default: ''
+        type: string
   push:
     branches: [ main, master ]
     tags: [ 'v*-cn-sec' ]
@@ -63,10 +81,19 @@ jobs:
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         # assembleDebug: keeps debug flags (no R8 shrink) but now uses our fixed keystore
         run: |
-          VERSION=$(grep 'versionName = ' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
-          VERSION_CODE=$(grep 'versionCode = ' app/build.gradle.kts | head -1 | sed -E 's/.*[?]: ([0-9]+).*/\1/')
-          echo "Building OverDrive version: $VERSION (versionCode: $VERSION_CODE)"
-          ./gradlew assembleDebug -PoverdriveVersionName="$VERSION" -PoverdriveVersionCode="$VERSION_CODE" -PoverdriveUpdateChannel=alpha --stacktrace --no-daemon
+          DEFAULT_VERSION=$(grep 'versionName = ' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          DEFAULT_VERSION_CODE=$(grep 'versionCode = ' app/build.gradle.kts | head -1 | sed -E 's/.*[?]: ([0-9]+).*/\1/')
+          VERSION="${{ github.event.inputs.version_name }}"
+          VERSION_CODE="${{ github.event.inputs.version_code }}"
+          CHANNEL="${{ github.event.inputs.update_channel }}"
+          [ -n "$VERSION" ] || VERSION="$DEFAULT_VERSION"
+          [ -n "$VERSION_CODE" ] || VERSION_CODE="$DEFAULT_VERSION_CODE"
+          [ -n "$CHANNEL" ] || CHANNEL="alpha"
+          echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
+          echo "APP_VERSION_CODE=$VERSION_CODE" >> $GITHUB_ENV
+          echo "APP_CHANNEL=$CHANNEL" >> $GITHUB_ENV
+          echo "Building OverDrive version: $VERSION (versionCode: $VERSION_CODE, channel: $CHANNEL)"
+          ./gradlew assembleDebug -PoverdriveVersionName="$VERSION" -PoverdriveVersionCode="$VERSION_CODE" -PoverdriveUpdateChannel="$CHANNEL" --stacktrace --no-daemon
 
       - name: Run Targeted Unit Tests
         run: >-
@@ -288,10 +315,16 @@ jobs:
         run: |
           mkdir -p release-assets
           APK_FILE=$(find app/build/outputs/apk -name "*.apk" | head -1)
-          VERSION=$(grep 'versionName = ' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION="${APP_VERSION:-$(grep 'versionName = ' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')}"
+          CHANNEL="${APP_CHANNEL:-alpha}"
           echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
-          echo "Found built APK ($VERSION): $APK_FILE"
-          cp "$APK_FILE" "release-assets/Overdrive-v${VERSION}-cn-sec.apk"
+          echo "APP_CHANNEL=$CHANNEL" >> $GITHUB_ENV
+          echo "Found built APK ($VERSION, channel=$CHANNEL): $APK_FILE"
+          if [ "$CHANNEL" = "braveheart" ]; then
+            cp "$APK_FILE" "release-assets/Overdrive-braveheart-v${VERSION}-cn-sec.apk"
+          else
+            cp "$APK_FILE" "release-assets/Overdrive-v${VERSION}-cn-sec.apk"
+          fi
           ls -lh release-assets/
 
       - name: Upload APK Artifact

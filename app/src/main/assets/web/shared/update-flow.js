@@ -657,10 +657,15 @@
             '<div class="upd-disconnect" id="updDisconnect" style="display:none">' +
               '<strong>' + escapeHtml(BYD.i18n.t('update.reconnecting')) + '</strong> ' + escapeHtml(BYD.i18n.t('update.headunit_installing')) +
               '<div id="updReconnectHint" style="margin-top:8px;color:#9aa6b3;"></div>' +
+              '<div class="upd-actions" style="margin-top:12px;">' +
+                '<button class="upd-btn upd-btn-cancel" id="updManualReloadBtn">' + escapeHtml(BYD.i18n.t('update.refresh_now') || 'Refresh now') + '</button>' +
+              '</div>' +
             '</div>' +
             '<div class="upd-actions" id="updErrorActions" style="display:none;margin-top:14px;">' +
               '<button class="upd-btn upd-btn-cancel" id="updErrorClose">' + escapeHtml(BYD.i18n.t('common.close') || 'Close') + '</button>' +
             '</div>';
+        var reloadBtn = $('updManualReloadBtn');
+        if (reloadBtn) reloadBtn.addEventListener('click', function () { location.reload(); });
         var closeBtn = $('updErrorClose');
         if (closeBtn) closeBtn.addEventListener('click', closeModal);
     }
@@ -671,42 +676,52 @@
         var sawTerminalPhase = false;  // stopping_daemons or installing — daemon dies here
 
         pollTimer = setInterval(function () {
-            fetch('/api/update/progress').then(function (r) { return r.json(); }).then(function (p) {
-                consecutiveFailures = 0;
-                // The idle sentinel is what both progress readers return for a
-                // torn / empty / malformed / stale-recovered read (the r1/r4
-                // alignment so a torn read is a harmless keep-polling no-op, not
-                // a connection failure). The non-atomic writeProgress truncates-
-                // then-rewrites every ~500ms during download, so a poll can land
-                // mid-install on the zero-length file. Skip the render for idle
-                // (mirrors MainActivity's `"idle" -> {}` branch): keep the prior
-                // phase label and bar fill instead of flashing the untranslated
-                // word "idle" and collapsing a held-100 bar to indeterminate for
-                // one tick. The poll already counted as healthy above.
-                if (p.phase === 'idle') { return; }
-                renderProgress(p);
-                if (p.phase === 'stopping_daemons' || p.phase === 'installing') {
-                    sawTerminalPhase = true;
-                }
-                if (p.phase === 'error') {
-                    clearInterval(pollTimer); pollTimer = null;
-                    toast(BYD.i18n.t('update.install_failed', {error: p.error || p.message || BYD.i18n.t('common.unknown')}), 'error');
-                }
-            }).catch(function () {
-                consecutiveFailures++;
-                // After 2 consecutive failures (~3s), assume the daemon is
-                // dying mid-install and switch to reconnect-watch mode IF we
-                // already saw stopping_daemons or installing. Otherwise wait
-                // for 4 failures (~6s) — covers transient network blips
-                // without false-positive "lost" state on a healthy daemon.
-                if (consecutiveFailures >= 2 && sawTerminalPhase) {
-                    clearInterval(pollTimer); pollTimer = null;
-                    enterReconnectMode(true);  // install was underway → reconnect = success
-                } else if (consecutiveFailures >= 4) {
-                    clearInterval(pollTimer); pollTimer = null;
-                    enterReconnectMode(sawTerminalPhase);
-                }
-            });
+            fetch('/api/update/progress', { cache: 'no-store' })
+                .then(function (r) {
+                    if (!r.ok) {
+                        throw new Error('HTTP ' + r.status);
+                    }
+                    return r.json();
+                })
+                .then(function (p) {
+                    if (!p || typeof p.phase !== 'string' || !p.phase) {
+                        throw new Error('Invalid progress payload');
+                    }
+                    consecutiveFailures = 0;
+                    // The idle sentinel is what both progress readers return for a
+                    // torn / empty / malformed / stale-recovered read (the r1/r4
+                    // alignment so a torn read is a harmless keep-polling no-op, not
+                    // a connection failure). The non-atomic writeProgress truncates-
+                    // then-rewrites every ~500ms during download, so a poll can land
+                    // mid-install on the zero-length file. Skip the render for idle
+                    // (mirrors MainActivity's `"idle" -> {}` branch): keep the prior
+                    // phase label and bar fill instead of flashing the untranslated
+                    // word "idle" and collapsing a held-100 bar to indeterminate for
+                    // one tick. The poll already counted as healthy above.
+                    if (p.phase === 'idle') { return; }
+                    renderProgress(p);
+                    if (p.phase === 'stopping_daemons' || p.phase === 'installing') {
+                        sawTerminalPhase = true;
+                    }
+                    if (p.phase === 'error') {
+                        clearInterval(pollTimer); pollTimer = null;
+                        toast(BYD.i18n.t('update.install_failed', {error: p.error || p.message || BYD.i18n.t('common.unknown')}), 'error');
+                    }
+                }).catch(function () {
+                    consecutiveFailures++;
+                    // After 2 consecutive failures (~3s), assume the daemon is
+                    // dying mid-install and switch to reconnect-watch mode IF we
+                    // already saw stopping_daemons or installing. Otherwise wait
+                    // for 4 failures (~6s) — covers transient network blips
+                    // without false-positive "lost" state on a healthy daemon.
+                    if (consecutiveFailures >= 2 && sawTerminalPhase) {
+                        clearInterval(pollTimer); pollTimer = null;
+                        enterReconnectMode(true);  // install was underway → reconnect = success
+                    } else if (consecutiveFailures >= 4) {
+                        clearInterval(pollTimer); pollTimer = null;
+                        enterReconnectMode(sawTerminalPhase);
+                    }
+                });
         }, 1500);
     }
 
@@ -824,8 +839,16 @@
         if (disc) disc.style.display = 'block';
         var phaseEl = $('updPhase');
         if (phaseEl) phaseEl.textContent = BYD.i18n.t('update.waiting_for_headunit');
+        var msgEl = $('updMsg');
+        if (msgEl) {
+            msgEl.textContent = BYD.i18n.t('update.reconnect_wait_hint') ||
+                'Installing and restarting head unit daemons typically takes 1-3 minutes. No manual car reboot needed — this page will reconnect automatically.';
+        }
         var fillEl = $('updFill');
-        if (fillEl) fillEl.classList.add('indeterminate');
+        if (fillEl) {
+            fillEl.style.background = '';
+            fillEl.classList.add('indeterminate');
+        }
 
         var preInstallVersion = '';
         try { preInstallVersion = localStorage.getItem('upd_preInstallVersion') || ''; } catch (e) {}
@@ -833,6 +856,9 @@
         var attempts = 0;
         var maxAttempts = 60;  // 60 * 5s = 5 minutes
         var hintEl = $('updReconnectHint');
+        if (hintEl) {
+            hintEl.textContent = BYD.i18n.t('update.attempt_of', {n: 1, total: maxAttempts, remaining: maxAttempts * 5});
+        }
 
         if (reconnectTimer) clearInterval(reconnectTimer);
         reconnectTimer = setInterval(function () {
@@ -847,24 +873,12 @@
                     var newV = s.appVersion || '';
                     // The daemon is back online.
                     if (installWasUnderway) {
-                        // Install had started (we saw stopping_daemons/installing)
-                        // and the daemon came back. On the braveheart rolling
-                        // channel a successful in-place update keeps the same
-                        // versionName, so a version compare can't confirm success
-                        // — BUT the daemon's detached install script relaunches
-                        // the daemon on FAILURE too (old APK + phase=error written
-                        // to /api/update/progress), so "reachable again" alone is
-                        // not proof of success. Re-read the progress file once:
-                        // phase=error means the pm install actually failed and we
-                        // must surface it (matching the app's consumeFailedUpdateError
-                        // toast), not falsely report "✅ updated". Anything else
-                        // (idle / install kept polling but progress already cleared)
-                        // falls through to the optimistic success path.
                         clearInterval(reconnectTimer); reconnectTimer = null;
                         fetch('/api/update/progress', { cache: 'no-store' })
                             .then(function (pr) { return pr.ok ? pr.json() : null; })
                             .then(function (p) {
                                 if (p && p.phase === 'error') {
+                                    renderProgress(p);
                                     toast(BYD.i18n.t('update.install_failed', {error: p.error || p.message || BYD.i18n.t('common.unknown')}), 'error');
                                     return;
                                 }
