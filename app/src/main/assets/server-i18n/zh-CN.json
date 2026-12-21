@@ -374,7 +374,7 @@
             "uploading": "⏳ 正在上传 *{0}* 日志…",
             "service_unreachable": "⚠️ 无法连接到日志服务。摄像头守护进程可能未启动，可尝试 `/daemon camera start`。",
             "upload_failed": "⚠️ 日志上传失败: {0}",
-            "upload_success": "✅ *{0}* 日志上传成功。\n\n请将以下代码分享给我们，并附上说明问题经过的备注：\n`{1}`\n\n可通过以下渠道反馈：\n• Discord: {2}\n• GitHub: {3}\n• WhatsApp: {4}\n\n_上传前已移除敏感信息，日志会自动过期。_"
+            "upload_success": "✅ *{0}* 日志上传成功。\n\n请将以下代码分享给我们，并附上说明问题经过的备注：\n`{1}`\n\n可通过以下渠道反馈：\n• GitHub Issues: {2}\n\n_上传前已移除敏感信息，日志会自动过期。_"
         },
         "greeting": {
             "online": "🤖 *驻车哨兵机器人已上线*\n\n后台守护进程已正常运行并就绪。\n发送 /help 可查看支持的所有指令列表。"

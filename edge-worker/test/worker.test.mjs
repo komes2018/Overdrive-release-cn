@@ -702,7 +702,9 @@ test("Stats auth enforces constant-time token check, query redirect cookie, and 
     assert.equal(statsJson.githubDownloads.fpkDownloads, 3);
     assert.equal(statsJson.githubDownloads.byRelease.length, 2);
     assert.match(renderDashboardHtml(), /OverDrive 国内版装车统计看板/);
+    assert.match(renderDashboardHtml(), /数据获取时间/);
     assert.match(renderDashboardHtml(), /GitHub 累计下载/);
+    assert.equal(Number.isNaN(Date.parse(statsJson.generatedAt)), false);
 
     // Verify graceful degradation when GitHub is unavailable and cache is empty
     db._releaseCache.clear();
@@ -718,6 +720,151 @@ test("Stats auth enforces constant-time token check, query redirect cookie, and 
     const degradedJson = await degradedResp.json();
     assert.equal(degradedJson.kpis.todayDau, 1);
     assert.equal(degradedJson.githubDownloads.ok, false);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("GitHub token header and admin /api/cache/releases push and force refresh", async () => {
+  const db = createMockDb();
+  const env = {
+    DB: db,
+    ADMIN_TOKEN: "super-secret-admin-token",
+    GITHUB_TOKEN: "ghp_test_token_123",
+    GITHUB_REPO: "komes2018/Overdrive-release-cn",
+    R2_PUBLIC_BASE_URL: "https://overdrive.komes2018.cloud/dl",
+  };
+  const ctx = { waitUntil(p) { return p; } };
+  const origFetch = globalThis.fetch;
+
+  try {
+    let seenAuth = "";
+    let fetchCalls = 0;
+    let upstreamTag = "v50.2.1-cn-sec";
+    globalThis.fetch = async (_url, init) => {
+      fetchCalls++;
+      seenAuth = init?.headers?.Authorization || "";
+      return new Response(
+        JSON.stringify([
+          {
+            tag_name: "braveheart",
+            name: "Braveheart " + upstreamTag,
+            prerelease: true,
+            draft: false,
+            published_at: "2026-12-21T12:40:47Z",
+            assets: [
+              {
+                name: "Overdrive-braveheart-v50.2.2-cn-sec.apk",
+                size: 97848551,
+                updated_at: "2026-12-21T12:40:47Z",
+                browser_download_url: "https://github.com/komes2018/Overdrive-release-cn/releases/download/braveheart/Overdrive-braveheart-v50.2.2-cn-sec.apk",
+                download_count: 5,
+              },
+            ],
+          },
+        ]),
+        { status: 200, headers: { "Content-Type": "application/json", ETag: '"etag-1"' } },
+      );
+    };
+
+    // Unauthenticated cache refresh must be rejected
+    const unauth = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/api/cache/releases", { method: "POST" }),
+      env,
+      ctx,
+    );
+    assert.equal(unauth.status, 401);
+
+    // Push releases directly into D1 cache (bypasses GitHub fetch)
+    const pushedResp = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/api/cache/releases", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer super-secret-admin-token",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          releases: [
+            {
+              tag_name: "braveheart",
+              name: "OverDrive braveheart-v50.2.2",
+              prerelease: true,
+              draft: false,
+              published_at: "2026-12-21T12:40:47Z",
+              assets: [
+                {
+                  name: "Overdrive-braveheart-v50.2.2-cn-sec.apk",
+                  size: 97848551,
+                  updated_at: "2026-12-21T12:40:47Z",
+                  browser_download_url: "https://github.com/komes2018/Overdrive-release-cn/releases/download/braveheart/Overdrive-braveheart-v50.2.2-cn-sec.apk",
+                  download_count: 1,
+                },
+              ],
+            },
+            { tag_name: "draft-skip", draft: true, assets: [] },
+          ],
+        }),
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(pushedResp.status, 200);
+    const pushedJson = await pushedResp.json();
+    assert.equal(pushedJson.ok, true);
+    assert.equal(pushedJson.mode, "pushed");
+    assert.equal(pushedJson.releaseCount, 1);
+    assert.equal(fetchCalls, 0);
+
+    // Immediately readable from /releases/tags/braveheart with HIT-D1
+    const tagResp = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/releases/tags/braveheart"),
+      env,
+      ctx,
+    );
+    assert.equal(tagResp.status, 200);
+    assert.equal(tagResp.headers.get("X-Cache"), "HIT-D1");
+    const tagJson = await tagResp.json();
+    assert.equal(tagJson.assets[0].name, "Overdrive-braveheart-v50.2.2-cn-sec.apk");
+
+    // Empty body forces upstream refresh even while D1 TTL is still fresh, sending Bearer GITHUB_TOKEN
+    upstreamTag = "v50.2.2-refreshed";
+    const refreshResp = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/api/cache/releases", {
+        method: "POST",
+        headers: { Authorization: "Bearer super-secret-admin-token" },
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(refreshResp.status, 200);
+    const refreshJson = await refreshResp.json();
+    assert.equal(refreshJson.mode, "refreshed");
+    assert.equal(refreshJson.cacheStatus, "MISS");
+    assert.equal(fetchCalls, 1);
+    assert.equal(seenAuth, "Bearer ghp_test_token_123");
+
+    const afterRefresh = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/releases/tags/braveheart"),
+      env,
+      ctx,
+    );
+    assert.equal(afterRefresh.status, 200);
+    assert.equal((await afterRefresh.json()).name, "Braveheart v50.2.2-refreshed");
+
+    // When upstream fails during force refresh, endpoint returns 502 (no silent STALE-D1 fallback)
+    globalThis.fetch = async () => new Response("rate limited", { status: 403 });
+    const failResp = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/api/cache/releases", {
+        method: "POST",
+        headers: { Authorization: "Bearer super-secret-admin-token" },
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(failResp.status, 502);
+    const failJson = await failResp.json();
+    assert.equal(failJson.ok, false);
+    assert.equal(failJson.upstreamStatus, 403);
   } finally {
     globalThis.fetch = origFetch;
   }

@@ -415,7 +415,7 @@
     <string name="settings_update_channel_alpha_desc">The stable release. Every published version is kept — pick any to install (downgrades allowed). Recommended for everyday use.</string>
     <string name="settings_update_channel_braveheart_desc">Bleeding-edge builds, delivered the moment they\'re published. You get new features first, but they may be unstable or buggy. If something breaks, open the Daemons screen, tap a daemon\'s log, choose \"Upload &amp; get a code\", and share the code with us on the community channels.</string>
     <string name="settings_update_channel_save_failed">Could not save the update channel</string>
-    <string name="settings_update_channel_braveheart_toast">Switched to Braveheart. Builds may be unstable — if something breaks, send the daemon log and report it on Discord/GitHub/WhatsApp.</string>
+    <string name="settings_update_channel_braveheart_toast">Switched to Braveheart. Builds may be unstable — if something breaks, send the daemon log and report it on GitHub Issues.</string>
     <!-- Community / report-a-bug links -->
     <string name="toast_storage_permission_required">Storage permission required for recordings</string>
     <string name="toast_url_copied_short">URL copied!</string>
@@ -556,7 +556,7 @@
     <string name="logs_uploading_title">Uploading log…</string>
     <string name="logs_uploading_subtitle">Redacting secrets and sending securely</string>
     <string name="logs_uploaded_title">Log uploaded</string>
-    <string name="logs_uploaded_instructions">Share this code with us, along with a note on what you were doing when it broke. Post it on Discord, GitHub Issues or WhatsApp — links are on the About screen.</string>
+    <string name="logs_uploaded_instructions">Share this code with us, along with a note on what you were doing when it broke. Post it on GitHub Issues — link is on the About screen.</string>
     <string name="logs_uploaded_privacy">Secrets redacted · the log auto-expires</string>
     <string name="logs_copy_code">Copy code</string>
     <string name="logs_done">Done</string>

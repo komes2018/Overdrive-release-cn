@@ -3104,12 +3104,8 @@
         "channel_alpha_desc": "The stable release. Every published version is kept here — pick any to install (downgrades allowed). Recommended for everyday use.",
         "channel_braveheart_desc": "Bleeding-edge builds, delivered the moment they're published. You get new features first, but they may be unstable or buggy. If something breaks, send a daemon log from About → Diagnostics and report it (see below).",
         "report_how": "Hit a bug on Braveheart? Send a daemon log from About → Diagnostics, then share the code with us:",
-        "report_discord": "Discord",
         "report_github": "GitHub Issues",
-        "report_whatsapp": "WhatsApp",
-        "report_discord_url": "https://discord.gg/PZutk9fg4h",
         "report_github_url": "https://github.com/komes2018/Overdrive-release-cn/issues",
-        "report_whatsapp_url": "https://chat.whatsapp.com/HChmriCWgr9KwAtE6OEkiM",
         "catalog_title": "Choose a version",
         "catalog_empty": "No versions published yet.",
         "catalog_retry": "Retry",
@@ -3118,14 +3114,14 @@
         "install_downgrade": "Downgrade",
         "downgrade_note": "This is older than your installed version. Installing it replaces the current build with this one.",
         "switched_to_channel": "Switched to {channel}",
-        "switched_to_braveheart_warn": "Switched to Braveheart. Builds may be unstable — if something breaks, send a daemon log from About → Diagnostics and report it on Discord/GitHub.",
+        "switched_to_braveheart_warn": "Switched to Braveheart. Builds may be unstable — if something breaks, send a daemon log from About → Diagnostics and report it on GitHub Issues.",
         "switch_channel_failed": "Could not switch channel: {error}",
         "notify_available": "Update available: {version}. Open Check for Updates to install.",
         "badge_new": "NEW"
     },
     "logs": {
         "section_title": "Diagnostics",
-        "section_sub": "Hit a bug? Send a daemon's log here — you'll get a short code, then share it with us on Discord, GitHub Issues or WhatsApp and tell us what went wrong.",
+        "section_sub": "Hit a bug? Send a daemon's log here — you'll get a short code, then share it with us on GitHub Issues and tell us what went wrong.",
         "send": "Send",
         "download": "Download",
         "download_all": "Download all",
@@ -3136,7 +3132,7 @@
         "upload_failed": "Upload failed",
         "uploaded_title": "Log uploaded",
         "uploaded_body": "Share this code with the maintainer, along with what you were doing when it broke:",
-        "uploaded_where": "Post it on Discord, GitHub Issues or WhatsApp:",
+        "uploaded_where": "Post it on GitHub Issues:",
         "copy_code": "Copy code"
     },
     "vehicle": {

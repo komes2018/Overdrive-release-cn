@@ -380,6 +380,7 @@ jobs:
               - 裁剪非中英文语言包，仅保留简体中文（`zh-CN`）、繁体中文（`zh-TW`）与英文（`en`）；
               - 将日志定期清理从 `WorkManager` 替换为轻量守护线程定时器（卸掉 Room/SQLite 负担）。
             - **PHEV 驻车耗电显示修复**：修复 PHEV 车型因常量兜底半量程翻转导致的 `9.4 kWh` 异常驻车耗电统计。
+            - **国内社区反馈入口精简**：移除 Web 尝鲜/日志弹窗、原生文案与 Telegram `/sendlog` 中的 Discord 与 WhatsApp 入口，统一收敛为 `GitHub Issues`（并修正残留上游链接）。
 
             ### 🔒 签名与覆盖安装
             - 沿用永久独立车机密钥签名（SHA-256 指纹 `adc52cfa28f7b9ea723f11dae874639eb1bddc6bacadb2daf18a90435dc8e293`），支持直接应用内无损覆盖升级。

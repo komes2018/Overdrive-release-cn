@@ -2863,12 +2863,8 @@
         "channel_alpha_desc": "稳定版本。所有已发布的版本都存储在这里 — 可选择任何版本进行安装（允许降级）。建议日常使用。",
         "channel_braveheart_desc": "前沿尝鲜构建，发布后即刻推送。你可以率先体验新功能，但这些版本可能不稳定或存在缺陷。若出现问题，请从「关于 → 诊断」发送守护进程日志并反馈（见下文）。",
         "report_how": "在 Braveheart 尝鲜版中遇到问题？可从「关于 > 诊断」发送守护进程日志，并将提取码反馈给我们：",
-        "report_discord": "Discord",
         "report_github": "GitHub Issues",
-        "report_whatsapp": "WhatsApp",
-        "report_discord_url": "https://discord.gg/PZutk9fg4h",
         "report_github_url": "https://github.com/komes2018/Overdrive-release-cn/issues",
-        "report_whatsapp_url": "https://chat.whatsapp.com/HChmriCWgr9KwAtE6OEkiM",
         "catalog_title": "选择版本",
         "catalog_empty": "尚未发布任何版本。",
         "catalog_retry": "重试",
@@ -2877,14 +2873,14 @@
         "install_downgrade": "降级",
         "downgrade_note": "此版本低于当前已安装版本，安装后将覆盖当前版本。",
         "switched_to_channel": "已切换至 {channel}",
-        "switched_to_braveheart_warn": "已切换到 Braveheart。构建版本可能不稳定——若出现问题，请从关于 → 诊断发送守护进程日志，并在 Discord/GitHub 上反馈。",
+        "switched_to_braveheart_warn": "已切换到 Braveheart。构建版本可能不稳定——若出现问题，请从关于 → 诊断发送守护进程日志，并在 GitHub Issues 上反馈。",
         "switch_channel_failed": "无法切换更新通道：{error}",
         "notify_available": "有可用的更新：{version}。开启“检查更新”以安装。",
         "badge_new": "新版本"
     },
     "logs": {
         "section_title": "诊断",
-        "section_sub": "遇到问题？在此上传守护进程的日志 — 你将获得一个简短的提取码，然后在 Discord、GitHub Issues 或 WhatsApp 上把它分享给我们，并说明出现了什么问题。",
+        "section_sub": "遇到问题？在此上传守护进程的日志 — 你将获得一个简短的提取码，然后在 GitHub Issues 上把它分享给我们，并说明出现了什么问题。",
         "send": "发送",
         "download": "下载",
         "download_all": "全部下载",
@@ -2895,7 +2891,7 @@
         "upload_failed": "上传失败",
         "uploaded_title": "日志已上传",
         "uploaded_body": "将此提取码分享给维护者，并说明发生问题时你正在执行的操作：",
-        "uploaded_where": "在 Discord、GitHub Issues 或 WhatsApp 上发布：",
+        "uploaded_where": "在 GitHub Issues 上反馈：",
         "copy_code": "复制提取码"
     },
     "vehicle": {

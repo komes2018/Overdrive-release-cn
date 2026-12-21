@@ -2053,12 +2053,8 @@
         "channel_alpha_desc": "穩定版本。所有已發布的版本都儲存在這裡 — 可選擇任何版本進行安裝（允許降級）。建議日常使用。",
         "channel_braveheart_desc": "最尖端的版本，一發布即送達。你會最先取得新功能，但可能不穩定或有錯誤。若發生問題，請從 About → Diagnostics 傳送 daemon 記錄並回報（見下方）。",
         "report_how": "在 Braveheart 上遇到錯誤？請從 About → Diagnostics 傳送 daemon 記錄，再將代碼分享給我們：",
-        "report_discord": "Discord",
         "report_github": "GitHub Issues",
-        "report_whatsapp": "WhatsApp",
-        "report_discord_url": "https://discord.gg/PZutk9fg4h",
         "report_github_url": "https://github.com/komes2018/Overdrive-release-cn/issues",
-        "report_whatsapp_url": "https://chat.whatsapp.com/HChmriCWgr9KwAtE6OEkiM",
         "catalog_title": "選擇版本",
         "catalog_empty": "尚未發布任何版本。",
         "catalog_retry": "重試",
@@ -2067,14 +2063,14 @@
         "install_downgrade": "降級",
         "downgrade_note": "此版本比您已安裝的版本舊。安裝此版本將會取代目前的版本。",
         "switched_to_channel": "已切換至 {channel}",
-        "switched_to_braveheart_warn": "已切換至 Braveheart。版本可能不穩定 — 若發生問題，請從 About → Diagnostics 傳送 daemon 記錄並在 Discord/GitHub 回報。",
+        "switched_to_braveheart_warn": "已切換至 Braveheart。版本可能不穩定 — 若發生問題，請從關於 → 診斷傳送守護程式日誌並在 GitHub Issues 回報。",
         "switch_channel_failed": "無法切換頻道：{error}",
         "notify_available": "有可用的更新：{version}。開啟「檢查更新」以安裝。",
         "badge_new": "新功能"
     },
     "logs": {
         "section_title": "診斷",
-        "section_sub": "遇到錯誤？在此傳送守護程式日誌 — 您將會收到一個簡短代碼，然後在 Discord、GitHub Issues 或 WhatsApp 上與我們分享，並告知我們發生了什麼問題。",
+        "section_sub": "遇到錯誤？在此傳送守護程式日誌 — 您將會收到一個簡短代碼，然後在 GitHub Issues 上與我們分享，並告知我們發生了什麼問題。",
         "send": "傳送",
         "download": "下載",
         "download_all": "全部下載",
@@ -2085,7 +2081,7 @@
         "upload_failed": "上傳失敗",
         "uploaded_title": "日誌已上傳",
         "uploaded_body": "與維護者分享此代碼，並說明發生問題時您正在做什麼：",
-        "uploaded_where": "在 Discord、GitHub Issues 或 WhatsApp 上發布：",
+        "uploaded_where": "在 GitHub Issues 上回報：",
         "copy_code": "複製代碼"
     },
     "vehicle": {

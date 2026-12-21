@@ -339,11 +339,15 @@ async function recordUpdateCheck(db, day, endpoint) {
   }
 }
 
-async function fetchGithubJson(url, etag, fetchImpl = fetch) {
+async function fetchGithubJson(url, etag, fetchImpl = fetch, githubToken = "") {
   const headers = {
     Accept: "application/vnd.github+json",
     "User-Agent": "Overdrive-Edge/1.0",
   };
+  const token = typeof githubToken === "string" ? githubToken.trim() : "";
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   if (etag) {
     headers["If-None-Match"] = etag;
   }
@@ -422,12 +426,14 @@ export function summarizeGithubDownloads(releases) {
 async function getCachedReleases(env, nowMs = Date.now(), fetchImpl = fetch, options = {}) {
   const repo = (env.GITHUB_REPO || DEFAULT_GITHUB_REPO).trim();
   const r2Base = env.R2_PUBLIC_BASE_URL || "";
+  const githubToken = typeof env.GITHUB_TOKEN === "string" ? env.GITHUB_TOKEN : "";
   const requireDownloadCount = Boolean(options?.requireDownloadCount);
+  const forceRefresh = Boolean(options?.forceRefresh);
   const cacheKey = "releases_list";
   const row = await readCacheRow(env.DB, cacheKey);
   let cachedHasDownloadCounts = false;
 
-  if (row && row.body) {
+  if (!forceRefresh && row && row.body) {
     try {
       const parsed = JSON.parse(row.body);
       cachedHasDownloadCounts = releaseListHasDownloadCounts(parsed);
@@ -447,9 +453,11 @@ async function getCachedReleases(env, nowMs = Date.now(), fetchImpl = fetch, opt
   }
 
   const upstreamUrl = `https://api.github.com/repos/${repo}/releases?per_page=100`;
-  const sendEtag = !requireDownloadCount || cachedHasDownloadCounts ? row?.etag || "" : "";
+  const sendEtag = !forceRefresh && (!requireDownloadCount || cachedHasDownloadCounts) ? row?.etag || "" : "";
+  let upstreamStatus = 0;
   try {
-    const resp = await fetchGithubJson(upstreamUrl, sendEtag, fetchImpl);
+    const resp = await fetchGithubJson(upstreamUrl, sendEtag, fetchImpl, githubToken);
+    upstreamStatus = resp.status;
     if (resp.status === 304 && row?.body) {
       await writeCacheRow(env.DB, cacheKey, row.body, row.etag || "", nowMs);
       const parsed = JSON.parse(row.body);
@@ -473,10 +481,10 @@ async function getCachedReleases(env, nowMs = Date.now(), fetchImpl = fetch, opt
       };
     }
   } catch {
-    // Fall back to stale D1 cache if available
+    // Fall back to stale D1 cache if available (unless forceRefresh)
   }
 
-  if (row && row.body) {
+  if (!forceRefresh && row && row.body) {
     try {
       const parsed = JSON.parse(row.body);
       return {
@@ -489,7 +497,7 @@ async function getCachedReleases(env, nowMs = Date.now(), fetchImpl = fetch, opt
     }
   }
 
-  return { ok: false, status: 502, error: "Upstream GitHub releases unavailable" };
+  return { ok: false, status: 502, error: "Upstream GitHub releases unavailable", upstreamStatus };
 }
 
 async function getCachedTagRelease(tag, env, nowMs = Date.now(), fetchImpl = fetch) {
@@ -511,6 +519,7 @@ async function getCachedTagRelease(tag, env, nowMs = Date.now(), fetchImpl = fet
 
   const repo = (env.GITHUB_REPO || DEFAULT_GITHUB_REPO).trim();
   const r2Base = env.R2_PUBLIC_BASE_URL || "";
+  const githubToken = typeof env.GITHUB_TOKEN === "string" ? env.GITHUB_TOKEN : "";
   const cacheKey = `tag:${tag}`;
   const row = await readCacheRow(env.DB, cacheKey);
 
@@ -528,7 +537,7 @@ async function getCachedTagRelease(tag, env, nowMs = Date.now(), fetchImpl = fet
 
   const upstreamUrl = `https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`;
   try {
-    const resp = await fetchGithubJson(upstreamUrl, row?.etag || "", fetchImpl);
+    const resp = await fetchGithubJson(upstreamUrl, row?.etag || "", fetchImpl, githubToken);
     if (resp.status === 304 && row?.body) {
       await writeCacheRow(env.DB, cacheKey, row.body, row.etag || "", nowMs);
       return {
@@ -962,6 +971,15 @@ export function renderDashboardHtml() {
     function esc(s) {
       return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     }
+    function formatFetchTime(iso) {
+      if (!iso) return '—';
+      const dt = new Date(iso);
+      if (Number.isNaN(dt.getTime())) return String(iso);
+      const pad = (n) => String(n).padStart(2, '0');
+      const bj = new Date(dt.getTime() + 8 * 3600 * 1000);
+      return bj.getUTCFullYear() + '-' + pad(bj.getUTCMonth() + 1) + '-' + pad(bj.getUTCDate()) +
+        ' ' + pad(bj.getUTCHours()) + ':' + pad(bj.getUTCMinutes()) + ':' + pad(bj.getUTCSeconds()) + ' (UTC+8)';
+    }
     function setDays(d) {
       currentDays = d;
       document.querySelectorAll('[data-days]').forEach((b) => {
@@ -1072,7 +1090,8 @@ export function renderDashboardHtml() {
       document.getElementById('kMau').textContent = d.kpis.mau30;
       document.getElementById('kTotal').textContent = d.kpis.totalUniqueInstalls;
       document.getElementById('kChecks').textContent = d.kpis.todayUpdateChecks;
-      document.getElementById('metaLine').textContent = '统计日期 (UTC): ' + d.today + ' · 窗口: 近 ' + d.windowDays + ' 天';
+      document.getElementById('metaLine').textContent =
+        '统计日期 (UTC): ' + d.today + ' · 数据获取时间: ' + formatFetchTime(d.generatedAt) + ' · 窗口: 近 ' + d.windowDays + ' 天';
       document.getElementById('footUpdated').textContent = '生成时间: ' + d.generatedAt;
       renderTrend(d.dailyTrend);
       renderBars('listVer', d.byVersion);
@@ -1346,6 +1365,67 @@ export default {
           "Cache-Control": "no-store",
         },
       });
+    }
+
+    if (path === "/api/cache/releases" && method === "POST") {
+      const auth = await handleStatsAuth(request, env);
+      if (!auth.authorized) {
+        return jsonResponse({ error: auth.reason }, auth.status, {
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+        });
+      }
+      if (!env.DB) {
+        return jsonResponse({ error: "D1 binding missing" }, 500, { "Cache-Control": "no-store" });
+      }
+      const rawText = (await request.text()).trim();
+      if (rawText) {
+        let parsed;
+        try {
+          parsed = JSON.parse(rawText);
+        } catch {
+          return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400, { "Cache-Control": "no-store" });
+        }
+        if (parsed && Array.isArray(parsed.releases) && parsed.releases.length > 0) {
+          const sanitized = parsed.releases
+            .filter((r) => r && !r.draft)
+            .map((r) => sanitizeRelease(r, ""));
+          await writeCacheRow(env.DB, "releases_list", JSON.stringify(sanitized), "", Date.now());
+          return jsonResponse(
+            {
+              ok: true,
+              mode: "pushed",
+              releaseCount: sanitized.length,
+              tags: sanitized.map((r) => r.tag_name),
+            },
+            200,
+            { "Cache-Control": "no-store" },
+          );
+        }
+      }
+      const refreshed = await getCachedReleases(env, Date.now(), fetch, { forceRefresh: true });
+      if (!refreshed.ok) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: refreshed.error,
+            upstreamStatus: refreshed.upstreamStatus || 0,
+          },
+          502,
+          { "Cache-Control": "no-store" },
+        );
+      }
+      return jsonResponse(
+        {
+          ok: true,
+          mode: "refreshed",
+          cacheStatus: refreshed.cacheStatus,
+          releaseCount: refreshed.releases.length,
+          tags: refreshed.releases.map((r) => r.tag_name),
+        },
+        200,
+        { "Cache-Control": "no-store" },
+      );
     }
 
     if (path === "/api/stats" && method === "GET") {

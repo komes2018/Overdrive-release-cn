@@ -487,9 +487,7 @@
     <string name="settings_update_channel_braveheart_desc">尝鲜预览通道：一旦发布立即推送。你可以抢先体验最新功能，但可能不够稳定。若遇到异常，可在“守护进程”页面点击日志，选择“上传并获取代码”，并在社区交流群中反馈给开发者。</string>
     <string name="settings_update_channel_save_failed">保存更新通道失败</string>
     <string name="settings_update_channel_braveheart_toast">已切换至尝鲜通道 (Braveheart)。此通道版本可能不够稳定 — 若遇到故障，请提交运行日志反馈。</string>
-    <string name="community_discord_url" translatable="false">https://discord.gg/PZutk9fg4h</string>
     <string name="community_github_issues_url" translatable="false">https://github.com/komes2018/Overdrive-release-cn/issues</string>
-    <string name="community_whatsapp_url" translatable="false">https://chat.whatsapp.com/HChmriCWgr9KwAtE6OEkiM</string>
     <string name="toast_storage_permission_required">保存录像需要存储权限</string>
     <string name="toast_url_copied_short">链接已复制</string>
     <string name="toast_camera_set_to_auto">摄像头设置为自动</string>
@@ -626,7 +624,7 @@
     <string name="logs_uploading_title">正在上传日志…</string>
     <string name="logs_uploading_subtitle">正在隐藏机密信息并安全发送</string>
     <string name="logs_uploaded_title">日志已上传</string>
-    <string name="logs_uploaded_instructions">请将此提取码发给我们，并附上出问题时你正在进行的操作。可发至 Discord、GitHub Issues 或 WhatsApp — 相关链接见“关于”页面。</string>
+    <string name="logs_uploaded_instructions">请将此提取码发给我们，并附上出问题时你正在进行的操作。可发至 GitHub Issues — 相关链接见“关于”页面。</string>
     <string name="logs_uploaded_privacy">敏感信息已脱敏 · 日志将自动过期</string>
     <string name="logs_copy_code">复制提取码</string>
     <string name="logs_done">完成</string>

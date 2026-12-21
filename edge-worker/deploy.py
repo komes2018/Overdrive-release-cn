@@ -175,10 +175,10 @@ def upload_worker(token: str, account_id: str, db_uuid: str) -> None:
     print(f"Uploaded Worker script: {WORKER_NAME}")
 
 
-def upload_admin_secret(token: str, account_id: str, admin_token: str) -> None:
+def upload_worker_secret(token: str, account_id: str, secret_name: str, secret_value: str) -> None:
     payload = json.dumps({
-        "name": "ADMIN_TOKEN",
-        "text": admin_token,
+        "name": secret_name,
+        "text": secret_value,
         "type": "secret_text",
     }).encode("utf-8")
     st, res = cf_request(
@@ -188,8 +188,12 @@ def upload_admin_secret(token: str, account_id: str, admin_token: str) -> None:
         body=payload,
     )
     if st not in (200, 201) or not res.get("success"):
-        raise SystemExit(f"Secret upload failed (HTTP {st}): {res.get('errors')}")
-    print("Bound Worker secret: ADMIN_TOKEN")
+        raise SystemExit(f"Secret upload failed for {secret_name} (HTTP {st}): {res.get('errors')}")
+    print(f"Bound Worker secret: {secret_name}")
+
+
+def upload_admin_secret(token: str, account_id: str, admin_token: str) -> None:
+    upload_worker_secret(token, account_id, "ADMIN_TOKEN", admin_token)
 
 
 def bind_custom_domain(token: str, account_id: str, zone_id: str) -> None:
@@ -231,6 +235,9 @@ def main() -> None:
     apply_schema(api_token, account_id, db_uuid)
     upload_worker(api_token, account_id, db_uuid)
     upload_admin_secret(api_token, account_id, admin_token)
+    github_token = cf_env.get("GITHUB_TOKEN", "").strip()
+    if github_token:
+        upload_worker_secret(api_token, account_id, "GITHUB_TOKEN", github_token)
     bind_custom_domain(api_token, account_id, zone_id)
 
 

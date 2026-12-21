@@ -419,7 +419,7 @@
     <string name="settings_update_channel_alpha_desc">穩定版本。所有已發佈的版本都會保留 — 可選擇任何版本安裝（允許降級）。建議日常使用。</string>
     <string name="settings_update_channel_braveheart_desc">最前瞻的版本，發佈後立即提供。您將搶先體驗新功能，但它們可能不穩定或存在錯誤。如果發生問題，請開啟「守護程式」畫面，點擊守護程式的日誌，選擇「上傳並取得代碼」，然後在社群頻道上與我們分享代碼。</string>
     <string name="settings_update_channel_save_failed">無法儲存更新頻道</string>
-    <string name="settings_update_channel_braveheart_toast">已切換至 Braveheart。版本可能不穩定 — 如果發生問題，請傳送守護程式日誌並在 Discord/GitHub/WhatsApp 上回報。</string>
+    <string name="settings_update_channel_braveheart_toast">已切換至 Braveheart。版本可能不穩定 — 如果發生問題，請傳送守護程式日誌並在 GitHub Issues 上回報。</string>
     <!-- Community / report-a-bug links -->
     <string name="toast_storage_permission_required">需要存儲許可,</string>
     <string name="toast_url_copied_short">這就是 URL複製!</string>
@@ -560,7 +560,7 @@
     <string name="logs_uploading_title">正在上傳日誌…</string>
     <string name="logs_uploading_subtitle">正在隱藏機密資訊並安全傳送</string>
     <string name="logs_uploaded_title">日誌已上傳</string>
-    <string name="logs_uploaded_instructions">請與我們分享此代碼，並附註發生問題時您正在進行的操作。將其發佈到 Discord、GitHub Issues 或 WhatsApp — 連結位於「關於」畫面。</string>
+    <string name="logs_uploaded_instructions">請與我們分享此代碼，並附註發生問題時您正在進行的操作。將其發佈到 GitHub Issues — 連結位於「關於」畫面。</string>
     <string name="logs_uploaded_privacy">已遮蔽機密 · 記錄會自動過期</string>
     <string name="logs_copy_code">複製代碼</string>
     <string name="logs_done">完成</string>
