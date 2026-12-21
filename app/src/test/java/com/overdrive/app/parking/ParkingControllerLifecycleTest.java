@@ -957,6 +957,26 @@ public class ParkingControllerLifecycleTest {
     }
 
     @Test
+    public void liveEnergyFallsBackToSocWhenBmsDeltaContradictsSoc() throws Exception {
+        startEnabled();
+        env.soc = 88; env.remainKwh = 18.80; env.nominalKwh = 18.3;
+        ParkingHooks.onAccOff(1);
+        await(() -> controller.currentSession() != null, 3000);
+        ParkingSession s = controller.currentSession();
+
+        // Simulate post-restart half-scale flip: 18.80 → 9.40 while SoC only moved -1%.
+        env.soc = 87; env.remainKwh = 9.40;
+        JSONObject live = controller.liveEnergyJson(s);
+        assertNotNull(live);
+        assertTrue(live.getBoolean("live"));
+        assertTrue(live.getBoolean("measurable"));
+        assertFalse(live.getBoolean("charged"));
+        assertEquals("soc", live.getString("source"));
+        assertEquals(-0.183, live.getDouble("kwh"), 1e-6);
+        assertEquals(-1.0, live.getDouble("socDelta"), 1e-9);
+    }
+
+    @Test
     public void signageQueueSkipsTheLiveSession() throws Exception {
         source.set("endTrigger", "drive_away");
         startEnabled();

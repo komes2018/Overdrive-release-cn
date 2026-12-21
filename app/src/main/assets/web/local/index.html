@@ -1729,7 +1729,8 @@
                 var percent = (-soc).toFixed(1) + '%';
                 var kwh = reading.deltaKwh;
                 var hasKwh = typeof kwh === 'number' && isFinite(kwh)
-                    && kwh < 0 && kwh > -500;
+                    && kwh < 0 && kwh > -500
+                    && (-kwh) <= (Math.abs(soc) + 2.5) * 2.0;
                 var key = hasKwh
                     ? 'dashboard.parked_drain_kwh' : 'dashboard.parked_drain';
                 var vars = { soc: percent };

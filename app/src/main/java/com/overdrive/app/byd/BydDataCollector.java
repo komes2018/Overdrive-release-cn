@@ -293,6 +293,15 @@ public class BydDataCollector {
     private volatile long lastPhevEnergyDiagMs = 0;
     private static final long PHEV_ENERGY_DIAG_INTERVAL_MS = 60_000;
 
+    // Tracks whether BodyworkDevice.getBatteryPowerHEV() is stuck on a constant
+    // firmware stub (e.g. always 9.40 across 49%-97% SOC). Reset whenever the
+    // raw value actually moves.
+    private double phevHevAnchorVal = Double.NaN;
+    private double phevHevAnchorSoc = Double.NaN;
+    private boolean phevHevFrozen = false;
+    private static final double PHEV_HEV_MOVE_EPS_KWH = 0.05;
+    private static final double PHEV_HEV_FROZEN_SOC_SWING_PCT = 5.0;
+
     private final List<String> availableDevices = new ArrayList<>();
     private final List<String> unavailableDevices = new ArrayList<>();
 
@@ -4528,6 +4537,35 @@ public class BydDataCollector {
         return impliedCapacity >= 10.0 && impliedCapacity <= 130.0;
     }
 
+    static boolean isPhevHevFrozenTransition(double anchorVal, double anchorSoc,
+                                             boolean wasFrozen,
+                                             double rawVal, double socPercent) {
+        if (!Double.isFinite(rawVal) || !Double.isFinite(socPercent) || socPercent <= 5.0) {
+            return wasFrozen;
+        }
+        if (!Double.isFinite(anchorVal) || !Double.isFinite(anchorSoc)
+                || Math.abs(rawVal - anchorVal) >= PHEV_HEV_MOVE_EPS_KWH) {
+            return false;
+        }
+        return wasFrozen || Math.abs(socPercent - anchorSoc) >= PHEV_HEV_FROZEN_SOC_SWING_PCT;
+    }
+
+    private boolean updateAndIsPhevHevFrozen(double rawVal, double socPercent) {
+        if (!Double.isFinite(rawVal) || !Double.isFinite(socPercent) || socPercent <= 5.0) {
+            return phevHevFrozen;
+        }
+        if (!Double.isFinite(phevHevAnchorVal) || !Double.isFinite(phevHevAnchorSoc)
+                || Math.abs(rawVal - phevHevAnchorVal) >= PHEV_HEV_MOVE_EPS_KWH) {
+            phevHevAnchorVal = rawVal;
+            phevHevAnchorSoc = socPercent;
+            phevHevFrozen = false;
+            return false;
+        }
+        phevHevFrozen = isPhevHevFrozenTransition(
+                phevHevAnchorVal, phevHevAnchorSoc, phevHevFrozen, rawVal, socPercent);
+        return phevHevFrozen;
+    }
+
     private void collectBodywork(BydVehicleData.Builder b) {
         if (bodyworkDevice == null) return;
         try {
@@ -4614,17 +4652,30 @@ public class BydDataCollector {
                             // doubled.
                             b.socHevPercent(hevVal);
                             double soc = b.socPercent;
-                            boolean looksLikeSocPercent = !Double.isNaN(soc)
-                                    && soc > 0 && Math.abs(hevVal - soc) < 3.0;
-                            double hevKwh = phevGrossRemainKwh(hevVal, soc, false);
-                            if (!looksLikeSocPercent && !Double.isNaN(hevKwh)
-                                    && hevKwh > 1 && hevKwh < 120) {
-                                phevHevKwh = hevKwh;
-                                phevHevKwhUsable = true;
-                            } else if (looksLikeSocPercent) {
-                                logger.debug("getBatteryPowerHEV returned " +
-                                    String.format("%.1f", hevVal) + " ≈ SOC " +
-                                    String.format("%.1f", soc) + "% — treating as SOC%, not kWh");
+                            // Defer until SOC is available so both the SOC-mimic check and
+                            // the nominal/frame resolver can run; seeding on a cold boot
+                            // (SOC=NaN, nominal=0) latches an unvalidated raw value.
+                            if (Double.isNaN(soc) || soc <= 5) {
+                                logger.debug("getBatteryPowerHEV " +
+                                    String.format("%.1f", hevVal) + " held on PHEV — no SOC "
+                                    + "yet to validate against; deferring one poll");
+                            } else if (updateAndIsPhevHevFrozen(hevVal, soc)) {
+                                logger.debug("getBatteryPowerHEV rejected: constant " +
+                                    String.format("%.1f", hevVal) + " across SOC swing (anchor " +
+                                    String.format("%.1f", phevHevAnchorSoc) + "% → " +
+                                    String.format("%.1f", soc) + "%) — frozen firmware stub");
+                            } else {
+                                boolean looksLikeSocPercent = Math.abs(hevVal - soc) < 3.0;
+                                double hevKwh = phevGrossRemainKwh(hevVal, soc, false);
+                                if (!looksLikeSocPercent && !Double.isNaN(hevKwh)
+                                        && hevKwh > 1 && hevKwh < 120) {
+                                    phevHevKwh = hevKwh;
+                                    phevHevKwhUsable = true;
+                                } else if (looksLikeSocPercent) {
+                                    logger.debug("getBatteryPowerHEV returned " +
+                                        String.format("%.1f", hevVal) + " ≈ SOC " +
+                                        String.format("%.1f", soc) + "% — treating as SOC%, not kWh");
+                                }
                             }
                         }
                     }

@@ -1532,6 +1532,20 @@ public class BydDataCollectorChargingPublicationTest {
     }
 
     @Test
+    public void phevHevFrozenStubDetectedAcrossSocSwingAndResetsOnMove() {
+        assertFalse(BydDataCollector.isPhevHevFrozenTransition(
+                9.4, 54.0, false, 9.4, 50.0));
+        assertTrue(BydDataCollector.isPhevHevFrozenTransition(
+                9.4, 54.0, false, 9.4, 49.0));
+        assertTrue(BydDataCollector.isPhevHevFrozenTransition(
+                9.4, 88.0, true, 9.4, 87.0));
+        assertTrue(BydDataCollector.isPhevHevFrozenTransition(
+                9.4, 88.0, true, 9.4, Double.NaN));
+        assertFalse(BydDataCollector.isPhevHevFrozenTransition(
+                9.4, 54.0, true, 9.2, 49.0));
+    }
+
+    @Test
     public void bevRemainEnergyRejectsCapturedOscillatingFrames() {
         assertFalse(BydDataCollector.isPlausibleBevRemainKwh(
                 4.6, 24.0, 82.5));

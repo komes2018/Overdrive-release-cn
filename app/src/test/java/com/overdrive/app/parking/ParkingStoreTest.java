@@ -137,6 +137,31 @@ public class ParkingStoreTest {
     }
 
     @Test
+    public void implausibleBmsDeltaFallsBackToSocEstimate() throws Exception {
+        // Exact field repro: 18.80 → 9.40 kWh across a 1% drop on an 18.3 kWh pack.
+        ParkingSession flipped = session("park_flipped", 1_000L);
+        flipped.startSocPercent = 88.0;
+        flipped.endSocPercent = 87.0;
+        flipped.startRemainKwh = 18.80;
+        flipped.endRemainKwh = 9.40;
+        flipped.energyEstKwh = 0.18;
+        assertFalse(flipped.hasTrustedKwhBookends());
+        assertEquals(ParkingSession.ENERGY_SRC_SOC, flipped.energySource());
+        assertEquals(-0.18, flipped.energyDeltaKwh(), 1e-9);
+        assertTrue(flipped.hasMeasurableEnergyChange());
+        org.json.JSONObject energy = flipped.toJson().getJSONObject("energy");
+        assertEquals("soc", energy.getString("source"));
+        assertEquals(-0.18, energy.getDouble("kwh"), 1e-9);
+
+        // No-capacity fallback ceiling still rejects -9.4 kWh across -1% SoC.
+        assertFalse(ParkingSession.isKwhDeltaConsistentWithSoc(-9.4, -1.0, Double.NaN));
+        // Opposite sign beyond rounding noise is rejected.
+        assertFalse(ParkingSession.isKwhDeltaConsistentWithSoc(0.5, -1.0, 0.18));
+        // Flat SoC gauge with normal 1.24 kWh drain on an 82.5 kWh pack stays trusted.
+        assertTrue(ParkingSession.isKwhDeltaConsistentWithSoc(-1.24, 0.0, 0.8256));
+    }
+
+    @Test
     public void openAndLatestSessionQueries() {
         assertNull(store.getOpenSession());
         assertNull(store.getLatestSession());

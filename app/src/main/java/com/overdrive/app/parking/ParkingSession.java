@@ -132,12 +132,54 @@ public final class ParkingSession {
     }
 
     /**
+     * Cross-check a BMS remaining-energy delta against the SoC delta so a
+     * frozen or half-scale-flipped HAL reading (e.g. 18.80 → 9.40 kWh across a
+     * 1% SoC drop) never masquerades as real consumption.
+     *
+     * @param kwhDelta      signed BMS delta (end − start), kWh
+     * @param socDelta      signed SoC delta (end − start), percentage points
+     * @param kwhPerPercent usable kWh per 1% SoC (NaN/≤0 when pack capacity is unknown)
+     */
+    public static boolean isKwhDeltaConsistentWithSoc(double kwhDelta, double socDelta,
+                                                      double kwhPerPercent) {
+        if (!Double.isFinite(kwhDelta)) return false;
+        if (!Double.isFinite(socDelta)) return true;
+        double absKwh = Math.abs(kwhDelta);
+        double absSoc = Math.abs(socDelta);
+        boolean hasCap = Double.isFinite(kwhPerPercent) && kwhPerPercent > 0.0;
+        // Opposite sign beyond rounding noise contradicts the SoC gauge.
+        if (absSoc >= MIN_SOC_DELTA_PERCENT && kwhDelta * socDelta < 0.0
+                && absKwh > Math.max(MIN_ENERGY_KWH, 0.5 * (hasCap ? kwhPerPercent : 1.0))) {
+            return false;
+        }
+        // Allow whole-percent quantization slack (2.5% SoC). With a known pack
+        // capacity add 1.5× headroom; without one cap at 2.0 kWh/% (200 kWh pack).
+        double maxAllowed = hasCap
+                ? (absSoc + 2.5) * kwhPerPercent * 1.5
+                : (absSoc + 2.5) * 2.0;
+        return absKwh <= maxAllowed;
+    }
+
+    /**
+     * Whether BMS bookends are present AND consistent with the SoC change (when
+     * SoC bookends are also present).
+     */
+    public boolean hasTrustedKwhBookends() {
+        if (!hasKwhBookends()) return false;
+        if (!hasSocBookends()) return true;
+        double socDelta = socDeltaPercent();
+        double kwhPerPercent = (!Double.isNaN(energyEstKwh) && Math.abs(socDelta) >= MIN_SOC_DELTA_PERCENT)
+                ? (energyEstKwh / Math.abs(socDelta)) : Double.NaN;
+        return isKwhDeltaConsistentWithSoc(endRemainKwh - startRemainKwh, socDelta, kwhPerPercent);
+    }
+
+    /**
      * Signed net energy change across the park, kWh (end − start: negative =
-     * consumed, positive = charged). BMS pair first; else the SoC estimate with
-     * the SoC delta's sign; NaN when neither can answer.
+     * consumed, positive = charged). Trusted BMS pair first; else the SoC
+     * estimate with the SoC delta's sign; NaN when neither can answer.
      */
     public double energyDeltaKwh() {
-        if (hasKwhBookends()) return endRemainKwh - startRemainKwh;
+        if (hasTrustedKwhBookends()) return endRemainKwh - startRemainKwh;
         double soc = socDeltaPercent();
         if (!Double.isNaN(energyEstKwh) && !Double.isNaN(soc) && soc != 0) {
             return Math.signum(soc) * energyEstKwh;
@@ -147,18 +189,19 @@ public final class ParkingSession {
 
     /** {@link #ENERGY_SRC_BMS}, {@link #ENERGY_SRC_SOC}, or null when no energy figure exists. */
     public String energySource() {
-        if (hasKwhBookends()) return ENERGY_SRC_BMS;
+        if (hasTrustedKwhBookends()) return ENERGY_SRC_BMS;
         if (!Double.isNaN(energyEstKwh) && hasSocBookends()) return ENERGY_SRC_SOC;
         return null;
     }
 
     /**
      * Whether the change is above the source's noise floor and worth showing:
-     * a BMS delta beats {@link #MIN_ENERGY_KWH}; a SoC-only delta beats one
-     * quantization step. A flat reading is hidden rather than shown as "0".
+     * a trusted BMS delta beats {@link #MIN_ENERGY_KWH}; a SoC-only (or
+     * fallback) delta beats one quantization step. A flat reading is hidden
+     * rather than shown as "0".
      */
     public boolean hasMeasurableEnergyChange() {
-        if (hasKwhBookends()) return Math.abs(endRemainKwh - startRemainKwh) >= MIN_ENERGY_KWH;
+        if (hasTrustedKwhBookends()) return Math.abs(endRemainKwh - startRemainKwh) >= MIN_ENERGY_KWH;
         double soc = socDeltaPercent();
         return !Double.isNaN(soc) && Math.abs(soc) >= MIN_SOC_DELTA_PERCENT;
     }

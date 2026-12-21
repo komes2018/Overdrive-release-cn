@@ -322,9 +322,26 @@ public final class ParkingDrainTracker {
             }
         }
 
-        // 动力电量度数 (kWh) 及平均时耗
+        // 动力电量度数 (kWh) 及平均时耗（与 SOC 变化量交叉校验，剔除卡死/半量程翻转假值）
         double hours = durationMs / 3600000.0;
-        if (!Double.isNaN(startKwh) && !Double.isNaN(endKwh) && startKwh > 0 && endKwh > 0) {
+        boolean hasSocPair = !Double.isNaN(startSoc) && !Double.isNaN(endSoc) && startSoc > 0 && endSoc > 0;
+        double kwhPerPercent = Double.NaN;
+        try {
+            com.overdrive.app.abrp.SohEstimator soh =
+                    com.overdrive.app.monitor.SocHistoryDatabase.getInstance().getSohEstimator();
+            com.overdrive.app.abrp.SohEstimator.CapacitySohSnapshot cap =
+                    soh != null ? soh.getCapacitySohSnapshot() : null;
+            if (cap != null && cap.getNominalCapacityKwh() > 0) {
+                kwhPerPercent = com.overdrive.app.charging.SessionEnergyResolver.socEstimateKwh(
+                        1.0, cap.getNominalCapacityKwh(),
+                        cap.hasDisplaySoh() ? cap.getDisplaySoh() : Double.NaN);
+            }
+        } catch (Throwable ignored) {}
+        boolean hasTrustedKwhPair = !Double.isNaN(startKwh) && !Double.isNaN(endKwh)
+                && startKwh > 0 && endKwh > 0
+                && (!hasSocPair || ParkingSession.isKwhDeltaConsistentWithSoc(
+                        endKwh - startKwh, endSoc - startSoc, kwhPerPercent));
+        if (hasTrustedKwhPair) {
             double kwhDiff = startKwh - endKwh;
             if (kwhDiff > 0) {
                 sb.append("\n• 消耗电量：").append(String.format(Locale.CHINA, "%.2f kWh", kwhDiff));
@@ -334,11 +351,12 @@ public final class ParkingDrainTracker {
             } else if (kwhDiff < 0) {
                 sb.append("\n• 充入电量：").append(String.format(Locale.CHINA, "%.2f kWh", -kwhDiff));
             }
-        } else if (!Double.isNaN(startSoc) && !Double.isNaN(endSoc) && startSoc > 0 && endSoc > 0) {
+        } else if (hasSocPair) {
             double socDiff = startSoc - endSoc;
             if (socDiff > 0) {
-                // 基于典型比亚迪 PHEV/EV 电池估算消耗 (默认参考 18.3 kWh 或标称)
-                double estKwh = socDiff * 0.183;
+                // 基于标称容量（未知时回退 18.3 kWh）估算消耗
+                double unitKwh = Double.isFinite(kwhPerPercent) && kwhPerPercent > 0 ? kwhPerPercent : 0.183;
+                double estKwh = socDiff * unitKwh;
                 sb.append("\n• 估算耗电：").append(String.format(Locale.CHINA, "约 %.2f kWh", estKwh));
                 if (hours >= 1.0) {
                     sb.append(String.format(Locale.CHINA, " (时均 %.2f kWh/h)", estKwh / hours));

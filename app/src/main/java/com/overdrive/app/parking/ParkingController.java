@@ -358,9 +358,13 @@ public final class ParkingController implements ParkingHooks.Listener, Detection
                 e.put("liveSoc", socNow);
                 e.put("socDelta", socDelta);
             }
-            // Same channel precedence and noise floors as the frozen close.
-            if (kwhPair) {
-                double kwhDelta = kwhNow - s.startRemainKwh;
+            // Same channel precedence and noise floors as the frozen close,
+            // falling back to the SoC estimate if the BMS delta contradicts SoC.
+            double kwhDelta = kwhPair ? (kwhNow - s.startRemainKwh) : Double.NaN;
+            boolean trustedKwhPair = kwhPair && (!socPair
+                    || ParkingSession.isKwhDeltaConsistentWithSoc(
+                            kwhDelta, socDelta, env.estimateEnergyKwh(1.0)));
+            if (trustedKwhPair) {
                 e.put("liveKwh", kwhNow);
                 e.put("kwh", kwhDelta);
                 e.put("source", ParkingSession.ENERGY_SRC_BMS);
@@ -778,9 +782,9 @@ public final class ParkingController implements ParkingHooks.Listener, Detection
                 }
             } catch (Throwable ignored) {}
             try { s.endRemainKwh = env.readRemainKwh(); } catch (Throwable ignored) {}
-            // "Charged" follows the channel that answers: BMS kWh first (its own
-            // noise floor), else SoC above one quantization step.
-            if (s.hasKwhBookends()) {
+            // "Charged" follows the channel that answers: trusted BMS kWh first
+            // (its own noise floor), else SoC above one quantization step.
+            if (s.hasTrustedKwhBookends()) {
                 s.chargedWhileParked = s.endRemainKwh - s.startRemainKwh >= ParkingSession.MIN_ENERGY_KWH;
             } else if (s.hasSocBookends()) {
                 s.chargedWhileParked = s.socDeltaPercent() >= ParkingSession.MIN_SOC_DELTA_PERCENT;

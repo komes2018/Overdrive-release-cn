@@ -12481,12 +12481,28 @@ public class SocHistoryDatabase {
             out.put("idleMinutes", (onTs - offTs) / 60_000L);
             out.put("deltaSoc", Math.round(deltaSoc * 10) / 10.0);
 
-            // deltaKwh present only when both samples have remaining_kwh > 0.
+            // deltaKwh present only when both samples have remaining_kwh > 0
+            // and the delta is consistent with deltaSoc (rejects frozen or
+            // half-scale-flipped HAL readings).
             if (offKwh != null && onKwh != null
                     && !Double.isNaN(offKwh) && !Double.isNaN(onKwh)
                     && offKwh > 0 && onKwh > 0) {
                 double deltaKwh = onKwh - offKwh;
-                if (!Double.isNaN(deltaKwh) && Math.abs(deltaKwh) < 500) {
+                double kwhPerPercent = Double.NaN;
+                if (sohEstimator != null) {
+                    try {
+                        com.overdrive.app.abrp.SohEstimator.CapacitySohSnapshot cap =
+                                sohEstimator.getCapacitySohSnapshot();
+                        if (cap != null && cap.getNominalCapacityKwh() > 0) {
+                            kwhPerPercent = com.overdrive.app.charging.SessionEnergyResolver
+                                    .socEstimateKwh(1.0, cap.getNominalCapacityKwh(),
+                                            cap.hasDisplaySoh() ? cap.getDisplaySoh() : Double.NaN);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+                if (!Double.isNaN(deltaKwh) && Math.abs(deltaKwh) < 500
+                        && com.overdrive.app.parking.ParkingSession
+                                .isKwhDeltaConsistentWithSoc(deltaKwh, deltaSoc, kwhPerPercent)) {
                     out.put("deltaKwh", Math.round(deltaKwh * 10) / 10.0);
                 }
             }
