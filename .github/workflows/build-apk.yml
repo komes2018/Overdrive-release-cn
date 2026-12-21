@@ -420,3 +420,27 @@ jobs:
           files: release-assets/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sync Edge Worker Release Cache
+        if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.publish_release == 'true') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EDGE_ADMIN_TOKEN: ${{ secrets.EDGE_ADMIN_TOKEN }}
+        run: |
+          if [ -z "$EDGE_ADMIN_TOKEN" ]; then
+            echo "⚠ EDGE_ADMIN_TOKEN secret not configured; skipping Edge Worker cache sync"
+            exit 0
+          fi
+          curl -fsSL \
+            -H "Authorization: token $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/releases?per_page=100" \
+            -o /tmp/gh_releases.json
+          jq '{releases: .}' /tmp/gh_releases.json > /tmp/edge_cache_payload.json
+          RESP=$(curl -fsSL --retry 2 --retry-delay 3 -X POST \
+            -H "Authorization: Bearer $EDGE_ADMIN_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary @/tmp/edge_cache_payload.json \
+            "https://overdrive.komes2018.cloud/api/cache/releases")
+          echo "Edge Worker cache synced: $RESP"
+          rm -f /tmp/gh_releases.json /tmp/edge_cache_payload.json
