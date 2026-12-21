@@ -266,6 +266,10 @@ jobs:
           --tests "com.overdrive.app.byd.routing.FlashAndFindCarRoutingTest"
           --tests "com.overdrive.app.camera.CameraQuadrantLayoutTest"
           --tests "com.overdrive.app.surveillance.SentryPresetPolicyTest"
+          --tests "com.overdrive.app.ui.daemon.DaemonSwitchPolicyTest"
+          --tests "com.overdrive.app.launcher.CameraDaemonVersionPolicyTest"
+          --tests "com.overdrive.app.ui.NativeRecordingLockContractTest"
+          --tests "com.overdrive.app.camera.Dilink4CenterCropTest"
           --stacktrace --no-daemon
 
       - name: Run Web JS Asset & Harness Checks
@@ -363,32 +367,32 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.publish_release == 'true' && env.APP_CHANNEL != 'braveheart') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         with:
           tag_name: "${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}-cn-sec', env.APP_VERSION) }}"
-          name: "OverDrive v${{ env.APP_VERSION }} - 转向盲区影像、录像本地防覆盖加锁、企微充电汇总与闪灯/回放/WireGuard痛点全修"
+          name: "OverDrive v${{ env.APP_VERSION }} - 四路环视重映射、仅驻车省资源哨兵、中心标定裁切与原生录像加锁"
           body: |
-            ## OverDrive v${{ env.APP_VERSION }} 定制版（盲区影像与录像加锁 · 闪灯/回放/WireGuard 痛点全修 · 永久 MIT 开源免费）
+            ## OverDrive v${{ env.APP_VERSION }} 定制版（四路校准 · 仅驻车省资源 · 车友高频痛点全修 · 永久 MIT 开源免费）
 
             > 声明：上游近期已推进付费及商业化扩展模块，**本专版明确不跟进任何付费与商业化功能，拒绝臃肿**，继续保持纯本地运行、基于 MIT 协议永久开源且完全免费。
 
             ### 🚀 1. 本次重点更新（v${{ env.APP_VERSION }}）
-            - **实用新功能与本土体验优化**：
-              - 新增**转向盲区影像**独立控制入口（支持车机「设置 → 转向盲区影像」与网页端 `/blindspot` 页面）；
-              - 新增**重要录像一键本地加锁**功能，防止关键事件视频被循环存储自动清理覆盖；
-              - 新增**企业微信「充电完成总结」**主动推送，充完电自动汇报充电概况；
-              - 新增**哨兵存储容量硬上限**与**外置 SD 卡掉盘回落告警**，并修复未插卡时存储限额被误夹紧（100GB clamp）的问题；
-              - 新增国内专属更新元数据缓存加速节点（失败自动回落直连）与车机侧栏/关于页/网页端醒目红底「新版本」提醒（仅提醒不静默安装）。
-            - **高频顽疾根治与底层省电**：
-              - **彻底修复闪灯 / 寻车 / 哨兵声光威慑静默无响应**：将 `FlashLightsCommand` 与 `FindCarCommand` 路由策略调整为 `CLOUD_FIRST` 并取消唤醒本地短路，避免部分车型 HAL 固定帧返回假成功导致车灯不亮（`LockCommand`/`UnlockCommand` 继续保持 `SDK_FIRST` 离线可用）；
-              - **修复远程录像拖动/重播黑屏并补全解码错误提示**：修正视频 Range 分片请求误返 `304 Not Modified` 的问题；当浏览器不支持 H.265 或网络异常时弹出清晰排查提示；
-              - **修复 WireGuard 在仪表盘与诊断页误报红色离线**：识别已暴露控制端口的 `wgproxy` 为绿色在线，支持点击查看内网地址与二维码；
-              - **修复 ADB 探针偶发卡死拖垮守护进程自愈**：看门狗超时关闭连接后同步打断阻塞工作线程，并将隧道探针迁入独立队列且跳过已禁用项；
-              - 补全 **DiLink 5 续航单位**接入与性能监控页**内存温度**显示；优化配置读取缓存、跳过多余边车文件 `stat` 探测、收敛比亚迪 SDK 与隐藏接口刷屏日志，降低长期驻车写盘磨损与功耗；
-              - **隐私透明可控制**：移除原版默认向海外上游服务上报及 `X-Device-Id` 请求头，在首次引导、车机隐私设置与网页关于页提供独立开关与采集字段说明（仅可选匿名兼容统计，不含 VIN、位置与 IP）。
+            - **四路环视象限自定义重映射 & 横屏弹窗优化**：
+              - 打通全部 6 处 DiLink 4 渲染 / AI / 预览消费点并支持实时热生效（含每路水平镜像与上下翻转），同步支持经典 4-strip 与 DiLink 5；Web 设置页（带 2×2 实时预览）与车机原生摄像头映射弹窗均已上线，优化横屏滚动提示与预览高度避免裁切保存按钮。
+            - **「仅驻车哨兵（省资源）」一键方案**：
+              - 一键关闭行车环视/前视录制与盲区保活并开启驻车低功耗限频，严禁 `force-stop`（DiLink 3 点火自动交还相机降低发热卡顿，DiLink 4/5 不强释防倒车黑屏）。
+            - **DiLink 4 中心标定水印框裁切（0% ~ 35%，实时热生效）**：
+              - 新增等比向四外角收缩采样调节项（默认 `0%` 关闭无变形），专治 23 款护卫舰 07 等车型 2×2 中心白底绿字「标定进行中 / Calibration is on going」遮挡框；覆盖录像、推流、盲区单摄、AI 缩放、运动裁切与诊断预览全链路。
+            - **车机原生录像页补齐「🔒 防覆盖锁定」**：
+              - 录像卡片列表（竖/横屏）新增琥珀色「已锁定」徽标与「锁定防覆盖 / 取消锁定」操作项；原生播放器（全屏与横屏内嵌）顶栏新增锁头按钮并双向实时同步，已锁定录像删除前友好拦截提示。
+            - **Cloudflared 异常态关不掉 & 覆盖升级旧守护进程自愈**：
+              - 修复 Cloudflared 等可选守护进程在「正在启动…」90s 超时或「内网穿透异常」态下开关置灰/回弹导致无法关闭自启的顽疾；启动中与异常态均可一键停用并写入停用标记，同时补全与 Zrok 的互锁清理。
+              - `/api/status` 暴露 `daemonVersionCode` / `daemonVersionName`；App 启动 3 秒后及拉起守护进程时自动比对版本（含启动脚本路径回退），覆盖升级后自动平滑重启旧版 `CameraDaemon`，彻底告别新页面（如 `/blindspot`）空白问题。
+            - **国内更新下载链路加固**：
+              - 新增 `overdrive.komes2018.cloud/dl/...` 国内 APK 流式下载代理；修复网关 502 JSON 吞掉更新重连界面及息屏/切后台遇 `idle` 卡死弹窗问题，补齐单飞锁、手动刷新与具体错误详情展示。
 
-            ### 📦 2. 近期核心能力继承（v50.1.0）
-            - 保留 YOLO26n 目标检测与驻车空转降帧 hold、驻车碰撞永不静音与企微「驻车碰撞」联动、胎压报警落盘与 5 kPa 防抖、360° 与原车前视双视角同刻切换、全系蓝牙靠近自动解锁与离车关停、一键脱敏诊断日志 ZIP 导出及原厂记录仪共存隔离等核心特性。
+            ### 📦 2. 近期核心能力继承（v50.2.0 / v50.1.0）
+            - 保留转向盲区影像独立入口、企微「充电完成总结」主动推送、哨兵容量硬上限与 SD 卡掉盘告警、闪灯/寻车 `CLOUD_FIRST` 修复、录像 Range 防 304 黑屏、WireGuard 绿灯识别、YOLO26n 检测与驻车碰撞永不静音、胎压落盘防抖、360° 与前视双视角同刻切换及一键脱敏诊断导出。
 
             ### 🔒 3. 签名与升级说明
-            - 沿用独立车机永久密钥签名（SHA-256 指纹锁死校验），`versionCode` 升级至 `50200`，支持应用内检查更新直接覆盖，或通过两步法 `adb push` + `pm install -r` 无损升级（覆盖升级后请重新打开 App 放行一次「禁用自动启动限制」）。
+            - 沿用独立车机永久密钥签名（SHA-256 指纹锁死校验），`versionCode` 升级至 `50201`，支持应用内检查更新直接覆盖，或通过两步法 `adb push` + `pm install -r` 无损升级（覆盖升级后请重新打开 App 放行一次「禁用自动启动限制」）。
           files: release-assets/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
