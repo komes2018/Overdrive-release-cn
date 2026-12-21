@@ -66,6 +66,46 @@ public class GlUtil {
         "                    + samplePos.x * (1.0 - 2.0 * uApaCenterInset);\n" +
         "    }\n";
 
+    public static final float MAX_DILINK4_CENTER_CROP = 0.35f;
+
+    /** Clamp user-configured DiLink 4 center banner crop to [0.0, 0.35]. */
+    public static float clampDilink4CenterCrop(double value) {
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            return 0.0f;
+        }
+        return (float) Math.max(0.0, Math.min(MAX_DILINK4_CENTER_CROP, value));
+    }
+
+    /**
+     * Map a tile-local coordinate in [0, 1] to producer UV along one axis
+     * while trimming the inner margin touching the 2x2 center (0.5, 0.5).
+     */
+    public static float applyDilink4CenterCrop(float local01, float cornerOrigin, float crop) {
+        float c = clampDilink4CenterCrop(crop);
+        float offset = cornerOrigin > 0.25f ? 0.5f * c : 0.0f;
+        return cornerOrigin + offset + local01 * 0.5f * (1.0f - c);
+    }
+
+    /**
+     * Uniformly shrinks a flipped 0.5x0.5 DiLink 4 quadrant away from the
+     * 2x2 center (0.5, 0.5) so centered calibration banners vanish without
+     * stretching. Defaults to zero (bit-exact no-op).
+     */
+    public static final String APA_INNER_CROP_GLSL = buildApaInnerCropGlsl("sampledLocal", "producerCorner");
+
+    public static String buildApaInnerCropGlsl(String cornerVar) {
+        return buildApaInnerCropGlsl("sampledLocal", cornerVar);
+    }
+
+    public static String buildApaInnerCropGlsl(String localVar, String cornerVar) {
+        return "    if (uApaInnerCrop > 0.0001) {\n" +
+               "        float cScale = 1.0 - uApaInnerCrop;\n" +
+               "        " + localVar + " *= cScale;\n" +
+               "        if (" + cornerVar + ".x > 0.25) " + localVar + ".x += 0.5 * uApaInnerCrop;\n" +
+               "        if (" + cornerVar + ".y > 0.25) " + localVar + ".y += 0.5 * uApaInnerCrop;\n" +
+               "    }\n";
+    }
+
     public static final String RED_MASK_GLSL =
         "    if (uRedMaskStrength > 0.5) {\n" +
         "        float gb = max(src.g, src.b);\n" +

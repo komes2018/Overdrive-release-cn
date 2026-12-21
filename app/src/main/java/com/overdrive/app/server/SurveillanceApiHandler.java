@@ -915,6 +915,9 @@ public class SurveillanceApiHandler {
                     // reads this to pre-check the switch.
                     config.put("dilink4RedMask",
                         camCfg.optBoolean("dilink4RedMask", false));
+                    config.put("dilink4CenterCrop",
+                        com.overdrive.app.camera.GlUtil.clampDilink4CenterCrop(
+                            camCfg.optDouble("dilink4CenterCrop", 0.0)));
                     passiveApaMode = camCfg.optBoolean("dilink4PassiveApaMode", false);
                     config.put("dilink4PassiveApaMode", passiveApaMode);
                 }
@@ -2457,7 +2460,8 @@ public class SurveillanceApiHandler {
             // port 0 untouched and suppresses all panorama viewpoint writes;
             // the red mask remains a cosmetic fallback for baked-in chrome.
             if (configJson.has("dilink4PassiveApaMode")
-                    || configJson.has("dilink4RedMask")) {
+                    || configJson.has("dilink4RedMask")
+                    || configJson.has("dilink4CenterCrop")) {
                 if (com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected()) {
                     HttpResponse.sendJsonError(out,
                         "DiLink 4 camera options are unavailable in DiLink 5 mode");
@@ -2473,6 +2477,11 @@ public class SurveillanceApiHandler {
                         camCfg.put("dilink4RedMask",
                             configJson.optBoolean("dilink4RedMask", false));
                     }
+                    if (configJson.has("dilink4CenterCrop")) {
+                        camCfg.put("dilink4CenterCrop",
+                            com.overdrive.app.camera.GlUtil.clampDilink4CenterCrop(
+                                configJson.optDouble("dilink4CenterCrop", 0.0)));
+                    }
                 } catch (org.json.JSONException je) {
                     HttpResponse.sendJsonError(out, "Failed to build camera config: " + je.getMessage());
                     return;
@@ -2485,6 +2494,9 @@ public class SurveillanceApiHandler {
                     return;
                 }
                 CameraDaemon.log("DiLink 4 compatibility options updated: " + camCfg);
+                if (gpuPipeline != null && !configJson.has("dilink4PassiveApaMode")) {
+                    gpuPipeline.reapplyDilink4VisualTweaks();
+                }
                 configChanged = true;
             }
 

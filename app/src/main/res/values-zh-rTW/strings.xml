@@ -120,6 +120,8 @@
     <string name="camera_dilink4_hint">只有在 HAL 將紅色的\"校準失敗\" 染色符塗上源時才可切換.</string>
     <string name="camera_dilink4_red_mask_label">壓制紅色校準覆蓋 (GL)</string>
     <string name="camera_dilink4_red_mask_subtitle">添加一段碎片遮光器,可檢測明亮紅色的 HAL \"校準失敗\" 像素,並取代其以鄰近的樣本 (或光度灰色,當標籤太大,不能涂上). 化品只有不影響底部校準狀態.</string>
+    <string name="camera_dilink4_center_crop_label">中心校準浮水印裁切（DiLink 4）</string>
+    <string name="camera_dilink4_center_crop_subtitle">等比向四角收縮取樣，裁除 2×2 中心區域的白底綠字「標定進行中」浮水印框。0% 為關閉，畫面不變形。</string>
     <!-- dialog_camera_selection -->
     <string name="camera_selection_title">攝影機選擇</string>
     <string name="camera_selection_subtitle">選擇全景攝影機來源</string>
@@ -1442,4 +1444,13 @@
     <string name="reset_result_files_deleted">（已刪 %1$d 個檔案）</string>
     <string name="reset_result_failed">失敗</string>
     <string name="roi_points_count_format">%1$d/%2$d 個點</string>
+    <string name="recording_lib_badge_locked">已鎖定</string>
+    <string name="action_lock_recording">鎖定防覆蓋</string>
+    <string name="action_unlock_recording">取消鎖定</string>
+    <string name="cd_player_lock">鎖定錄影以防循環覆蓋</string>
+    <string name="cd_player_unlock">取消鎖定錄影</string>
+    <string name="toast_recording_locked">已鎖定，不會被循環清理覆蓋</string>
+    <string name="toast_recording_unlocked">已取消鎖定</string>
+    <string name="toast_recording_lock_failed">更新鎖定狀態失敗：%1$s</string>
+    <string name="toast_recording_locked_cannot_delete">該錄影已鎖定，請先取消鎖定再刪除</string>
 </resources>

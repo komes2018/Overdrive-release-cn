@@ -1670,6 +1670,8 @@ public class HttpServer {
         // or the persisted label is stale/malformed. getDisplayVersionFromFile()
         // → getDisplayVersion(null) → persistedGithubVersion (file-first).
         status.put("appVersion", com.overdrive.app.updater.AppUpdater.getDisplayVersionFromFile());
+        status.put("daemonVersionCode", com.overdrive.app.BuildConfig.VERSION_CODE);
+        status.put("daemonVersionName", com.overdrive.app.BuildConfig.VERSION_NAME);
         status.put("recording", TcpCommandServer.getRecordingCameras());
         status.put("viewing", TcpCommandServer.getViewOnlyCameras());
         status.put("active", TcpCommandServer.getActiveCameras());

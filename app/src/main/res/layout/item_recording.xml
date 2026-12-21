@@ -96,6 +96,20 @@
                     android:visibility="gone"
                     tools:text="SD"
                     tools:visibility="visible" />
+
+                <TextView
+                    android:id="@+id/tvLockBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="4dp"
+                    android:text="@string/recording_lib_badge_locked"
+                    android:textColor="@android:color/white"
+                    android:textSize="11sp"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
             </LinearLayout>
 
             <TextView

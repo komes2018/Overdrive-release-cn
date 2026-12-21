@@ -59,6 +59,11 @@ class VideoPlayerFragment : Fragment() {
         /** Per playlist entry: its dashcam front video ("" when none) and how much later it starts. */
         const val ARG_PLAYLIST_FRONT_PATHS = "playlist_front_paths"
         const val ARG_PLAYLIST_FRONT_OFFSETS = "playlist_front_offsets"
+        /** Per playlist entry: local overwrite-protection lock state and disk path. */
+        const val ARG_PLAYLIST_LOCKED = "playlist_locked"
+        const val ARG_PLAYLIST_DISK_PATHS = "playlist_disk_paths"
+        const val ARG_VIDEO_LOCKED = "video_locked"
+        const val ARG_VIDEO_DISK_PATH = "video_disk_path"
         /** Advanced options: the meta line names the file playing. */
         const val ARG_SHOW_FILE_NAME = "show_file_name"
         private const val FRONT_HINT_MS = 2_000L
@@ -78,6 +83,26 @@ class VideoPlayerFragment : Fragment() {
                 ordered.map { it.partners.firstOrNull()?.offsetMs ?: 0L }.toLongArray()
             )
             args.putBoolean(ARG_SHOW_FILE_NAME, showFileName)
+        }
+
+        /** Local overwrite-protection lock metadata for [ordered] and the initial [active] clip. */
+        fun putLockState(
+            args: Bundle,
+            ordered: List<com.overdrive.app.ui.model.RecordingFile>,
+            active: com.overdrive.app.ui.model.RecordingFile? = null
+        ) {
+            args.putBooleanArray(
+                ARG_PLAYLIST_LOCKED,
+                ordered.map { it.isLocked }.toBooleanArray()
+            )
+            args.putStringArray(
+                ARG_PLAYLIST_DISK_PATHS,
+                ordered.map { it.path }.toTypedArray()
+            )
+            if (active != null) {
+                args.putBoolean(ARG_VIDEO_LOCKED, active.isLocked)
+                args.putString(ARG_VIDEO_DISK_PATH, active.path)
+            }
         }
         private const val SEEK_UPDATE_MS = 250L
         // SharedPreferences-backed persistence for the mute toggle.
@@ -102,6 +127,11 @@ class VideoPlayerFragment : Fragment() {
     // Events (#1656): the dashcam front video of each entry, and the camera chosen (kept across Prev/Next).
     private var frontPaths: Array<String> = emptyArray()
     private var frontOffsets: LongArray = LongArray(0)
+    private var playlistLocked: BooleanArray = BooleanArray(0)
+    private var playlistDiskPaths: Array<String> = emptyArray()
+    private var singleLocked: Boolean = false
+    private var singleDiskPath: String = ""
+    @Volatile private var lockRequestInFlight: Boolean = false
     private var showFileName = false
     private var wantFront = false
     private var btnCameraSource: TextView? = null
@@ -120,6 +150,7 @@ class VideoPlayerFragment : Fragment() {
     private var btnPrev: ImageButton? = null
     private var btnNext: ImageButton? = null
     private var btnFullscreen: ImageButton? = null
+    private var btnLock: ImageButton? = null
     private var btnMute: ImageButton? = null
     private var playerLoadingContainer: View? = null
     private var playerErrorContainer: View? = null
@@ -182,6 +213,7 @@ class VideoPlayerFragment : Fragment() {
 
     var onPlaylistItemChanged: ((String) -> Unit)? = null
     var onDurationResolved: ((String, Long) -> Unit)? = null
+    var onLockStateChanged: ((String, Boolean) -> Unit)? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private var isUserSeeking = false
@@ -236,6 +268,7 @@ class VideoPlayerFragment : Fragment() {
         btnPrev = view.findViewById(R.id.btnPrev)
         btnNext = view.findViewById(R.id.btnNext)
         btnFullscreen = view.findViewById(R.id.btnFullscreen)
+        btnLock = view.findViewById(R.id.btnLock)
         btnMute = view.findViewById(R.id.btnMute)
         playerLoadingContainer = view.findViewById(R.id.playerLoadingContainer)
         playerErrorContainer = view.findViewById(R.id.playerErrorContainer)
@@ -293,6 +326,10 @@ class VideoPlayerFragment : Fragment() {
         playlistIndex = arguments?.getInt(ARG_PLAYLIST_INDEX, -1) ?: -1
         frontPaths = arguments?.getStringArray(ARG_PLAYLIST_FRONT_PATHS) ?: emptyArray()
         frontOffsets = arguments?.getLongArray(ARG_PLAYLIST_FRONT_OFFSETS) ?: LongArray(0)
+        playlistLocked = arguments?.getBooleanArray(ARG_PLAYLIST_LOCKED) ?: BooleanArray(0)
+        playlistDiskPaths = arguments?.getStringArray(ARG_PLAYLIST_DISK_PATHS) ?: emptyArray()
+        singleLocked = arguments?.getBoolean(ARG_VIDEO_LOCKED, false) ?: false
+        singleDiskPath = arguments?.getString(ARG_VIDEO_DISK_PATH).orEmpty()
         showFileName = arguments?.getBoolean(ARG_SHOW_FILE_NAME, false) ?: false
         btnCameraSource = view.findViewById(R.id.btnCameraSource)
         tvFrontHint = view.findViewById(R.id.tvFrontHint)
@@ -349,6 +386,7 @@ class VideoPlayerFragment : Fragment() {
         updatePrevNextVisibility()
         refreshFullscreenButton()
         renderCameraSource()
+        refreshLockButton()
     }
 
     private fun loadVideo(path: String, title: String) {
@@ -465,10 +503,132 @@ class VideoPlayerFragment : Fragment() {
             putInt(ARG_PLAYLIST_INDEX, newIndex)
         }
         updatePrevNextVisibility()
+        refreshLockButton()
         // Make sure the controls are visible during a transition so the user
         // can chain another prev/next quickly.
         setOverlayVisible(true)
         scheduleOverlayHide()
+    }
+
+    private fun currentDiskPath(): String {
+        val fromList = playlistDiskPaths.getOrNull(playlistIndex)?.takeIf { it.isNotEmpty() }
+        if (fromList != null) return fromList
+        if (singleDiskPath.isNotEmpty()) return singleDiskPath
+        return if (currentPath.startsWith("http://") || currentPath.startsWith("https://")) "" else currentPath
+    }
+
+    private fun currentLockedState(): Boolean {
+        return if (playlistIndex in playlistLocked.indices) {
+            playlistLocked[playlistIndex]
+        } else {
+            singleLocked
+        }
+    }
+
+    private fun refreshLockButton() {
+        val btn = btnLock ?: return
+        val locked = currentLockedState()
+        btn.setImageResource(if (locked) R.drawable.ic_lock else R.drawable.ic_lock_open)
+        val tintColor = if (locked) 0xFFFFB74D.toInt() else 0xCCFFFFFF.toInt()
+        androidx.core.widget.ImageViewCompat.setImageTintList(
+            btn,
+            android.content.res.ColorStateList.valueOf(tintColor)
+        )
+        btn.contentDescription = getString(
+            if (locked) R.string.cd_player_unlock else R.string.cd_player_lock
+        )
+        btn.isEnabled = !lockRequestInFlight
+        btn.alpha = if (lockRequestInFlight) 0.5f else 1f
+    }
+
+    fun updateLockState(pathOrName: String, locked: Boolean) {
+        if (pathOrName.isEmpty()) return
+        var changed = false
+        for (i in playlistDiskPaths.indices) {
+            val dp = playlistDiskPaths[i]
+            val pName = File(dp).name
+            if (dp == pathOrName || pName == pathOrName || playlistPaths.getOrNull(i) == pathOrName) {
+                if (i in playlistLocked.indices) {
+                    playlistLocked[i] = locked
+                    changed = true
+                }
+            }
+        }
+        val singleMatch = singleDiskPath == pathOrName ||
+            File(singleDiskPath).name == pathOrName ||
+            currentPath == pathOrName ||
+            Uri.parse(currentPath).lastPathSegment == pathOrName
+        if (singleMatch) {
+            singleLocked = locked
+            changed = true
+        }
+        if (changed) {
+            arguments?.putBooleanArray(ARG_PLAYLIST_LOCKED, playlistLocked)
+            if (singleMatch) arguments?.putBoolean(ARG_VIDEO_LOCKED, locked)
+            if (view != null) refreshLockButton()
+        }
+    }
+
+    private fun toggleCurrentRecordingLock() {
+        if (lockRequestInFlight) return
+        val diskPath = currentDiskPath()
+        val filename = if (diskPath.isNotEmpty()) {
+            File(diskPath).name
+        } else {
+            Uri.parse(currentPath).lastPathSegment?.takeIf { it.isNotEmpty() } ?: currentTitle
+        }
+        if (filename.isBlank()) return
+        val targetLock = !currentLockedState()
+        val targetIndex = playlistIndex
+        lockRequestInFlight = true
+        refreshLockButton()
+        Thread {
+            val result = com.overdrive.app.ui.util.RecordingsApiClient.setRecordingLocked(
+                filename = filename,
+                path = diskPath.takeIf { it.isNotEmpty() },
+                lock = targetLock
+            )
+            handler.post {
+                lockRequestInFlight = false
+                if (!isAdded || view == null) return@post
+                if (result.success) {
+                    if (targetIndex in playlistLocked.indices) {
+                        playlistLocked[targetIndex] = result.locked
+                        arguments?.putBooleanArray(ARG_PLAYLIST_LOCKED, playlistLocked)
+                    } else {
+                        singleLocked = result.locked
+                        arguments?.putBoolean(ARG_VIDEO_LOCKED, result.locked)
+                    }
+                    refreshLockButton()
+                    val notifyKey = diskPath.ifEmpty { filename }
+                    onLockStateChanged?.invoke(notifyKey, result.locked)
+                    context?.let {
+                        android.widget.Toast.makeText(
+                            it,
+                            getString(
+                                if (result.locked) R.string.toast_recording_locked
+                                else R.string.toast_recording_unlocked
+                            ),
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                } else {
+                    refreshLockButton()
+                    context?.let {
+                        android.widget.Toast.makeText(
+                            it,
+                            getString(R.string.toast_recording_lock_failed, result.error ?: ""),
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+                if (overlayVisible && videoView.isPlaying) scheduleOverlayHide()
+            }
+        }.apply {
+            isDaemon = true
+            name = "RecordingLockToggle"
+            start()
+        }
     }
 
     /**
@@ -716,6 +876,8 @@ class VideoPlayerFragment : Fragment() {
         btnQuadrantRight?.setOnClickListener { selectQuadrant(ZoomableVideoView.Quadrant.RIGHT) }
         btnQuadrantRear?.setOnClickListener { selectQuadrant(ZoomableVideoView.Quadrant.REAR) }
         btnQuadrantLeft?.setOnClickListener { selectQuadrant(ZoomableVideoView.Quadrant.LEFT) }
+
+        btnLock?.setOnClickListener { toggleCurrentRecordingLock() }
 
         btnMute?.setOnClickListener {
             userPrefMuted = !userPrefMuted

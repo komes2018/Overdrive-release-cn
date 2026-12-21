@@ -103,6 +103,8 @@ public class GpuDownscaler {
     private volatile boolean redMaskEnabled = false;
     private int uApaCenterInsetLocation = -1;
     private volatile float apaCenterInset = 0.0f;
+    private int uApaInnerCropLocation = -1;
+    private volatile float apaInnerCrop = 0.0f;
     // Producer-corner remap + per-role X/Y flip flags (Variant A on
     // DiLink 4). UI thread writes via setProducerCornerMap/setFlipFlags;
     // GL thread reads in drawFrame paths under producerCornerMapLock.
@@ -417,6 +419,7 @@ public class GpuDownscaler {
         uFlipForLeftLocation  = GLES20.glGetUniformLocation(programId, "uFlipForLeft");
         uRedMaskStrengthLocation = GLES20.glGetUniformLocation(programId, "uRedMaskStrength");
         uApaCenterInsetLocation = GLES20.glGetUniformLocation(programId, "uApaCenterInset");
+        uApaInnerCropLocation = GLES20.glGetUniformLocation(programId, "uApaInnerCrop");
 
         vertexBuffer = GlUtil.createFloatBuffer(VERTEX_COORDS);
         texCoordBuffer = GlUtil.createFloatBuffer(TEX_COORDS);
@@ -501,6 +504,9 @@ public class GpuDownscaler {
         }
         if (uApaCenterInsetLocation >= 0) {
             GLES20.glUniform1f(uApaCenterInsetLocation, apaCenterInset);
+        }
+        if (uApaInnerCropLocation >= 0) {
+            GLES20.glUniform1f(uApaInnerCropLocation, apaInnerCrop);
         }
 
         // Draw quad
@@ -637,6 +643,7 @@ public class GpuDownscaler {
     private int directUFlipForLeft = -1;
     private int directURedMaskStrength = -1;
     private int directUApaCenterInset = -1;
+    private int directUApaInnerCrop = -1;
     private byte[] directRgbBuffer = null;
     private byte[] directScratchRgba = null;  // bulk-copy RGBA scratch for Y-flip pack
     private boolean directInitialized = false;
@@ -741,6 +748,9 @@ public class GpuDownscaler {
         }
         if (directUApaCenterInset >= 0) {
             GLES20.glUniform1f(directUApaCenterInset, apaCenterInset);
+        }
+        if (directUApaInnerCrop >= 0) {
+            GLES20.glUniform1f(directUApaInnerCrop, apaInnerCrop);
         }
 
         GLES20.glEnableVertexAttribArray(directAPosition);
@@ -870,6 +880,7 @@ public class GpuDownscaler {
                 directUFlipForLeft  = GLES20.glGetUniformLocation(directProgram, "uFlipForLeft");
                 directURedMaskStrength = GLES20.glGetUniformLocation(directProgram, "uRedMaskStrength");
                 directUApaCenterInset = GLES20.glGetUniformLocation(directProgram, "uApaCenterInset");
+                directUApaInnerCrop = GLES20.glGetUniformLocation(directProgram, "uApaInnerCrop");
             }
 
             // Single render FBO.
@@ -1009,6 +1020,9 @@ public class GpuDownscaler {
             if (directUApaCenterInset >= 0) {
                 GLES20.glUniform1f(directUApaCenterInset, apaCenterInset);
             }
+            if (directUApaInnerCrop >= 0) {
+                GLES20.glUniform1f(directUApaInnerCrop, apaInnerCrop);
+            }
 
             GLES20.glEnableVertexAttribArray(directAPosition);
             GLES20.glVertexAttribPointer(directAPosition, 2, GLES20.GL_FLOAT, false, 0, vertexBuffer);
@@ -1081,6 +1095,7 @@ public class GpuDownscaler {
                 directUFlipForLeft  = GLES20.glGetUniformLocation(directProgram, "uFlipForLeft");
                 directURedMaskStrength = GLES20.glGetUniformLocation(directProgram, "uRedMaskStrength");
                 directUApaCenterInset = GLES20.glGetUniformLocation(directProgram, "uApaCenterInset");
+                directUApaInnerCrop = GLES20.glGetUniformLocation(directProgram, "uApaInnerCrop");
             }
 
             int[] texIds = new int[1];
@@ -1212,6 +1227,13 @@ public class GpuDownscaler {
      *  com.overdrive.app.surveillance.GpuMosaicRecorder#setApaCenterInset}. */
     public void setApaCenterInset(float inset) {
         this.apaCenterInset = Math.max(0.0f, Math.min(0.20f, inset));
+    }
+
+    /** Uniform inner-margin crop away from the DiLink 4 2x2 center banner. */
+    public void setApaInnerCrop(float crop) {
+        this.apaInnerCrop = com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()
+            ? 0.0f
+            : com.overdrive.app.camera.GlUtil.clampDilink4CenterCrop(crop);
     }
 
     public void setRedMaskEnabled(boolean enabled) {
@@ -1539,6 +1561,7 @@ public class GpuDownscaler {
             "uniform vec2 uFlipForLeft;\n" +
             "uniform float uRedMaskStrength;\n" +
             "uniform float uApaCenterInset;\n" +
+            "uniform float uApaInnerCrop;\n" +
             "varying vec2 vTexCoord;\n" +
             "void main() {\n" +
             "    vec2 samplePos;\n" +
@@ -1559,6 +1582,7 @@ public class GpuDownscaler {
             "        vec2 sampledLocal = local;\n" +
             "        if (flip.x > 0.5) sampledLocal.x = 0.5 - sampledLocal.x;\n" +
             "        if (flip.y > 0.5) sampledLocal.y = 0.5 - sampledLocal.y;\n" +
+            com.overdrive.app.camera.GlUtil.buildApaInnerCropGlsl("producerCorner") +
             "        samplePos = producerCorner + sampledLocal;\n" +
             com.overdrive.app.camera.GlUtil.APA_CENTER_INSET_GLSL +
             "    } else if (uApaMode > 0.5) {\n" +

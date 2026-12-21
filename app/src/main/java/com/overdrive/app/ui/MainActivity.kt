@@ -2654,6 +2654,8 @@ open class MainActivity : AppCompatActivity() {
         // GL fragment-shader red-pixel suppression for the HAL "calibration
         // failed" overlay. Cosmetic mitigation only.
         val dilink4RedMask: Boolean,
+        // Uniform inner-margin crop [0.0..0.35] away from the DiLink 4 2x2 center banner.
+        val dilink4CenterCrop: Float,
         // Resolved pano camera id (from /api/surveillance/config). Drives the
         // "Auto — currently using id N (pano is id M)" sub-label on the OEM
         // Dashcam card; -1 when probing or unconfigured.
@@ -2815,6 +2817,8 @@ open class MainActivity : AppCompatActivity() {
                 dilink4PassiveApaMode = config.optBoolean(
                     "dilink4PassiveApaMode", false),
                 dilink4RedMask = config.optBoolean("dilink4RedMask", false),
+                dilink4CenterCrop = com.overdrive.app.camera.GlUtil.clampDilink4CenterCrop(
+                    config.optDouble("dilink4CenterCrop", 0.0)),
                 panoCameraId = panoCameraId,
                 oemDashcamCameraId = oemDashcamCameraId,
                 oemDashcamManualOverride = oemDashcamManualOverride,
@@ -2856,6 +2860,8 @@ open class MainActivity : AppCompatActivity() {
         val dilink4PassiveApaSwitch = dialogView.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.swCameraDilink4PassiveApaMode)
         val legacyMappingEditable = state.cameraMode != "dilink5"
         val dilink4RedMaskSwitch = dialogView.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.swCameraDilink4RedMask)
+        val dilink4CenterCropSeek = dialogView.findViewById<android.widget.SeekBar>(R.id.sbCameraDilink4CenterCrop)
+        val dilink4CenterCropValue = dialogView.findViewById<TextView>(R.id.tvCameraDilink4CenterCropValue)
         val oemDashcamGroup = dialogView.findViewById<android.widget.RadioGroup>(R.id.rgOemDashcamId)
         val currentOemDashcamView = dialogView.findViewById<TextView>(R.id.tvCurrentOemDashcam)
         val saveOemDashcamButton = dialogView.findViewById<View>(R.id.btnSaveOemDashcamId)
@@ -3125,6 +3131,7 @@ open class MainActivity : AppCompatActivity() {
         saveManualCameraButton.isEnabled = legacyMappingEditable
         dilink4PassiveApaSwitch.isEnabled = legacyMappingEditable
         dilink4RedMaskSwitch.isEnabled = legacyMappingEditable
+        dilink4CenterCropSeek?.isEnabled = legacyMappingEditable
         saveDilink4TweaksButton.isEnabled = legacyMappingEditable
         oemDashcamGroup.isEnabled = legacyMappingEditable
         for (index in 0 until oemDashcamGroup.childCount) {
@@ -3401,14 +3408,25 @@ open class MainActivity : AppCompatActivity() {
             }
         }
 
-        // DiLink 4 compatibility options. Both are ignored outside the
-        // DiLink 4 ingestion path.
+        // DiLink 4 compatibility options. Ignored outside DiLink 4 ingestion.
         dilink4PassiveApaSwitch.isChecked = state.dilink4PassiveApaMode
         dilink4RedMaskSwitch.isChecked = state.dilink4RedMask
+        val initialCropStep = kotlin.math.round(state.dilink4CenterCrop * 20f).toInt().coerceIn(0, 7)
+        dilink4CenterCropSeek?.progress = initialCropStep
+        dilink4CenterCropValue?.text = "${initialCropStep * 5}%"
+        dilink4CenterCropSeek?.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                dilink4CenterCropValue?.text = "${progress.coerceIn(0, 7) * 5}%"
+            }
+            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+        })
         saveDilink4TweaksButton.setOnClickListener {
+            val cropRatio = ((dilink4CenterCropSeek?.progress ?: 0).coerceIn(0, 7) * 5) / 100.0
             val payload = org.json.JSONObject().apply {
                 put("dilink4PassiveApaMode", dilink4PassiveApaSwitch.isChecked)
                 put("dilink4RedMask", dilink4RedMaskSwitch.isChecked)
+                put("dilink4CenterCrop", cropRatio)
             }.toString()
             saveDilink4TweaksButton.isEnabled = false
             postSurveillanceConfig(payload) { success, message ->

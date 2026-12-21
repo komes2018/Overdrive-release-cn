@@ -121,10 +121,10 @@ class DaemonAdapter(
             
             // Set switch state without triggering listener
             switchDaemon.setOnCheckedChangeListener(null)
-            switchDaemon.isChecked = state.status == DaemonStatus.RUNNING
-            switchDaemon.isEnabled = !state.needsConfiguration && 
-                                     state.status != DaemonStatus.STARTING && 
-                                     state.status != DaemonStatus.STOPPING
+            val isOptional = state.type in com.overdrive.app.ui.daemon.DaemonStartupManager.OPTIONAL_DAEMONS
+            val switchUi = com.overdrive.app.ui.daemon.DaemonSwitchPolicy.resolve(state, isOptional)
+            switchDaemon.isChecked = switchUi.checked
+            switchDaemon.isEnabled = switchUi.enabled
             
             // Set listener
             switchDaemon.setOnCheckedChangeListener { _, isChecked ->

@@ -103,6 +103,8 @@
     <string name="camera_dilink4_passive_apa_subtitle">保持原厂全景输出不变，直接录制输出的预览端口 0。当强制全景控制会弹出红色标定界面时使用。部分车型可能只输出两路而非四重视角。</string>
     <string name="camera_dilink4_red_mask_label">过滤红色未标定水印 (GL)</string>
     <string name="camera_dilink4_red_mask_subtitle">新增一个片元着色器处理：检测 HAL 输出的亮红色“标定失败”像素，并用邻近像素采样替换（若横幅区域过大无法修补，则替换为亮度灰度）。仅改善画面观感，不会改变底层标定状态。</string>
+    <string name="camera_dilink4_center_crop_label">中心标定水印框裁切（DiLink 4）</string>
+    <string name="camera_dilink4_center_crop_subtitle">等比向四外角收缩采样，裁掉 2×2 中心区域的白底绿字“标定进行中”水印框（如 23 款护卫舰 07）。0% 为关闭，无画面拉伸变形。</string>
     <string name="camera_selection_title">摄像头通道选择</string>
     <string name="camera_selection_subtitle">选择全景摄像头输入源</string>
     <string name="camera_current_auto">当前：自动检测</string>
@@ -1566,4 +1568,13 @@
     <string name="reset_result_files_deleted">（已删 %1$d 个文件）</string>
     <string name="reset_result_failed">失败</string>
     <string name="roi_points_count_format">%1$d/%2$d 个点</string>
+    <string name="recording_lib_badge_locked">已锁定</string>
+    <string name="action_lock_recording">锁定防覆盖</string>
+    <string name="action_unlock_recording">取消锁定</string>
+    <string name="cd_player_lock">锁定录像以防循环覆盖</string>
+    <string name="cd_player_unlock">取消锁定录像</string>
+    <string name="toast_recording_locked">已锁定，不会被循环清理覆盖</string>
+    <string name="toast_recording_unlocked">已取消锁定</string>
+    <string name="toast_recording_lock_failed">更新锁定状态失败：%1$s</string>
+    <string name="toast_recording_locked_cannot_delete">该录像已锁定，请先取消锁定再删除</string>
 </resources>

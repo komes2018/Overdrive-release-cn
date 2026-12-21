@@ -1621,6 +1621,10 @@ public class GpuSurveillancePipeline {
                     ? (float) camCfg.optDouble(
                         "dilink4ApaCenterInset", 0.09375)
                     : 0.0f);
+                rec.setApaInnerCrop(layoutMode == 3
+                    ? com.overdrive.app.camera.GlUtil.clampDilink4CenterCrop(
+                        camCfg.optDouble("dilink4CenterCrop", 0.0))
+                    : 0.0f);
             }
         } catch (Throwable t) {
             logger.warn("Failed to apply dilink4 red-mask/inset to recorder: " + t.getMessage());
@@ -1686,7 +1690,57 @@ public class GpuSurveillancePipeline {
         }
         logger.info("Live-applied DiLink 4 quadrant layout across all pipeline lanes: "
             + d4Layout.orderToJson());
+        reapplyDilink4VisualTweaks();
         return true;
+    }
+
+    /**
+     * Live-apply DiLink 4 red-mask and center banner crop across recorder,
+     * live stream scaler, blind-spot scaler, AI downscaler, cropper, and
+     * high-res preview sampler without restarting the camera daemon.
+     */
+    public boolean reapplyDilink4VisualTweaks() {
+        if (com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
+            return false;
+        }
+        int layoutMode = camera != null ? camera.getCameraLayoutMode() : 0;
+        if (layoutMode == 0) return false;
+        try {
+            org.json.JSONObject camCfg = com.overdrive.app.config
+                .UnifiedConfigManager.loadConfig().optJSONObject("camera");
+            if (camCfg == null) return false;
+            boolean redMask = camCfg.optBoolean("dilink4RedMask", false);
+            float innerCrop = layoutMode == 3
+                ? com.overdrive.app.camera.GlUtil.clampDilink4CenterCrop(
+                    camCfg.optDouble("dilink4CenterCrop", 0.0))
+                : 0.0f;
+
+            GpuMosaicRecorder rec = recorder;
+            if (rec != null) {
+                rec.setRedMaskEnabled(redMask);
+                rec.setApaInnerCrop(innerCrop);
+            }
+            com.overdrive.app.streaming.GpuStreamScaler ss = streamScaler;
+            if (ss != null) {
+                ss.setRedMaskEnabled(redMask);
+                ss.setApaInnerCrop(innerCrop);
+            }
+            com.overdrive.app.streaming.GpuStreamScaler bs = bsScaler;
+            if (bs != null) {
+                bs.setRedMaskEnabled(redMask);
+                bs.setApaInnerCrop(innerCrop);
+            }
+            com.overdrive.app.camera.PanoramicCameraGpu cam = camera;
+            if (cam != null) {
+                cam.reapplyDilink4VisualTweaks();
+            }
+            logger.info("Live-applied DiLink 4 visual tweaks: redMask=" + redMask
+                + ", centerCrop=" + innerCrop);
+            return true;
+        } catch (Throwable t) {
+            logger.warn("Failed to live-apply DiLink 4 visual tweaks: " + t.getMessage());
+            return false;
+        }
     }
 
     /**
@@ -5107,6 +5161,7 @@ public class GpuSurveillancePipeline {
         if (com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
             streamScaler.setRedMaskEnabled(false);
             streamScaler.setApaCenterInset(0.0f);
+            streamScaler.setApaInnerCrop(0.0f);
         } else if (streamLayout != 0) {
             // Red-overlay suppression follows the recorder. Read the same
             // unified-config flag so the live preview matches the MP4.
@@ -5119,6 +5174,10 @@ public class GpuSurveillancePipeline {
                     streamScaler.setApaCenterInset(streamLayout == 3
                         ? (float) camCfgStream.optDouble(
                             "dilink4ApaCenterInset", 0.09375)
+                        : 0.0f);
+                    streamScaler.setApaInnerCrop(streamLayout == 3
+                        ? com.overdrive.app.camera.GlUtil.clampDilink4CenterCrop(
+                            camCfgStream.optDouble("dilink4CenterCrop", 0.0))
                         : 0.0f);
                 }
             } catch (Throwable t) {
@@ -6836,6 +6895,7 @@ public class GpuSurveillancePipeline {
         if (dilink5) {
             bsScaler.setRedMaskEnabled(false);
             bsScaler.setApaCenterInset(0.0f);
+            bsScaler.setApaInnerCrop(0.0f);
         } else if (bsLayout != 0) {
             // Parity with the recorder + stream lanes: the blind-spot scaler is
             // another GpuStreamScaler sampling the SAME producer, so it needs the
@@ -6853,6 +6913,10 @@ public class GpuSurveillancePipeline {
                     bsScaler.setApaCenterInset(bsLayout == 3
                         ? (float) bsCamCfg.optDouble(
                             "dilink4ApaCenterInset", 0.09375)
+                        : 0.0f);
+                    bsScaler.setApaInnerCrop(bsLayout == 3
+                        ? com.overdrive.app.camera.GlUtil.clampDilink4CenterCrop(
+                            bsCamCfg.optDouble("dilink4CenterCrop", 0.0))
                         : 0.0f);
                 }
             } catch (Throwable t) {

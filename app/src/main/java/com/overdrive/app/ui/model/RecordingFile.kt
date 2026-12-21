@@ -60,7 +60,9 @@ data class RecordingFile(
     val available: Boolean = true,
     // Dual-view 360° + dashcam front partners (#1656). Empty for standalone clips.
     val partners: List<Partner> = emptyList(),
-    val overlapsNext: Boolean = false
+    val overlapsNext: Boolean = false,
+    // Local overwrite-protection lock state (/api/safekeep/lock).
+    val isLocked: Boolean = false
 ) {
     /** Factory-dashcam front partner aligned to this 360° event clip. */
     data class Partner(

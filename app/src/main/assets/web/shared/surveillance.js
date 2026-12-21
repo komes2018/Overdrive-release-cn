@@ -5926,6 +5926,58 @@ BYD.surveillance = {
             this._quadPreviewLoadedOnce = true;
             this.refreshQuadPreview();
         }
+
+        var cropRow = document.getElementById('dilink4CenterCropRow');
+        if (cropRow) {
+            var isDi4 = (mode === 'dilink4');
+            cropRow.style.display = isDi4 ? '' : 'none';
+            if (isDi4) {
+                var cropVal = Number((this.config && this.config.dilink4CenterCrop) || 0);
+                var cropPct = Math.round(Math.max(0, Math.min(0.35, isFinite(cropVal) ? cropVal : 0)) * 20) * 5;
+                var cropSlider = document.getElementById('dilink4CenterCropSlider');
+                var cropLabel = document.getElementById('dilink4CenterCropValue');
+                if (cropSlider) cropSlider.value = String(cropPct);
+                if (cropLabel) cropLabel.textContent = cropPct + '%';
+            }
+        }
+    },
+
+    onDilink4CropInput(val) {
+        var pct = Math.max(0, Math.min(35, Math.round((Number(val) || 0) / 5) * 5));
+        var cropLabel = document.getElementById('dilink4CenterCropValue');
+        if (cropLabel) cropLabel.textContent = pct + '%';
+    },
+
+    async saveDilink4Crop() {
+        var slider = document.getElementById('dilink4CenterCropSlider');
+        var btn = document.getElementById('btnSaveDilink4Crop');
+        var pct = Math.max(0, Math.min(35, Math.round((Number(slider && slider.value) || 0) / 5) * 5));
+        var ratio = pct / 100.0;
+        if (btn) btn.disabled = true;
+        try {
+            var resp = await fetch('/api/surveillance/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ dilink4CenterCrop: ratio })
+            });
+            var data = await resp.json();
+            if (!resp.ok || !data || data.success === false) {
+                throw new Error((data && data.error) || 'Failed to save center crop');
+            }
+            if (this.config) this.config.dilink4CenterCrop = ratio;
+            if (this.savedConfig) this.savedConfig.dilink4CenterCrop = ratio;
+            setTimeout(() => this.refreshQuadPreview(), 250);
+            if (BYD.utils && BYD.utils.toast) {
+                BYD.utils.toast(BYD.i18n.t('surveillance.dilink4_center_crop_saved'), 'success');
+            }
+        } catch (e) {
+            console.warn('Failed to save dilink4 center crop:', e);
+            if (BYD.utils && BYD.utils.toast) {
+                BYD.utils.toast((e && e.message) || BYD.i18n.t('errors.save_failed'), 'error');
+            }
+        } finally {
+            if (btn) btn.disabled = false;
+        }
     },
 
     refreshQuadPreview() {

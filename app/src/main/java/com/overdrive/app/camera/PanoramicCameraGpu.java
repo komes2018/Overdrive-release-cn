@@ -2098,9 +2098,10 @@ public class PanoramicCameraGpu {
             if (com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
                 downscaler.setRedMaskEnabled(false);
                 downscaler.setApaCenterInset(0.0f);
+                downscaler.setApaInnerCrop(0.0f);
             } else if (USE_OEM_SURFACE_TEXTURE_PATH) {
                 // Red-mask remains available on both DiLink 4 layouts. The
-                // center inset is specific to the four-corner layout.
+                // center inset and inner banner crop are specific to the four-corner layout.
                 try {
                     org.json.JSONObject camCfgDs = com.overdrive.app.config
                         .UnifiedConfigManager.loadConfig().optJSONObject("camera");
@@ -2110,6 +2111,10 @@ public class PanoramicCameraGpu {
                         downscaler.setApaCenterInset(CAMERA_LAYOUT_MODE == 3
                             ? (float) camCfgDs.optDouble(
                                 "dilink4ApaCenterInset", 0.09375)
+                            : 0.0f);
+                        downscaler.setApaInnerCrop(CAMERA_LAYOUT_MODE == 3
+                            ? GlUtil.clampDilink4CenterCrop(
+                                camCfgDs.optDouble("dilink4CenterCrop", 0.0))
                             : 0.0f);
                     }
                 } catch (Throwable t) {
@@ -2156,6 +2161,7 @@ public class PanoramicCameraGpu {
             if (com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
                 foveatedCropper.setRedMaskEnabled(false);
                 foveatedCropper.setApaCenterInset(0.0f);
+                foveatedCropper.setApaInnerCrop(0.0f);
             } else if (USE_OEM_SURFACE_TEXTURE_PATH) {
                 try {
                     org.json.JSONObject camCfgFc = com.overdrive.app.config
@@ -2166,6 +2172,10 @@ public class PanoramicCameraGpu {
                         foveatedCropper.setApaCenterInset(CAMERA_LAYOUT_MODE == 3
                             ? (float) camCfgFc.optDouble(
                                 "dilink4ApaCenterInset", 0.09375)
+                            : 0.0f);
+                        foveatedCropper.setApaInnerCrop(CAMERA_LAYOUT_MODE == 3
+                            ? GlUtil.clampDilink4CenterCrop(
+                                camCfgFc.optDouble("dilink4CenterCrop", 0.0))
                             : 0.0f);
                     }
                 } catch (Throwable t) {
@@ -2218,7 +2228,48 @@ public class PanoramicCameraGpu {
         }
         logger.info("Live-applied DiLink 4 quadrant layout to downscaler/cropper: "
             + d4Layout.orderToJson());
+        reapplyDilink4VisualTweaks();
         return true;
+    }
+
+    /**
+     * Live-apply DiLink 4 red-mask and center banner crop to the AI downscaler,
+     * foveated cropper, and high-res preview sampler without restarting.
+     */
+    public boolean reapplyDilink4VisualTweaks() {
+        if (!USE_OEM_SURFACE_TEXTURE_PATH
+                || com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
+            return false;
+        }
+        try {
+            org.json.JSONObject camCfg = com.overdrive.app.config
+                .UnifiedConfigManager.loadConfig().optJSONObject("camera");
+            if (camCfg == null) return false;
+            boolean redMask = camCfg.optBoolean("dilink4RedMask", false);
+            float innerCrop = CAMERA_LAYOUT_MODE == 3
+                ? GlUtil.clampDilink4CenterCrop(
+                    camCfg.optDouble("dilink4CenterCrop", 0.0))
+                : 0.0f;
+            GpuDownscaler ds = this.downscaler;
+            if (ds != null) {
+                ds.setRedMaskEnabled(redMask);
+                ds.setApaInnerCrop(innerCrop);
+            }
+            FoveatedCropper fc = this.foveatedCropper;
+            if (fc != null) {
+                fc.setRedMaskEnabled(redMask);
+                fc.setApaInnerCrop(innerCrop);
+            }
+            HighResPreviewSampler hr = this.highResSampler;
+            if (hr != null) {
+                hr.setRedMaskEnabled(redMask);
+                hr.setApaInnerCrop(innerCrop);
+            }
+            return true;
+        } catch (Throwable t) {
+            logger.warn("reapplyDilink4VisualTweaks failed: " + t.getMessage());
+            return false;
+        }
     }
     
     /**
@@ -10258,6 +10309,7 @@ public class PanoramicCameraGpu {
                 highResSampler.setTextureMatrix(currentTexMatrix);
                 highResSampler.setRedMaskEnabled(false);
                 highResSampler.setApaCenterInset(0.0f);
+                highResSampler.setApaInnerCrop(0.0f);
             } else if (USE_OEM_SURFACE_TEXTURE_PATH) {
                 highResSampler.setTextureMatrix(currentTexMatrix);
                 try {
@@ -10269,6 +10321,10 @@ public class PanoramicCameraGpu {
                         highResSampler.setApaCenterInset(CAMERA_LAYOUT_MODE == 3
                             ? (float) camCfgHr.optDouble(
                                 "dilink4ApaCenterInset", 0.09375)
+                            : 0.0f);
+                        highResSampler.setApaInnerCrop(CAMERA_LAYOUT_MODE == 3
+                            ? GlUtil.clampDilink4CenterCrop(
+                                camCfgHr.optDouble("dilink4CenterCrop", 0.0))
                             : 0.0f);
                     }
                 } catch (Throwable t) {

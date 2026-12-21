@@ -130,6 +130,8 @@ public class GpuStreamScaler {
     private int uRedMaskStrengthLocation = -1;
     private int uApaCenterInsetLocation = -1;
     private volatile float apaCenterInset = 0.0f;
+    private int uApaInnerCropLocation = -1;
+    private volatile float apaInnerCrop = 0.0f;
     private volatile boolean redMaskEnabled = false;
     // View 7/8 sampler coefficients: an opaque set resolved by the native module
     // (com.overdrive.app.od) and uploaded as five vec4 uniforms (uOd0..4). The
@@ -417,6 +419,7 @@ public class GpuStreamScaler {
         uFlipForLeftLocation  = GLES20.glGetUniformLocation(programId, "uFlipForLeft");
         uRedMaskStrengthLocation = GLES20.glGetUniformLocation(programId, "uRedMaskStrength");
         uApaCenterInsetLocation = GLES20.glGetUniformLocation(programId, "uApaCenterInset");
+        uApaInnerCropLocation = GLES20.glGetUniformLocation(programId, "uApaInnerCrop");
         uOd0Location = GLES20.glGetUniformLocation(programId, "uOd0");
         uOd1Location = GLES20.glGetUniformLocation(programId, "uOd1");
         uOd2Location = GLES20.glGetUniformLocation(programId, "uOd2");
@@ -647,6 +650,9 @@ public class GpuStreamScaler {
             }
             if (uApaCenterInsetLocation >= 0) {
                 GLES20.glUniform1f(uApaCenterInsetLocation, apaCenterInset);
+            }
+            if (uApaInnerCropLocation >= 0) {
+                GLES20.glUniform1f(uApaInnerCropLocation, apaInnerCrop);
             }
             if (uOd0Location >= 0) {
                 GLES20.glUniform4f(uOd0Location, odCoef[0], odCoef[1], odCoef[2], odCoef[3]);
@@ -1432,6 +1438,17 @@ public class GpuStreamScaler {
         this.uniformsDirty.set(true);
     }
 
+    /** Uniform inner-margin crop away from the DiLink 4 2x2 center banner. */
+    public void setApaInnerCrop(float crop) {
+        float clamped = com.overdrive.app.camera.GlUtil.clampDilink4CenterCrop(crop);
+        if (com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
+            clamped = 0.0f;
+        }
+        if (Float.compare(clamped, this.apaInnerCrop) == 0) return;
+        this.apaInnerCrop = clamped;
+        this.uniformsDirty.set(true);
+    }
+
     /** Back-compat 8-arg overload (p8/p9 default to their identity value). */
     public void setBlindSpotParams(float hfov, float sideHFov, float yaw, float roll,
                                    float feather, float projExp, float vscale, float pitch) {
@@ -1662,6 +1679,7 @@ public class GpuStreamScaler {
             "uniform vec2 uFlipForLeft;\n" +
             "uniform float uRedMaskStrength;\n" +
             "uniform float uApaCenterInset;\n" +
+            "uniform float uApaInnerCrop;\n" +
             // Resolved coefficient set (host-supplied; see com.overdrive.app.od.Od).
             "uniform vec4 uOd0;\n" +
             "uniform vec4 uOd1;\n" +
@@ -1921,6 +1939,7 @@ public class GpuStreamScaler {
             "        vec2 sampledLocal = local;\n" +
             "        if (flip.x > 0.5) sampledLocal.x = 0.5 - sampledLocal.x;\n" +
             "        if (flip.y > 0.5) sampledLocal.y = 0.5 - sampledLocal.y;\n" +
+            com.overdrive.app.camera.GlUtil.buildApaInnerCropGlsl("producerCorner") +
             "        samplePos = producerCorner + sampledLocal;\n" +
             com.overdrive.app.camera.GlUtil.APA_CENTER_INSET_GLSL +
             "    } else if (uApaMode > 2.5 && uViewMode >= 1 && uViewMode <= 4) {\n" +
@@ -1935,6 +1954,7 @@ public class GpuStreamScaler {
             "        vec2 sampledLocal = vec2(vTexCoord.x * 0.5, vTexCoord.y * 0.5);\n" +
             "        if (flip.x > 0.5) sampledLocal.x = 0.5 - sampledLocal.x;\n" +
             "        if (flip.y > 0.5) sampledLocal.y = 0.5 - sampledLocal.y;\n" +
+            com.overdrive.app.camera.GlUtil.buildApaInnerCropGlsl("corner") +
             "        samplePos = corner + sampledLocal;\n" +
             com.overdrive.app.camera.GlUtil.APA_CENTER_INSET_GLSL +
             "    } else if (uApaMode > 2.5 && (uViewMode == 7 || uViewMode == 8)) {\n" +
@@ -1999,12 +2019,14 @@ public class GpuStreamScaler {
             "                vec2 sl = bsRectifyTile(cardUv) * 0.5;\n" +   // fisheye dewarp then quadrant-scale
             "                if (sideFlip.x > 0.5) sl.x = 0.5 - sl.x;\n" +
             "                if (sideFlip.y > 0.5) sl.y = 0.5 - sl.y;\n" +
+            com.overdrive.app.camera.GlUtil.buildApaInnerCropGlsl("sl", "sideCorner") +
             "                bsCol = vec4(texture2D(uCameraTex, sideCorner + sl).rgb, 1.0);\n" +
             "            } else if (uBsMergeMode == 2) {\n" +
             "                vec2 sl = bsRectifyTile(cardUv) * 0.5;\n" +
             "                if (uFlipForRear.x > 0.5) sl.x = 0.5 - sl.x;\n" +
             "                if (uFlipForRear.y > 0.5) sl.y = 0.5 - sl.y;\n" +
             "                sl.x = 0.5 - sl.x;\n" +
+            com.overdrive.app.camera.GlUtil.buildApaInnerCropGlsl("sl", "uProducerForRear") +
             "                bsCol = vec4(texture2D(uCameraTex, uProducerForRear + sl).rgb, 1.0);\n" +
             "            } else {\n" +
             "                bsCol = odBlend(uProducerForRear, uFlipForRear,\n" +

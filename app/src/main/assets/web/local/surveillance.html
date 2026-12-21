@@ -1571,6 +1571,18 @@
                             <button type="button" class="btn btn-secondary" id="btnQuadReset" onclick="SurvSettings.resetQuadRemap()" data-i18n="surveillance.quad_remap_reset">恢复默认</button>
                             <button type="button" class="btn btn-primary" id="btnQuadSave" onclick="SurvSettings.saveQuadRemap()" data-i18n="surveillance.quad_remap_save">保存方位校准</button>
                         </div>
+
+                        <div id="dilink4CenterCropRow" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle);">
+                            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                                <span style="font-size:13px;font-weight:600;" data-i18n="surveillance.dilink4_center_crop_title">中心标定水印框裁切（DiLink 4）</span>
+                                <span id="dilink4CenterCropValue" style="font-size:13px;font-weight:600;color:var(--accent-primary);">0%</span>
+                            </div>
+                            <div class="setting-desc" style="margin-bottom:8px;" data-i18n="surveillance.dilink4_center_crop_desc">等比向四外角收缩采样，裁掉 2×2 中心区域的白底绿字“标定进行中”水印框（如 23 款护卫舰 07），0% 为关闭且无变形。</div>
+                            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                                <input type="range" id="dilink4CenterCropSlider" min="0" max="35" step="5" value="0" style="flex:1;min-width:160px;" oninput="SurvSettings.onDilink4CropInput(this.value)">
+                                <button type="button" class="btn btn-secondary" id="btnSaveDilink4Crop" onclick="SurvSettings.saveDilink4Crop()" style="padding:6px 12px;font-size:12px;" data-i18n="surveillance.dilink4_center_crop_save">应用裁切</button>
+                            </div>
+                        </div>
                     </div>
                 </div>
 

@@ -87,11 +87,15 @@ public final class HighResPreviewSampler {
                 "uniform float uApaMode;\n" +
                 "uniform float uRedMaskStrength;\n" +
                 "uniform float uApaCenterInset;\n" +
+                "uniform float uApaInnerCrop;\n" +
                 "varying vec2 vTexCoord;\n" +
                 "void main() {\n" +
                 "    vec2 samplePos;\n" +
                 "    if (uApaMode > 2.5) {\n" +
-                "        samplePos = vTexCoord;\n" +
+                "        vec2 mosaicCorner = step(0.5, vTexCoord) * 0.5;\n" +
+                "        vec2 sampledLocal = vTexCoord - mosaicCorner;\n" +
+                com.overdrive.app.camera.GlUtil.buildApaInnerCropGlsl("mosaicCorner") +
+                "        samplePos = mosaicCorner + sampledLocal;\n" +
                 com.overdrive.app.camera.GlUtil.APA_CENTER_INSET_GLSL +
                 "    } else if (uApaMode > 0.5) {\n" +
                 "        samplePos = vTexCoord;\n" +
@@ -139,6 +143,7 @@ public final class HighResPreviewSampler {
             "uniform float uApaMode;\n" +
             "uniform float uRedMaskStrength;\n" +
             "uniform float uApaCenterInset;\n" +
+            "uniform float uApaInnerCrop;\n" +
             "varying vec2 vTexCoord;\n" +
             "void main() {\n" +
             "    vec2 samplePos;\n" +
@@ -149,6 +154,7 @@ public final class HighResPreviewSampler {
             "        vec2 sampledLocal = vec2(vTexCoord.x * 0.5, vTexCoord.y * 0.5);\n" +
             "        if (uFlip.x > 0.5) sampledLocal.x = 0.5 - sampledLocal.x;\n" +
             "        if (uFlip.y > 0.5) sampledLocal.y = 0.5 - sampledLocal.y;\n" +
+            com.overdrive.app.camera.GlUtil.buildApaInnerCropGlsl("uCorner") +
             "        samplePos = uCorner + sampledLocal;\n" +
             com.overdrive.app.camera.GlUtil.APA_CENTER_INSET_GLSL +
             "    } else {\n" +
@@ -188,6 +194,7 @@ public final class HighResPreviewSampler {
     private int mosaicUTexMatrix = -1, mosaicUApaMode = -1;
     private int mosaicURedMaskStrength = -1;
     private int mosaicUApaCenterInset = -1;
+    private int mosaicUApaInnerCrop = -1;
     private int mosaicUApplyInverseYFlip = -1;
     private float[] cachedOffsets = null;
 
@@ -198,7 +205,9 @@ public final class HighResPreviewSampler {
     private int quadUFlip = -1;
     private int quadURedMaskStrength = -1;
     private int quadUApaCenterInset = -1;
+    private int quadUApaInnerCrop = -1;
     private volatile float apaCenterInset = 0.0f;
+    private volatile float apaInnerCrop = 0.0f;
     private volatile boolean redMaskEnabled = false;
     private int quadUApaMode = -1;
     private int quadUApplyInverseYFlip = -1;
@@ -389,6 +398,7 @@ public final class HighResPreviewSampler {
         mosaicUApplyInverseYFlip = GLES20.glGetUniformLocation(mosaicProgram, "uApplyInverseYFlip");
         mosaicURedMaskStrength = GLES20.glGetUniformLocation(mosaicProgram, "uRedMaskStrength");
         mosaicUApaCenterInset = GLES20.glGetUniformLocation(mosaicProgram, "uApaCenterInset");
+        mosaicUApaInnerCrop = GLES20.glGetUniformLocation(mosaicProgram, "uApaInnerCrop");
         cachedOffsets = offsets.clone();
         return true;
     }
@@ -409,6 +419,7 @@ public final class HighResPreviewSampler {
         quadUApplyInverseYFlip = GLES20.glGetUniformLocation(quadProgram, "uApplyInverseYFlip");
         quadURedMaskStrength = GLES20.glGetUniformLocation(quadProgram, "uRedMaskStrength");
         quadUApaCenterInset = GLES20.glGetUniformLocation(quadProgram, "uApaCenterInset");
+        quadUApaInnerCrop = GLES20.glGetUniformLocation(quadProgram, "uApaInnerCrop");
         return true;
     }
 
@@ -634,6 +645,12 @@ public final class HighResPreviewSampler {
             if (insetLoc >= 0) {
                 GLES20.glUniform1f(insetLoc, apaCenterInset);
             }
+            int innerCropLoc = (program == mosaicProgram)
+                ? mosaicUApaInnerCrop
+                : (program == quadProgram ? quadUApaInnerCrop : -1);
+            if (innerCropLoc >= 0) {
+                GLES20.glUniform1f(innerCropLoc, apaInnerCrop);
+            }
 
             GLES20.glEnableVertexAttribArray(aPosLoc);
             GLES20.glVertexAttribPointer(aPosLoc, 2, GLES20.GL_FLOAT, false, 0, vertexBuffer);
@@ -735,6 +752,13 @@ public final class HighResPreviewSampler {
      *  com.overdrive.app.surveillance.GpuMosaicRecorder#setApaCenterInset}. */
     public void setApaCenterInset(float inset) {
         this.apaCenterInset = Math.max(0.0f, Math.min(0.20f, inset));
+    }
+
+    /** Uniform inner-margin crop away from the DiLink 4 2x2 center banner. */
+    public void setApaInnerCrop(float crop) {
+        this.apaInnerCrop = com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()
+            ? 0.0f
+            : com.overdrive.app.camera.GlUtil.clampDilink4CenterCrop(crop);
     }
 
     public void setRedMaskEnabled(boolean enabled) {

@@ -70,6 +70,8 @@ public class GpuMosaicRecorder {
     private int uRedMaskStrengthLocation;
     private int uApaCenterInsetLocation;
     private volatile float apaCenterInset = 0.0f;
+    private int uApaInnerCropLocation;
+    private volatile float apaInnerCrop = 0.0f;
     // Two-parameter division-model dewarp coefficients. 0 = passthrough
     // (identity). Positive values pull peripheral output pixels toward the
     // centre of the source so straight world lines come out straighter.
@@ -671,6 +673,7 @@ public class GpuMosaicRecorder {
             uFlipForLeftLocation  = GLES20.glGetUniformLocation(programId, "uFlipForLeft");
             uRedMaskStrengthLocation = GLES20.glGetUniformLocation(programId, "uRedMaskStrength");
             uApaCenterInsetLocation = GLES20.glGetUniformLocation(programId, "uApaCenterInset");
+            uApaInnerCropLocation = GLES20.glGetUniformLocation(programId, "uApaInnerCrop");
             uRectifyK1Location = GLES20.glGetUniformLocation(programId, "uRectifyK1");
             uRectifyK2Location = GLES20.glGetUniformLocation(programId, "uRectifyK2");
             uRectifyAspectLocation = GLES20.glGetUniformLocation(programId, "uRectifyAspect");
@@ -1017,6 +1020,9 @@ public class GpuMosaicRecorder {
             }
             if (uApaCenterInsetLocation >= 0) {
                 GLES20.glUniform1f(uApaCenterInsetLocation, apaCenterInset);
+            }
+            if (uApaInnerCropLocation >= 0) {
+                GLES20.glUniform1f(uApaInnerCropLocation, apaInnerCrop);
             }
             if (uRectifyK1Location >= 0) {
                 GLES20.glUniform1f(uRectifyK1Location, rectifyK1);
@@ -1918,6 +1924,17 @@ public class GpuMosaicRecorder {
         this.uniformsDirty.set(true);
     }
 
+    /** Uniform inner-margin crop away from the DiLink 4 2x2 center banner. */
+    public void setApaInnerCrop(float crop) {
+        float clamped = com.overdrive.app.camera.GlUtil.clampDilink4CenterCrop(crop);
+        if (com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
+            clamped = 0.0f;
+        }
+        if (Float.compare(clamped, this.apaInnerCrop) == 0) return;
+        this.apaInnerCrop = clamped;
+        this.uniformsDirty.set(true);
+    }
+
     public void setRedMaskEnabled(boolean enabled) {
         if (com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()) {
             enabled = false;
@@ -2223,6 +2240,7 @@ public class GpuMosaicRecorder {
             // on uncalibrated cars where the dealer hasn't calibrated yet.
             "uniform float uRedMaskStrength;\n" +
             "uniform float uApaCenterInset;\n" +
+            "uniform float uApaInnerCrop;\n" +
             // Two-parameter division-model dewarp coefficients. Identity at
             // (0, 0); positive values straighten residual barrel curvature
             // in the legacy 4-strip BYD HAL output. k1 is the primary r²
@@ -2307,6 +2325,7 @@ public class GpuMosaicRecorder {
             "        vec2 sampledLocal = local;\n" +
             "        if (flip.x > 0.5) sampledLocal.x = 0.5 - sampledLocal.x;\n" +
             "        if (flip.y > 0.5) sampledLocal.y = 0.5 - sampledLocal.y;\n" +
+            com.overdrive.app.camera.GlUtil.buildApaInnerCropGlsl("producerCorner") +
             "        samplePos = producerCorner + sampledLocal;\n" +
             com.overdrive.app.camera.GlUtil.APA_CENTER_INSET_GLSL +
             "    } else if (uApaMode > 1.5) {\n" +

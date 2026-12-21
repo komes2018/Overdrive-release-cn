@@ -42,7 +42,8 @@ class RecordingAdapter(
     private val onSelectionChanged: ((Int) -> Unit)? = null,
     private val onShare: ((RecordingFile) -> Unit)? = null,
     private val onEvidencePack: ((RecordingFile) -> Unit)? = null,
-    private val landscapeRows: Boolean = false
+    private val landscapeRows: Boolean = false,
+    private val onToggleLock: ((RecordingFile) -> Unit)? = null
 ) : ListAdapter<RecordingFile, RecordingAdapter.RecordingViewHolder>(RecordingDiffCallback()) {
     
     // Cache for thumbnails — size-bounded LRU. The cap is set in BYTES so a
@@ -171,6 +172,7 @@ class RecordingAdapter(
         private val tvSeverity: TextView? = itemView.findViewById(R.id.tvSeverity)
         private val tvTypeBadge: TextView? = itemView.findViewById(R.id.tvTypeBadge)
         private val tvStorageBadge: TextView? = itemView.findViewById(R.id.tvStorageBadge)
+        private val tvLockBadge: TextView? = itemView.findViewById(R.id.tvLockBadge)
         private val tvActorSummary: TextView? = itemView.findViewById(R.id.tvActorSummary)
         private val severityStripe: View? = itemView.findViewById(R.id.severityStripe)
         private val tvLocation: TextView? = itemView.findViewById(R.id.tvLocation)
@@ -247,6 +249,19 @@ class RecordingAdapter(
                         sb.visibility = View.VISIBLE
                     }
                     else -> sb.visibility = View.GONE
+                }
+            }
+
+            tvLockBadge?.let { lb ->
+                if (recording.isLocked) {
+                    lb.text = ctx.getString(R.string.recording_lib_badge_locked)
+                    lb.tintAsStatusBadge(
+                        R.color.overdrive_status_warning_container,
+                        R.color.overdrive_status_warning
+                    )
+                    lb.visibility = View.VISIBLE
+                } else {
+                    lb.visibility = View.GONE
                 }
             }
 
@@ -384,12 +399,17 @@ class RecordingAdapter(
         }
 
         private fun showMoreMenu(anchor: View, recording: RecordingFile) {
+            val lockTitle = anchor.context.getString(
+                if (recording.isLocked) R.string.action_unlock_recording
+                else R.string.action_lock_recording
+            )
             val shareTitle = anchor.context.getString(R.string.action_share)
             val evidenceTitle = anchor.context.getString(
                 R.string.action_create_evidence_pack
             )
             val deleteTitle = anchor.context.getString(R.string.action_delete)
             PopupMenu(anchor.context, anchor).apply {
+                if (onToggleLock != null) menu.add(lockTitle)
                 if (onShare != null) menu.add(shareTitle)
                 if (onEvidencePack != null && !recording.recordingId.isNullOrEmpty()) {
                     menu.add(evidenceTitle)
@@ -397,6 +417,10 @@ class RecordingAdapter(
                 menu.add(deleteTitle)
                 setOnMenuItemClickListener { item ->
                     when (item.title?.toString()) {
+                        lockTitle -> {
+                            onToggleLock?.invoke(recording)
+                            true
+                        }
                         shareTitle -> {
                             onShare?.invoke(recording)
                             true

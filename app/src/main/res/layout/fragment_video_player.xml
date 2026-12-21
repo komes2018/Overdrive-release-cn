@@ -204,6 +204,17 @@
           setupVideoPlayer's setOnPreparedListener).
         -->
         <ImageButton
+            android:id="@+id/btnLock"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="8dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/cd_player_lock"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_lock_open"
+            android:tint="#CCFFFFFF" />
+
+        <ImageButton
             android:id="@+id/btnMute"
             android:layout_width="48dp"
             android:layout_height="48dp"

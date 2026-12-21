@@ -184,6 +184,8 @@
     <string name="camera_dilink4_passive_apa_subtitle">Leaves the OEM panorama output untouched and records preview port 0 as supplied. Use when forced panorama control opens the red calibration screen. Some models expose two views instead of four.</string>
     <string name="camera_dilink4_red_mask_label">Suppress red calibration overlay (GL)</string>
     <string name="camera_dilink4_red_mask_subtitle">Adds a fragment-shader pass that detects bright-red HAL "calibration failed" pixels and replaces them with a neighbour sample (or luminance gray when the banner is too large to inpaint). Cosmetic only — does not affect the underlying calibration state.</string>
+    <string name="camera_dilink4_center_crop_label">Center calibration banner crop (DiLink 4)</string>
+    <string name="camera_dilink4_center_crop_subtitle">Uniformly trims each quadrant away from the 2×2 center to hide white/green "Calibration is on going" banners (e.g. Frigate 07). 0% disables cropping with zero aspect distortion.</string>
 
     <!-- dialog_camera_selection -->
     <string name="camera_selection_title">Camera Selection</string>
@@ -2066,4 +2068,13 @@
     <string name="reset_result_files_deleted">(%1$d files)</string>
     <string name="reset_result_failed">failed</string>
     <string name="roi_points_count_format">%1$d/%2$d points</string>
+    <string name="recording_lib_badge_locked">Locked</string>
+    <string name="action_lock_recording">Lock (prevent overwrite)</string>
+    <string name="action_unlock_recording">Unlock recording</string>
+    <string name="cd_player_lock">Lock recording to prevent overwrite</string>
+    <string name="cd_player_unlock">Unlock recording</string>
+    <string name="toast_recording_locked">Locked — protected from loop overwrite</string>
+    <string name="toast_recording_unlocked">Unlocked</string>
+    <string name="toast_recording_lock_failed">Could not update lock: %1$s</string>
+    <string name="toast_recording_locked_cannot_delete">Unlock this recording before deleting</string>
 </resources>

@@ -316,6 +316,12 @@ class RecordingLibraryFragment : Fragment() {
      */
     var onContentChanged: (() -> Unit)? = null
 
+    /**
+     * Fires when a recording's local overwrite-protection lock toggles in the
+     * library list, so a mounted inline player stays in sync.
+     */
+    var onLockStateChanged: ((String, Boolean) -> Unit)? = null
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -904,7 +910,8 @@ class RecordingLibraryFragment : Fragment() {
             onSelectionChanged = { count -> onSelectionChanged(count) },
             onShare = { recording -> shareSingleRecording(recording) },
             onEvidencePack = { recording -> confirmCreateIncidentPack(recording) },
-            landscapeRows = landscape
+            landscapeRows = landscape,
+            onToggleLock = { recording -> toggleRecordingLock(recording) }
         )
 
         val gridLayoutManager = GridLayoutManager(context, if (landscape) 1 else 2)
@@ -1766,6 +1773,10 @@ class RecordingLibraryFragment : Fragment() {
                     putStringArray(VideoPlayerFragment.ARG_PLAYLIST_TITLES, titles)
                     putInt(VideoPlayerFragment.ARG_PLAYLIST_INDEX, idx.coerceAtLeast(0))
                     VideoPlayerFragment.putCameraSources(this, ordered)
+                    VideoPlayerFragment.putLockState(this, ordered, recording)
+                } else {
+                    putBoolean(VideoPlayerFragment.ARG_VIDEO_LOCKED, recording.isLocked)
+                    putString(VideoPlayerFragment.ARG_VIDEO_DISK_PATH, recording.path)
                 }
             }
             androidx.navigation.fragment.NavHostFragment.findNavController(this)
@@ -1936,7 +1947,72 @@ class RecordingLibraryFragment : Fragment() {
         }
     }
 
+    private fun toggleRecordingLock(recording: RecordingFile) {
+        if (scanExecutor.isShutdown) return
+        val targetLock = !recording.isLocked
+        scanExecutor.submit {
+            val result = RecordingsApiClient.setRecordingLocked(
+                filename = recording.name,
+                path = recording.path,
+                lock = targetLock
+            )
+            activity?.runOnUiThread {
+                if (!isAdded || view == null) return@runOnUiThread
+                if (result.success) {
+                    updateRecordingLockState(recording.path, result.locked)
+                    onLockStateChanged?.invoke(recording.path, result.locked)
+                    appToast?.show(
+                        getString(
+                            if (result.locked) R.string.toast_recording_locked
+                            else R.string.toast_recording_unlocked
+                        ),
+                        AppToast.Kind.SUCCESS
+                    )
+                } else {
+                    appToast?.show(
+                        getString(R.string.toast_recording_lock_failed, result.error ?: ""),
+                        AppToast.Kind.ERROR
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateRecordingLockState(pathOrName: String, locked: Boolean) {
+        if (pathOrName.isEmpty()) return
+        var changed = false
+        for (i in pagingState.accumulated.indices) {
+            val item = pagingState.accumulated[i]
+            if (item.path == pathOrName || item.name == pathOrName) {
+                if (item.isLocked != locked) {
+                    pagingState.accumulated[i] = item.copy(isLocked = locked)
+                    changed = true
+                }
+            }
+        }
+        val updated = currentList.map { item ->
+            if ((item.path == pathOrName || item.name == pathOrName) && item.isLocked != locked) {
+                changed = true
+                item.copy(isLocked = locked)
+            } else {
+                item
+            }
+        }
+        if (changed && ::recordingAdapter.isInitialized) {
+            currentList = updated
+            recordingAdapter.submitList(updated)
+            onListChanged?.invoke(updated)
+        }
+    }
+
     private fun confirmDelete(recording: RecordingFile) {
+        if (recording.isLocked) {
+            appToast?.show(
+                getString(R.string.toast_recording_locked_cannot_delete),
+                AppToast.Kind.INFO
+            )
+            return
+        }
         if (recording.partners.isNotEmpty()) {
             val options = arrayOf(
                 getString(R.string.dialog_delete_both_videos),

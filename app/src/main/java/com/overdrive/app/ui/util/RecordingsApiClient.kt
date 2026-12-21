@@ -108,7 +108,9 @@ object RecordingsApiClient {
          * ("park_yyyyMMdd_HHmmss"). Sent as `parkingSessionId=`; the server
          * ignores anything that is not a plain token.
          */
-        val parkingSessionId: String? = null
+        val parkingSessionId: String? = null,
+        /** Local overwrite-protection lock filter (`locked=true`). */
+        val lockedOnly: Boolean = false
     ) {
         /**
          * Build the query string for /api/recordings. CSV joins to match
@@ -136,6 +138,7 @@ object RecordingsApiClient {
             if (!country.isNullOrEmpty()) sb.append("&country=").append(enc(country))
             if (storages.isNotEmpty()) sb.append("&storage=").append(enc(storages.joinToString(",")))
             if (!parkingSessionId.isNullOrEmpty()) sb.append("&parkingSessionId=").append(enc(parkingSessionId))
+            if (lockedOnly) sb.append("&locked=true")
             return sb.toString()
         }
 
@@ -152,6 +155,7 @@ object RecordingsApiClient {
             if (!country.isNullOrEmpty()) appendParam(sb, "country", country)
             if (storages.isNotEmpty()) appendParam(sb, "storage", storages.joinToString(","))
             if (!parkingSessionId.isNullOrEmpty()) appendParam(sb, "parkingSessionId", parkingSessionId)
+            if (lockedOnly) appendParam(sb, "locked", "true")
             return sb.toString()
         }
 
@@ -205,6 +209,12 @@ object RecordingsApiClient {
 
     data class IncidentPackDownload(
         val file: File? = null,
+        val error: String? = null
+    )
+
+    data class LockToggleResult(
+        val success: Boolean,
+        val locked: Boolean,
         val error: String? = null
     )
 
@@ -620,6 +630,68 @@ object RecordingsApiClient {
         }
     }
 
+    /**
+     * Toggle local overwrite protection via `/api/safekeep/lock`.
+     * Works independently of cloud SafeKeep sync.
+     */
+    fun setRecordingLocked(
+        filename: String,
+        path: String?,
+        lock: Boolean
+    ): LockToggleResult {
+        if (filename.isBlank()) {
+            return LockToggleResult(success = false, locked = !lock, error = "Missing filename")
+        }
+        var connection: java.net.HttpURLConnection? = null
+        return try {
+            val conn = DaemonHttpClient.open(
+                "/api/safekeep/lock",
+                "POST",
+                connectTimeoutMs = 3_000,
+                readTimeoutMs = 10_000
+            )
+            connection = conn
+            val payloadObj = JSONObject()
+                .put("filename", filename)
+                .put("locked", lock)
+            if (!path.isNullOrBlank()) {
+                payloadObj.put("path", path)
+            }
+            val payload = payloadObj.toString().toByteArray(StandardCharsets.UTF_8)
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setFixedLengthStreamingMode(payload.size)
+            conn.outputStream.use { it.write(payload) }
+
+            val code = conn.responseCode
+            val body = responseText(conn, code)
+            val json = runCatching { JSONObject(body) }.getOrNull()
+            if (code !in 200..299 || json == null || !json.optBoolean("success", false)) {
+                val err = json?.optString("error")?.takeIf { it.isNotBlank() }
+                    ?: json?.optString("message")?.takeIf { it.isNotBlank() }
+                    ?: "HTTP $code"
+                return LockToggleResult(
+                    success = false,
+                    locked = json?.optBoolean("locked", !lock) ?: !lock,
+                    error = err
+                )
+            }
+            LockToggleResult(
+                success = true,
+                locked = json.optBoolean("locked", lock)
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "setRecordingLocked failed for $filename: ${t.message}")
+            LockToggleResult(
+                success = false,
+                locked = !lock,
+                error = t.message ?: "Request failed"
+            )
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
     private fun responseText(
         connection: java.net.HttpURLConnection,
         responseCode: Int
@@ -825,7 +897,8 @@ object RecordingsApiClient {
             eventUrl = rec.optString("eventUrl").takeIf { it.isNotEmpty() }?.let(::absoluteUrl),
             available = rec.optBoolean("available", true),
             partners = partners,
-            overlapsNext = overlapsNext
+            overlapsNext = overlapsNext,
+            isLocked = rec.optBoolean("locked", false)
         )
     }
 

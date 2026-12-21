@@ -487,6 +487,11 @@ class DaemonStartupManager(
         // only machine-written markers immediately before starting a daemon.
         clearStaleSentinels()
 
+        // Fast upgrade-consistency check: if an older CameraDaemon survived
+        // an in-place APK upgrade, restart it immediately instead of waiting
+        // 45s (or leaving stale HTTP routes such as /blindspot blank).
+        handler.postDelayed({ checkStaleCameraDaemonOnUpgrade() }, 3000)
+
         // Wait 45 seconds for system to fully stabilize before starting any daemons
         handler.postDelayed({ startCoreDaemons() }, 45000)
         handler.postDelayed({ startOptionalDaemonsFromPreferences() }, 60000)
@@ -557,6 +562,46 @@ class DaemonStartupManager(
             // per-tunnel (cloudflared / zrok) via the Daemons settings, not a global mode.
             log.info(TAG, "Syncing camera daemon stream mode to: private")
             vm.cameraDaemonController.setStreamMode("private")
+        }
+    }
+
+    private fun checkStaleCameraDaemonOnUpgrade() {
+        val vm = daemonsViewModel ?: return
+        Thread {
+            var conn: java.net.HttpURLConnection? = null
+            val body = try {
+                conn = (java.net.URL("http://127.0.0.1:8080/api/status").openConnection()
+                    as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 1500
+                    readTimeout = 1500
+                    useCaches = false
+                }
+                if (conn.responseCode in 200..299) {
+                    conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                } else null
+            } catch (_: Throwable) {
+                null
+            } finally {
+                conn?.disconnect()
+            }
+            val expectedCode = com.overdrive.app.BuildConfig.VERSION_CODE
+            if (com.overdrive.app.launcher.CameraDaemonVersionPolicy
+                    .isStaleFromStatusJson(body, expectedCode) == true) {
+                handler.post {
+                    ifNotUserStopped(DaemonType.CAMERA_DAEMON) {
+                        log.info(
+                            TAG,
+                            "Detected stale CameraDaemon after APK upgrade (expected versionCode=$expectedCode) — restarting..."
+                        )
+                        vm.startDaemon(DaemonType.CAMERA_DAEMON, userInitiated = false)
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            name = "StaleCamDaemonCheck"
+            start()
         }
     }
 

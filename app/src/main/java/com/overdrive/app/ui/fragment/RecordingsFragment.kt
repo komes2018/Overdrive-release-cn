@@ -364,12 +364,14 @@ class RecordingsFragment : Fragment() {
             onPlayRecording = null
             onListChanged = null
             onContentChanged = null
+            onLockStateChanged = null
             onClearAllFiltersRequested = null
         }
         (childFragmentManager.findFragmentByTag(TAG_INLINE_PLAYER) as? VideoPlayerFragment)?.apply {
             onFullscreenToggle = null
             onPlaylistItemChanged = null
             onDurationResolved = null
+            onLockStateChanged = null
         }
         libraryFragment = null
         skeleton?.cancel()
@@ -432,6 +434,10 @@ class RecordingsFragment : Fragment() {
         // tap.
         lib.onContentChanged = {
             refreshCounts()
+        }
+        lib.onLockStateChanged = { pathOrName, locked ->
+            (childFragmentManager.findFragmentByTag(TAG_INLINE_PLAYER) as? VideoPlayerFragment)
+                ?.updateLockState(pathOrName, locked)
         }
         // Empty-state CTA handler. The library's local actor/severity
         // are already cleared inside the library; here we additionally
@@ -595,6 +601,7 @@ class RecordingsFragment : Fragment() {
                     playerIndex.coerceAtLeast(0)
                 )
                 VideoPlayerFragment.putCameraSources(this, ordered)
+                VideoPlayerFragment.putLockState(this, ordered, recording)
             }
             isFullscreen = playerFullscreen
             onFullscreenToggle = { wantFullscreen ->
@@ -602,6 +609,9 @@ class RecordingsFragment : Fragment() {
             }
             onPlaylistItemChanged = ::onInlinePlayerClipChanged
             onDurationResolved = ::onInlinePlayerDurationResolved
+            onLockStateChanged = { pathOrName, locked ->
+                libraryFragment?.updateRecordingLockState(pathOrName, locked)
+            }
         }
         childFragmentManager.commit {
             setCustomAnimations(R.anim.fade_in, R.anim.fade_out)
@@ -637,6 +647,9 @@ class RecordingsFragment : Fragment() {
         }
         player.onPlaylistItemChanged = ::onInlinePlayerClipChanged
         player.onDurationResolved = ::onInlinePlayerDurationResolved
+        player.onLockStateChanged = { pathOrName, locked ->
+            libraryFragment?.updateRecordingLockState(pathOrName, locked)
+        }
         // Re-apply the host-side layout to whatever state we restored into.
         view?.let { applyFullscreenLayout(it, playerFullscreen, animate = false) }
         fullscreenBackCallback.isEnabled = playerFullscreen

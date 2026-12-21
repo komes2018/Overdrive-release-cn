@@ -43,7 +43,11 @@ class DaemonsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun publishState(type: DaemonType, state: DaemonState) {
-        authoritativeStates[type] = state
+        val autoStart = (type in DaemonStartupManager.OPTIONAL_DAEMONS) &&
+            com.overdrive.app.ui.util.PreferencesManager.isDaemonEnabled(type)
+        val enriched = if (state.autoStartEnabled == autoStart) state
+            else state.copy(autoStartEnabled = autoStart)
+        authoritativeStates[type] = enriched
         _daemonStates.postValue(HashMap(authoritativeStates))
     }
     
@@ -181,22 +185,32 @@ class DaemonsViewModel(app: Application) : AndroidViewModel(app) {
             // first. ONLY on a user start: a health-check revival must not
             // silently kill the sibling tunnel.
             if (type == DaemonType.CLOUDFLARED_TUNNEL) {
-                // Stop zrok if running before starting cloudflared
+                // Stop zrok if active, errored, or auto-start enabled before starting cloudflared
                 val zrokState = authoritativeStates[DaemonType.ZROK_TUNNEL]
-                if (zrokState?.status == DaemonStatus.RUNNING) {
+                val zrokShouldStop = zrokState?.status == DaemonStatus.RUNNING ||
+                    zrokState?.status == DaemonStatus.STARTING ||
+                    zrokState?.status == DaemonStatus.ERROR ||
+                    com.overdrive.app.ui.util.PreferencesManager.isDaemonEnabled(DaemonType.ZROK_TUNNEL)
+                if (zrokShouldStop) {
                     LogManager.getInstance().info("Daemons", "Stopping Zrok (mutually exclusive with Cloudflared)")
-                    stopDaemonSilent(DaemonType.ZROK_TUNNEL)
-                    // Also update preference for zrok since we're stopping it
+                    DaemonStartupManager.markUserStopped(DaemonType.ZROK_TUNNEL)
+                    writeDisableSentinel(DaemonType.ZROK_TUNNEL)
                     startupManager?.onDaemonToggled(DaemonType.ZROK_TUNNEL, false)
+                    stopDaemonSilent(DaemonType.ZROK_TUNNEL)
                 }
             } else if (type == DaemonType.ZROK_TUNNEL) {
-                // Stop cloudflared if running before starting zrok
+                // Stop cloudflared if active, errored, or auto-start enabled before starting zrok
                 val cloudflaredState = authoritativeStates[DaemonType.CLOUDFLARED_TUNNEL]
-                if (cloudflaredState?.status == DaemonStatus.RUNNING) {
+                val cfShouldStop = cloudflaredState?.status == DaemonStatus.RUNNING ||
+                    cloudflaredState?.status == DaemonStatus.STARTING ||
+                    cloudflaredState?.status == DaemonStatus.ERROR ||
+                    com.overdrive.app.ui.util.PreferencesManager.isDaemonEnabled(DaemonType.CLOUDFLARED_TUNNEL)
+                if (cfShouldStop) {
                     LogManager.getInstance().info("Daemons", "Stopping Cloudflared (mutually exclusive with Zrok)")
-                    stopDaemonSilent(DaemonType.CLOUDFLARED_TUNNEL)
-                    // Also update preference for cloudflared since we're stopping it
+                    DaemonStartupManager.markUserStopped(DaemonType.CLOUDFLARED_TUNNEL)
+                    writeDisableSentinel(DaemonType.CLOUDFLARED_TUNNEL)
                     startupManager?.onDaemonToggled(DaemonType.CLOUDFLARED_TUNNEL, false)
+                    stopDaemonSilent(DaemonType.CLOUDFLARED_TUNNEL)
                 }
             }
 
@@ -255,10 +269,12 @@ class DaemonsViewModel(app: Application) : AndroidViewModel(app) {
 
         controller.start(object : DaemonCallback {
             override fun onStatusChanged(status: DaemonStatus, message: String) {
+                if (type in DaemonStartupManager.userStoppedDaemons) return
                 updateState(type, status, message)
             }
             
             override fun onError(error: String) {
+                if (type in DaemonStartupManager.userStoppedDaemons) return
                 updateState(type, DaemonStatus.ERROR, error)
             }
         })
@@ -375,12 +391,13 @@ class DaemonsViewModel(app: Application) : AndroidViewModel(app) {
         // sentinel too where they already did; this is idempotent.
         writeDisableSentinel(type)
 
-        updateState(type, DaemonStatus.STOPPING, "Stopping daemon and related processes...")
-
-        // For optional daemons, save the disabled state so they don't auto-start on app restart
+        // Persist the disabled state BEFORE publishing STOPPING so publishState
+        // immediately reflects autoStartEnabled=false on the UI switch.
         if (type in DaemonStartupManager.OPTIONAL_DAEMONS) {
             startupManager?.onDaemonToggled(type, false)
         }
+
+        updateState(type, DaemonStatus.STOPPING, "Stopping daemon and related processes...")
 
         controller.stop(object : DaemonCallback {
             override fun onStatusChanged(status: DaemonStatus, message: String) {

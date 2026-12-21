@@ -136,6 +136,14 @@ class TunnelLauncher(
             }
         }
 
+    private fun cancelActiveLaunch() {
+        synchronized(launchLock) {
+            val current = activeLaunch ?: return
+            current.callbacks.clear()
+            activeLaunch = null
+        }
+    }
+
     private fun notifyCallbacks(
         callbacks: List<TunnelCallback>,
         action: (TunnelCallback) -> Unit
@@ -436,6 +444,7 @@ class TunnelLauncher(
     fun stopTunnel(callback: TunnelCallback) {
         logManager.info(TAG, "Stopping tunnel...")
         callback.onLog("Stopping tunnel...")
+        cancelActiveLaunch()
         
         // Kill + verify (see DaemonLauncher.killCloudflaredAndVerify for why it kills by PID).
         // Only an explicit STOPPED marker counts as stopped.

@@ -838,44 +838,134 @@ class DaemonLauncher(
         // Check if already running using isDaemonRunning (handles zombies properly)
         isDaemonRunning(CAMERA_DAEMON_PROCESS) { isRunning ->
             if (isRunning) {
-                logManager.info(TAG, "CameraDaemon already running")
-                callback.onLog("CameraDaemon already running")
-                // Clear the disable sentinel synchronously (in the rm's own
-                // onSuccess callback) BEFORE reporting success. If we fired
-                // onLaunched() before the rm landed, a daemon exit racing
-                // the rm could let the watchdog gate-2 see the still-present
-                // sentinel and exit 0 — silent permanent stop. With the rm
-                // gated, the caller sees "running" only once the sentinel
-                // is actually gone.
-                adbShellExecutor.execute(
-                    command = "rm -f /data/local/tmp/camera_daemon.disabled 2>/dev/null; echo done",
-                    callback = object : AdbShellExecutor.ShellCallback {
-                        override fun onSuccess(o: String) {
-                            callback.onLaunched()
-                            cameraLaunchStartedAt = 0L
-                        }
-                        override fun onError(e: String) {
-                            // rm failure is non-fatal but log it — better to
-                            // proceed than wedge the launcher.
-                            logManager.warn(TAG, "Sentinel rm failed on already-running short-circuit: $e")
-                            callback.onLaunched()
-                            cameraLaunchStartedAt = 0L
-                        }
+                Thread {
+                    val expectedCode = com.overdrive.app.BuildConfig.VERSION_CODE
+                    val statusBody = fetchLocalDaemonStatusJson()
+                    val staleFromHttp = CameraDaemonVersionPolicy.isStaleFromStatusJson(
+                        statusBody,
+                        expectedCode
+                    )
+                    if (staleFromHttp == false) {
+                        clearCameraSentinelAndFinish(callback)
+                        return@Thread
                     }
-                )
+                    if (staleFromHttp == true) {
+                        logManager.warn(
+                            TAG,
+                            "CameraDaemon version mismatch (expected versionCode=$expectedCode) — restarting to apply upgraded APK"
+                        )
+                        callback.onLog("Upgrading running CameraDaemon...")
+                        requestCameraPrepareRestartBestEffort()
+                        launchCameraDaemonInternal(outputDir, nativeLibDir, wrapCameraLaunchCallback(callback))
+                        return@Thread
+                    }
+                    // HTTP not ready — check the deployed watchdog script APK path as fallback.
+                    adbShellExecutor.execute(
+                        command = "cat /data/local/tmp/start_cam_daemon.sh 2>/dev/null || true",
+                        callback = object : AdbShellExecutor.ShellCallback {
+                            override fun onSuccess(output: String) {
+                                val apkPath = context.applicationInfo.sourceDir
+                                if (CameraDaemonVersionPolicy.isStaleFromWatchdogScript(output, apkPath)) {
+                                    logManager.warn(
+                                        TAG,
+                                        "CameraDaemon watchdog script points to old APK — restarting"
+                                    )
+                                    callback.onLog("Upgrading running CameraDaemon...")
+                                    launchCameraDaemonInternal(outputDir, nativeLibDir, wrapCameraLaunchCallback(callback))
+                                } else {
+                                    clearCameraSentinelAndFinish(callback)
+                                }
+                            }
+                            override fun onError(error: String) {
+                                clearCameraSentinelAndFinish(callback)
+                            }
+                        }
+                    )
+                }.apply {
+                    isDaemon = true
+                    name = "CameraDaemonVersionProbe"
+                    start()
+                }
             } else {
-                launchCameraDaemonInternal(outputDir, nativeLibDir, object : LaunchCallback {
-                    override fun onLog(message: String) = callback.onLog(message)
-                    override fun onLaunched() {
-                        cameraLaunchStartedAt = 0L
-                        callback.onLaunched()
-                    }
-                    override fun onError(error: String) {
-                        cameraLaunchStartedAt = 0L
-                        callback.onError(error)
-                    }
-                })
+                launchCameraDaemonInternal(outputDir, nativeLibDir, wrapCameraLaunchCallback(callback))
             }
+        }
+    }
+
+    private fun wrapCameraLaunchCallback(callback: LaunchCallback): LaunchCallback =
+        object : LaunchCallback {
+            override fun onLog(message: String) = callback.onLog(message)
+            override fun onLaunched() {
+                cameraLaunchStartedAt = 0L
+                callback.onLaunched()
+            }
+            override fun onError(error: String) {
+                cameraLaunchStartedAt = 0L
+                callback.onError(error)
+            }
+        }
+
+    private fun clearCameraSentinelAndFinish(callback: LaunchCallback) {
+        logManager.info(TAG, "CameraDaemon already running (version matches)")
+        callback.onLog("CameraDaemon already running")
+        // Clear the disable sentinel synchronously (in the rm's own
+        // onSuccess callback) BEFORE reporting success.
+        adbShellExecutor.execute(
+            command = "rm -f /data/local/tmp/camera_daemon.disabled 2>/dev/null; echo done",
+            callback = object : AdbShellExecutor.ShellCallback {
+                override fun onSuccess(o: String) {
+                    callback.onLaunched()
+                    cameraLaunchStartedAt = 0L
+                }
+                override fun onError(e: String) {
+                    logManager.warn(TAG, "Sentinel rm failed on already-running short-circuit: $e")
+                    callback.onLaunched()
+                    cameraLaunchStartedAt = 0L
+                }
+            }
+        )
+    }
+
+    private fun fetchLocalDaemonStatusJson(): String? {
+        var conn: java.net.HttpURLConnection? = null
+        return try {
+            conn = (java.net.URL("http://127.0.0.1:8080/api/status").openConnection()
+                as java.net.HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 1500
+                readTimeout = 2000
+                useCaches = false
+            }
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun requestCameraPrepareRestartBestEffort() {
+        var conn: java.net.HttpURLConnection? = null
+        try {
+            conn = (java.net.URL("http://127.0.0.1:8080/api/surveillance/prepare-restart").openConnection()
+                as java.net.HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 1500
+                readTimeout = 2500
+                doOutput = true
+                useCaches = false
+                setRequestProperty("Content-Type", "application/json")
+            }
+            conn.outputStream.use { it.write("{}".toByteArray(Charsets.UTF_8)) }
+            conn.responseCode
+        } catch (_: Throwable) {
+            // Older daemon builds may lack prepare-restart; fall through to relaunch.
+        } finally {
+            conn?.disconnect()
         }
     }
     

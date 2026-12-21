@@ -75,6 +75,7 @@ public class FoveatedCropper {
     // map and flip flags. 0 = no crop (default / legacy). On dilink4 the
     // pipeline pushes the producer-UV inset (e.g. 240/2560 = 0.09375).
     private volatile float apaCenterInset = 0.0f;
+    private volatile float apaInnerCrop = 0.0f;
     // 0 = legacy 4-strip; 1 = full-frame; 3 = oem-parity 2x2 remap.
     // Volatile because the GL thread reads it inside crop() and the camera
     // thread (or pipeline init) writes it via setCameraLayout.
@@ -508,13 +509,14 @@ public class FoveatedCropper {
             // Look up role corner + flip. quadrant order matches
             // stripOffsetX: 0=Front, 1=Right, 2=Rear, 3=Left → 2 floats each.
             int base = quadrant * 2;
-            float xFlip, yFlip, inset;
+            float xFlip, yFlip, inset, innerCrop;
             synchronized (cornerMapLock) {
                 quadLeft = quadrantCornerOffsetsXY[base];
                 quadTop  = quadrantCornerOffsetsXY[base + 1];
                 xFlip = flipFlags[base];
                 yFlip = flipFlags[base + 1];
                 inset = apaCenterInset;
+                innerCrop = apaInnerCrop;
             }
             quadRight = quadLeft + 0.5f;
             quadBottom = quadTop + 0.5f;
@@ -526,8 +528,22 @@ public class FoveatedCropper {
             float localY = (yFlip > 0.5f) ? (1.0f - camNormY) : camNormY;
             xFlipOut = xFlip;
             yFlipOut = yFlip;
-            centerX = quadLeft + localX * 0.5f;
-            centerY = quadTop  + localY * 0.5f;
+            if (innerCrop > 0.0001f) {
+                float cScale = 1.0f - innerCrop;
+                float offX = (quadLeft > 0.25f) ? (0.5f * innerCrop) : 0.0f;
+                float offY = (quadTop  > 0.25f) ? (0.5f * innerCrop) : 0.0f;
+                centerX = quadLeft + offX + (localX * 0.5f) * cScale;
+                centerY = quadTop  + offY + (localY * 0.5f) * cScale;
+                quadLeft = quadLeft + offX;
+                quadTop = quadTop + offY;
+                quadRight = quadLeft + 0.5f * cScale;
+                quadBottom = quadTop + 0.5f * cScale;
+                cropWidthNorm *= cScale;
+                cropHeightNorm *= cScale;
+            } else {
+                centerX = quadLeft + localX * 0.5f;
+                centerY = quadTop  + localY * 0.5f;
+            }
             // APA center inset (oem APACropFilter parity, mirror of
             // GlUtil.APA_CENTER_INSET_GLSL): horizontal-only remap of the
             // FULL producer x: [0, 1] -> [inset, 1 - inset]. Apply to
@@ -840,6 +856,19 @@ public class FoveatedCropper {
             return;
         }
         this.apaCenterInset = Math.max(0.0f, Math.min(0.20f, inset));
+    }
+
+    /** Uniform inner-margin crop away from the DiLink 4 2x2 center banner. */
+    public void setApaInnerCrop(float crop) {
+        if (Float.isNaN(crop) || Float.isInfinite(crop)) {
+            if (logger != null) logger.warn("Ignoring non-finite apaInnerCrop");
+            return;
+        }
+        synchronized (cornerMapLock) {
+            this.apaInnerCrop = com.overdrive.app.camera.dilink5.DiLink5Platform.isEnabled()
+                ? 0.0f
+                : com.overdrive.app.camera.GlUtil.clampDilink4CenterCrop(crop);
+        }
     }
 
     public void setRedMaskEnabled(boolean enabled) {
