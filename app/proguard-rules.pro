@@ -217,10 +217,6 @@
 -keep class org.eclipse.paho.mqttv5.client.logging.** { *; }
 -dontwarn org.eclipse.paho.mqttv5.**
 
-# ==================== RTMP client ====================
--keep class com.pedro.** { *; }
--dontwarn com.pedro.**
-
 # ==================== TensorFlow Lite ====================
 # CPU-only (XNNPACK). The GPU delegate dependency was removed because on
 # Adreno 610 (unified-memory SoC) concurrent OpenCL inference and the H.265
@@ -243,7 +239,6 @@
 -keep class kotlin.Metadata { *; }
 # AndroidX - only keep what's needed, not everything
 -keep class androidx.core.content.FileProvider { *; }
--keep class androidx.work.** { *; }
 -keep class androidx.navigation.** { *; }
 -keepnames class androidx.** { }
 -dontwarn androidx.**

@@ -1,98 +1,10 @@
-import java.security.MessageDigest
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
 }
 
-val openh264Version = "2.6.0"
-
-// Auto-download OpenH264 from Cisco's official binary releases
-tasks.register("downloadOpenH264") {
-    val openh264Dir = file("src/main/cpp/openh264")
-    
-    doLast {
-        // Cisco's official binary URLs - only arm64-v8a for BYD cars
-        val abiMap = mapOf(
-            "arm64-v8a" to "https://ciscobinary.openh264.org/libopenh264-${openh264Version}-android-arm64.8.so.bz2"
-            // Removed armeabi-v7a to reduce APK size
-        )
-        val expectedSha256 = mapOf(
-            "arm64-v8a" to "c702d68c9c8db492a43c1d73a497cea5f31ae5d23e330dcb13bd28cab1dbbf2a"
-        )
-        
-        abiMap.forEach { (abi, url) ->
-            val libDir = file("${openh264Dir}/lib/${abi}")
-            libDir.mkdirs()
-            
-            val soFile = file("${libDir}/libopenh264.so")
-            if (!soFile.exists()) {
-                println("Downloading OpenH264 ${openh264Version} for ${abi}...")
-                val bzFile = file("${libDir}/temp.bz2")
-                
-                try {
-                    ant.invokeMethod("get", mapOf("src" to url, "dest" to bzFile.absolutePath))
-                    if (bzFile.exists() && bzFile.length() > 1000) {
-                        val md = MessageDigest.getInstance("SHA-256")
-                        val actualHash = bzFile.readBytes().let { bytes ->
-                            val digest = md.digest(bytes)
-                            val sb = StringBuilder()
-                            for (b in digest) {
-                                sb.append(String.format("%02x", b))
-                            }
-                            sb.toString()
-                        }
-                        val expected = expectedSha256[abi]
-                        if (expected != null && actualHash != expected) {
-                            bzFile.delete()
-                            throw GradleException("SHA-256 mismatch for OpenH264 $abi: expected $expected, got $actualHash")
-                        }
-                        ant.invokeMethod("bunzip2", mapOf("src" to bzFile.absolutePath))
-                        file("${libDir}/temp").renameTo(soFile)
-                        println("✓ OpenH264 verified and unpacked for ${abi}")
-                    }
-                } catch (e: Exception) {
-                    println("⚠ Download failed: ${e.message}")
-                    throw e
-                }
-            }
-        }
-        
-        // Download headers from Cisco's GitHub
-        val includeDir = file("${openh264Dir}/include/wels")
-        includeDir.mkdirs()
-        listOf("codec_api.h", "codec_app_def.h", "codec_def.h", "codec_ver.h").forEach { h ->
-            val f = file("${includeDir}/${h}")
-            if (!f.exists()) {
-                try {
-                    ant.invokeMethod("get", mapOf(
-                        "src" to "https://raw.githubusercontent.com/cisco/openh264/v${openh264Version}/codec/api/wels/${h}",
-                        "dest" to f.absolutePath
-                    ))
-                } catch (e: Exception) { }
-            }
-        }
-    }
-}
-
 tasks.matching { it.name.contains("CMake") || it.name.contains("ExternalNative") }.configureEach {
-    dependsOn("downloadOpenH264", "downloadOpenCV", "downloadFastCam")
-}
-
-// Hebrew: Android/Java still match the legacy `iw` qualifier. AppCompat already
-// ships a sparse values-iw, which WINS over our values-he and leaves the UI
-// in English. Mirror values-he into a generated values-iw overlay.
-val hebrewIwResDir = layout.buildDirectory.dir("generated/res/iwAlias")
-val syncHebrewIwResources by tasks.registering(Copy::class) {
-    from("src/main/res/values-he")
-    into(hebrewIwResDir.map { it.dir("values-iw") })
-}
-tasks.configureEach {
-    if (name == "preBuild" || name.endsWith("PreBuild")
-        || (name.contains("Merge") && name.contains("Resources"))
-        || (name.startsWith("map") && name.contains("SourceSet"))) {
-        dependsOn(syncHebrewIwResources)
-    }
+    dependsOn("downloadOpenCV", "downloadFastCam")
 }
 
 // OpenCV-mobile version for surveillance module (minimal build, ~3MB vs ~20MB)
@@ -346,12 +258,6 @@ android {
     }
     namespace = "com.overdrive.app"
     compileSdk = 36
-
-    sourceSets {
-        getByName("main") {
-            res.srcDir(hebrewIwResDir)
-        }
-    }
     buildToolsVersion = "36.0.0"
     ndkVersion = "26.1.10909125"
 
@@ -376,6 +282,7 @@ android {
         versionCode = (project.findProperty("overdriveVersionCode") as? String)?.toIntOrNull() ?: 50201
         versionName = (project.findProperty("overdriveVersionName") as? String) ?: "50.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        resourceConfigurations += listOf("zh", "zh-rCN", "zh-rTW", "en")
         
         // Note: abiFilters removed - using splits.abi instead for size optimization
 
@@ -507,12 +414,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    sourceSets {
-        getByName("main") {
-            // Tell Gradle to pick up .so files from your custom download folder
-            jniLibs.srcDirs("src/main/cpp/openh264/lib")
-        }
-    }
     kotlinOptions { jvmTarget = "11" }
     
     packaging {
@@ -616,12 +517,6 @@ dependencies {
     // QR Code generation
     implementation(libs.zxing.core)
 
-    // MapLibre Native Android — GPU-accelerated vector map renderer (BSD, no key).
-    // RoadSense map view: route search + hazard-icon plotting over OpenFreeMap tiles.
-    // Pinned to the conservative 11.x line (minSdk 21 << our 28); ships an arm64-v8a
-    // .so that rides the existing arm64-only split + useLegacyPackaging path.
-    implementation(libs.maplibre.android.sdk)
-
     // NOTE: ferrostar:core was evaluated for turn-by-turn guidance and REJECTED —
     // 0.51.0 is compiled with Kotlin 2.3.0 (+ drags kotlin-stdlib 2.3.20, newer
     // okhttp/okio) which is incompatible with this project's Kotlin 2.0.21, and it
@@ -631,18 +526,13 @@ dependencies {
     // step advancement, ETA) is implemented natively in com.overdrive.app.navmap.nav
     // against the Valhalla JSON — no heavy native dep, no toolchain change.
     
-    // RTMP streaming client for pushing to MediaMTX
-    implementation(libs.rtmp.client)
-    
-    // ADB client for daemon launching
-    implementation(libs.dadb)
+    // ADB client for daemon launching (exclude GraalVM JUnit5 runtime leak in dadb 1.2.8 POM)
+    implementation(libs.dadb) {
+        exclude(group = "org.graalvm.buildtools", module = "junit-platform-native")
+    }
     
     // WebSocket server for zero-latency H.264 streaming
     implementation("org.java-websocket:Java-WebSocket:1.5.4")
-    
-
-    
-    implementation(libs.androidx.work.runtime.ktx)
     
     // LiteRT (formerly TensorFlow Lite) for AI inference. CPU-only (XNNPACK) — GPU delegate
     // intentionally removed: on Adreno 610 (unified-memory SoC) concurrent
@@ -658,9 +548,6 @@ dependencies {
     
     // OkHttp for Telegram HTTP client with proxy support
     implementation("com.squareup.okhttp3:okhttp:4.12.1")
-    
-    // Encrypted SharedPreferences for secure token/owner storage
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
     
     // H2 Database - Pure Java embedded SQL (no native dependencies, no .so files)
     // Works for UID 2000 because it's 100% Java bytecode - no Android framework needed

@@ -47,8 +47,7 @@ public final class LocaleManager {
 
     /** All locales we ship translations for. en is the base. */
     public static final List<String> SUPPORTED = Arrays.asList(
-            "en", "zh-CN", "zh-TW", "pt-BR", "es", "de", "fr", "it",
-            "nb", "nl", "ja", "ko", "th", "vi", "hi", "tr", "ru", "ar", "cs", "he"
+            "en", "zh-CN", "zh-TW"
     );
 
     private static final Set<String> SUPPORTED_SET = new HashSet<>(SUPPORTED);
@@ -292,7 +291,6 @@ public final class LocaleManager {
     public static String resolveOrNull(String raw) {
         if (raw == null || raw.isEmpty()) return null;
         String lower = raw.toLowerCase(Locale.ROOT);
-        if (lower.equals("iw") || lower.startsWith("iw-")) return "he";
         // Exact match first
         for (String s : SUPPORTED) {
             if (s.toLowerCase(Locale.ROOT).equals(lower)) return s;
@@ -300,8 +298,6 @@ public final class LocaleManager {
         // Common region/script aliases
         if (lower.startsWith("zh-hans") || lower.equals("zh-cn") || lower.equals("zh")) return "zh-CN";
         if (lower.startsWith("zh-hant") || lower.equals("zh-tw") || lower.equals("zh-hk")) return "zh-TW";
-        if (lower.startsWith("pt")) return "pt-BR";
-        if (lower.startsWith("no") || lower.startsWith("nn")) return "nb";
         // Bare-language fallback
         int dash = lower.indexOf('-');
         String bare = dash > 0 ? lower.substring(0, dash) : lower;

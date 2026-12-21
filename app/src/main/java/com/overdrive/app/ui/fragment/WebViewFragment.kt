@@ -1356,32 +1356,10 @@ class WebViewFragment : Fragment() {
         }
 
         /**
-         * Launch the native RoadSense hazard map (GPU MapLibre Activity). Called
-         * from the RoadSense web tab's "View Hazard Map" action. The map can't be
-         * a WebView page — MapLibre GL needs WebGL2/modern Chrome the head-unit
-         * WebView (Chrome 58) lacks — so it's a dedicated native Activity. Posted
-         * to the UI thread because JS bridge calls arrive on a WebView worker
-         * thread, and startActivity must run on the main looper.
+         * Native RoadSense hazard map is disabled in the CN build (MapLibre removed).
          */
         @android.webkit.JavascriptInterface
-        fun openHazardMap(): String {
-            return try {
-                val act = activity ?: return "no_context"
-                act.runOnUiThread {
-                    try {
-                        act.startActivity(
-                            android.content.Intent(act, com.overdrive.app.navmap.RoadSenseMapActivity::class.java)
-                        )
-                    } catch (e: Exception) {
-                        android.util.Log.w("WebViewFragment", "openHazardMap launch failed: ${e.message}")
-                    }
-                }
-                "ok"
-            } catch (e: Exception) {
-                android.util.Log.w("WebViewFragment", "openHazardMap bridge failed: ${e.message}")
-                "error"
-            }
-        }
+        fun openHazardMap(): String = "disabled"
 
         /**
          * Navigate to a native destination named by the page. `dest` is matched

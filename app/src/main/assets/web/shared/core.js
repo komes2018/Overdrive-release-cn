@@ -22,38 +22,18 @@ window.BYD = window.BYD || {};
  *   - One synchronous load before first paint avoids the flash-of-English.
  */
 BYD.i18n = (function () {
-    var SUPPORTED = [
-        'en', 'zh-CN', 'zh-TW', 'pt-BR', 'es', 'de', 'fr', 'it',
-        'nb', 'nl', 'ja', 'ko', 'th', 'vi', 'hi', 'tr', 'ru', 'ar', 'cs', 'he'
-    ];
+    var SUPPORTED = ['en', 'zh-CN', 'zh-TW'];
     var DEFAULT_LANG = 'zh-CN';
     var STORAGE_KEY = 'overdrive_locale';
 
     // Right-to-left locales. Drives <html dir="rtl">.
-    var RTL_LANGS = { 'ar': true, 'he': true };
+    var RTL_LANGS = {};
 
     // Native-script display labels (sidebar picker shows these — no flags by design).
     var DISPLAY_NAMES = {
         'en':    'English',
         'zh-CN': '简体中文',
-        'zh-TW': '繁體中文',
-        'pt-BR': 'Português (Brasil)',
-        'es':    'Español',
-        'de':    'Deutsch',
-        'fr':    'Français',
-        'it':    'Italiano',
-        'nb':    'Norsk',
-        'nl':    'Nederlands',
-        'ja':    '日本語',
-        'ko':    '한국어',
-        'th':    'ไทย',
-        'vi':    'Tiếng Việt',
-        'hi':    'हिन्दी',
-        'tr':    'Türkçe',
-        'ru':    'Русский',
-        'ar':    'العربية',
-        'cs':    'Čeština',
-        'he':    'עברית'
+        'zh-TW': '繁體中文'
     };
 
     // CLDR plural rules condensed to two-form (one/other) and language-specific quirks.
@@ -134,9 +114,6 @@ BYD.i18n = (function () {
         var lower = raw.toLowerCase();
         if (lower.indexOf('zh-hans') === 0 || lower === 'zh-cn' || lower === 'zh') return 'zh-CN';
         if (lower.indexOf('zh-hant') === 0 || lower === 'zh-tw' || lower === 'zh-hk') return 'zh-TW';
-        if (lower.indexOf('pt') === 0) return 'pt-BR';
-        if (lower.indexOf('no') === 0 || lower.indexOf('nn') === 0) return 'nb';
-        if (lower === 'iw' || lower.indexOf('iw-') === 0) return 'he';
         var bare = lower.split('-')[0];
         for (var j = 0; j < SUPPORTED.length; j++) {
             if (SUPPORTED[j].toLowerCase().split('-')[0] === bare) return SUPPORTED[j];

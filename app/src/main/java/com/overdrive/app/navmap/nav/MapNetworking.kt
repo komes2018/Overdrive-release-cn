@@ -154,28 +154,4 @@ object MapNetworking {
             else -> String.format("%.1f km", meters / 1000.0)
         }
     }
-
-    /**
-     * Route MapLibre's OWN tile/style/glyph/sprite fetches through the proxy too.
-     *
-     * <p>MapLibre Native has its own internal OkHttp call factory; without this
-     * it ignores the per-client proxy the route/search clients use, so on a
-     * proxied head unit the basemap tiles would fail to load while search/routing
-     * worked. {@link org.maplibre.android.module.http.HttpRequestUtil#setOkHttpClient}
-     * swaps in our proxy-aware client (built once with generous tile timeouts).
-     * Call AFTER {@code MapLibre.getInstance(...)} and before the first style load.
-     * Idempotent — safe to call on every map open.
-     */
-    fun installMapLibreHttpClient() {
-        try {
-            val tileClient = builder()
-                .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
-            org.maplibre.android.module.http.HttpRequestUtil.setOkHttpClient(tileClient)
-        } catch (_: Throwable) {
-            // Best-effort: if the MapLibre http module isn't present/changes, fall
-            // back to MapLibre's default client (direct) rather than crash the map.
-        }
-    }
 }

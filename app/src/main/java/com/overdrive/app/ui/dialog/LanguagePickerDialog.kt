@@ -37,24 +37,7 @@ object LanguagePickerDialog {
     private val NATIVE_NAMES = mapOf(
         "en" to "English",
         "zh-CN" to "简体中文",
-        "zh-TW" to "繁體中文",
-        "pt-BR" to "Português (Brasil)",
-        "es" to "Español",
-        "de" to "Deutsch",
-        "fr" to "Français",
-        "it" to "Italiano",
-        "nb" to "Norsk bokmål",
-        "nl" to "Nederlands",
-        "ja" to "日本語",
-        "ko" to "한국어",
-        "th" to "ไทย",
-        "vi" to "Tiếng Việt",
-        "hi" to "हिन्दी",
-        "tr" to "Türkçe",
-        "ru" to "Русский",
-        "ar" to "العربية",
-        "cs" to "Čeština",
-        "he" to "עברית"
+        "zh-TW" to "繁體中文"
     )
 
     @JvmOverloads

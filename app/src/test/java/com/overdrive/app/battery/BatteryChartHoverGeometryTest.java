@@ -1,6 +1,5 @@
 package com.overdrive.app.battery;
 
-import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -24,10 +23,22 @@ import org.junit.Test;
 public class BatteryChartHoverGeometryTest {
 
     @Test
-    public void bothPerformanceScriptCopiesStayIdentical() throws Exception {
-        assertEquals(
-                readRepositoryFile("app/src/main/assets/web/shared/performance.js"),
-                readRepositoryFile("app/src/main/assets/web/local/shared/performance.js"));
+    public void duplicateLocalSharedSymlinkIsAbsent() throws Exception {
+        Path current = Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize();
+        while (current != null) {
+            Path repoAsset = current.resolve("app/src/main/assets/web/shared/performance.js");
+            if (Files.isRegularFile(repoAsset)) {
+                assertFalse(Files.exists(current.resolve("app/src/main/assets/web/local/shared")));
+                return;
+            }
+            Path moduleAsset = current.resolve("src/main/assets/web/shared/performance.js");
+            if (Files.isRegularFile(moduleAsset)) {
+                assertFalse(Files.exists(current.resolve("src/main/assets/web/local/shared")));
+                return;
+            }
+            current = current.getParent();
+        }
+        throw new AssertionError("Could not locate repository root");
     }
 
     @Test

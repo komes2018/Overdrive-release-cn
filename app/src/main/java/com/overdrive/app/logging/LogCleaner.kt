@@ -1,46 +1,77 @@
 package com.overdrive.app.logging
 
 import android.content.Context
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * Background worker for automatic log cleanup.
- * 
- * Runs periodically to delete old log files based on retention policy.
+ * Lightweight periodic cleaner for app-process log files.
+ *
+ * Uses a single daemon ScheduledExecutorService instead of WorkManager so the
+ * app avoids pulling in WorkManager + Room + SQLite solely to prune its own
+ * cache logs while running.
  */
-class LogCleaner(
-    context: Context,
-    workerParams: WorkerParameters
-) : CoroutineWorker(context, workerParams) {
-    
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+object LogCleaner {
+
+    private val lock = Any()
+    private val executor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "LogCleaner").apply { isDaemon = true }
+    }
+    private var scheduledTask: ScheduledFuture<*>? = null
+
+    /**
+     * Schedule periodic log cleanup (initial run after 1 minute, then every [intervalHours] hours).
+     */
+    @JvmStatic
+    fun schedule(context: Context, intervalHours: Long) {
+        val delayMinutes = intervalHours.coerceAtLeast(1L) * 60L
+        synchronized(lock) {
+            scheduledTask?.cancel(false)
+            scheduledTask = executor.scheduleWithFixedDelay(
+                { runCleanup() },
+                1L,
+                delayMinutes,
+                TimeUnit.MINUTES
+            )
+        }
+    }
+
+    /**
+     * Cancel scheduled cleanup.
+     */
+    @JvmStatic
+    fun cancel(context: Context) {
+        synchronized(lock) {
+            scheduledTask?.cancel(false)
+            scheduledTask = null
+        }
+    }
+
+    private fun runCleanup() {
         try {
             val logManager = LogManager.getInstance()
             val config = logManager.getConfig()
-            
+
             val stats = performCleanup(config)
-            
-            logManager.info("LogCleaner", 
-                "Cleanup complete: ${stats.filesDeleted} files deleted, ${stats.spaceFreeKB}KB freed")
-            
-            // Update stats in LogManager
+
+            logManager.info(
+                "LogCleaner",
+                "Cleanup complete: ${stats.filesDeleted} files deleted, ${stats.spaceFreeKB}KB freed"
+            )
+
             logManager.updateCleanupStats(stats)
-            
-            Result.success()
-        } catch (e: Exception) {
-            LogManager.getInstance().error("LogCleaner", "Cleanup failed", e)
-            Result.retry()
+        } catch (e: Throwable) {
+            try {
+                LogManager.getInstance().error("LogCleaner", "Cleanup failed", e as? Exception)
+            } catch (_: Throwable) {
+                // Ignore if LogManager is unavailable during shutdown/error handling
+            }
         }
     }
-    
+
     /**
      * Perform cleanup of old log files.
      */
@@ -49,18 +80,17 @@ class LogCleaner(
         if (!logDir.exists() || !logDir.isDirectory) {
             return CleanupStats(System.currentTimeMillis(), 0, 0)
         }
-        
+
         val now = System.currentTimeMillis()
         val retentionMs = config.retentionHours * 60 * 60 * 1000L
         val cutoffTime = now - retentionMs
-        
+
         var filesDeleted = 0
         var spaceFreeKB = 0L
-        
+
         // Find and delete old log files
         logDir.listFiles()?.forEach { file ->
             if (file.isFile && file.name.endsWith(".log")) {
-                // Check file age
                 if (file.lastModified() < cutoffTime) {
                     val sizeKB = file.length() / 1024
                     if (file.delete()) {
@@ -69,7 +99,7 @@ class LogCleaner(
                     }
                 }
             }
-            
+
             // Also check rotated files (.log.1, .log.2, etc.)
             if (file.isFile && file.name.matches(Regex(".*\\.log\\.\\d+"))) {
                 if (file.lastModified() < cutoffTime) {
@@ -81,31 +111,7 @@ class LogCleaner(
                 }
             }
         }
-        
+
         return CleanupStats(now, filesDeleted, spaceFreeKB)
-    }
-    
-    companion object {
-        /**
-         * Schedule periodic log cleanup.
-         */
-        fun schedule(context: Context, intervalHours: Long) {
-            val cleanupRequest = PeriodicWorkRequestBuilder<LogCleaner>(
-                intervalHours, TimeUnit.HOURS
-            ).build()
-            
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                "log_cleanup",
-                ExistingPeriodicWorkPolicy.REPLACE,
-                cleanupRequest
-            )
-        }
-        
-        /**
-         * Cancel scheduled cleanup.
-         */
-        fun cancel(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork("log_cleanup")
-        }
     }
 }
