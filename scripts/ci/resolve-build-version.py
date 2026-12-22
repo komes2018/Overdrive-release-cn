@@ -30,28 +30,45 @@ def derive_version_code(version: str) -> str | None:
     return str(major * 1000 + minor * 100 + patch)
 
 
+BRAVEHEART_TAG_RE = re.compile(r"braveheart-v(\d+\.\d+\.\d+)(?:\s*\((\d+)\))?")
+
+
 def parse_braveheart_tag_version(ref_name: str = "braveheart") -> tuple[str | None, str | None]:
-    def read_subject() -> str:
+    def read_annotated_subject() -> str:
         res = subprocess.run(
-            ["git", "for-each-ref", "--format=%(contents:subject)", f"refs/tags/{ref_name}"],
+            ["git", "for-each-ref", "--format=%(objecttype)\t%(contents:subject)", f"refs/tags/{ref_name}"],
             capture_output=True,
             text=True,
             check=False,
         )
-        return res.stdout.strip() if res.returncode == 0 else ""
+        if res.returncode != 0:
+            return ""
+        raw = res.stdout.strip()
+        if not raw:
+            return ""
+        parts = raw.split("\t", 1)
+        obj_type = parts[0].strip()
+        cand = parts[1].strip() if len(parts) > 1 else ""
+        if obj_type == "tag" and BRAVEHEART_TAG_RE.search(cand):
+            return cand
+        print(
+            f"INFO: ignoring refs/tags/{ref_name} local ref (objecttype='{obj_type}', subject='{cand}')",
+            file=sys.stderr,
+        )
+        return ""
 
-    subject = read_subject()
+    subject = read_annotated_subject()
     if not subject and os.environ.get("GITHUB_ACTIONS") == "true":
         subprocess.run(
             [
                 "git", "fetch", "--no-tags", "--force", "--depth=1", "origin",
-                f"refs/tags/{ref_name}:refs/tags/{ref_name}",
+                f"+refs/tags/{ref_name}:refs/tags/{ref_name}",
             ],
             capture_output=True,
             text=True,
             check=False,
         )
-        subject = read_subject()
+        subject = read_annotated_subject()
 
     if not subject:
         repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
@@ -79,7 +96,7 @@ def parse_braveheart_tag_version(ref_name: str = "braveheart") -> tuple[str | No
                 print(f"WARN: Failed to read tag message from GitHub API: {exc}", file=sys.stderr)
 
     print(f"INFO: braveheart tag subject='{subject}'", file=sys.stderr)
-    match = re.search(r"braveheart-v(\d+\.\d+\.\d+)(?:\s*\((\d+)\))?", subject)
+    match = BRAVEHEART_TAG_RE.search(subject)
     if not match:
         return None, None
     return match.group(1), match.group(2)
