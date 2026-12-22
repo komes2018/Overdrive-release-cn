@@ -21,6 +21,8 @@ BYD.stream = {
     sotaPlayer: null,      // WebCodecs player (SOTA)
     jmuxer: null,          // JMuxer fallback
     broadwayPlayer: null,  // Broadway fallback
+    BROADWAY_MAX_INFLIGHT: 6,
+    _broadwayDroppingUntilIdr: false,
     ws: null,
     isFullscreen: false,
     currentViewMode: -1, // -1 = not selected
@@ -544,7 +546,7 @@ BYD.stream = {
             const wasmUrl = baseUrl + 'avc.wasm';
             
             // 2. Fetch Decoder.js source code
-            const decoderUrl = baseUrl + "Decoder.js?v=pool1";
+            const decoderUrl = baseUrl + "Decoder.js?v=pool2";
             const response = await fetch(decoderUrl);
             let decoderCode = await response.text();
             
@@ -568,6 +570,7 @@ BYD.stream = {
             const blob = new Blob([decoderCode], { type: 'application/javascript' });
             const workerUrl = URL.createObjectURL(blob);
             
+            this._broadwayDroppingUntilIdr = false;
             this.broadwayPlayer = new Player({
                 useWorker: true,
                 // WebSocket packets are exclusively consumed by this decoder.
@@ -681,6 +684,51 @@ BYD.stream = {
     },
 
     /**
+     * Scan Annex-B start codes (00 00 00 01 / 00 00 01) for NAL types 7/8/5/1.
+     */
+    _inspectAnnexBNalFlags(data) {
+        var flags = { hasConfig: false, hasIdr: false, hasSlice: false };
+        if (!data || !data.length) return flags;
+        var len = data.length;
+        for (var i = 0; i < len - 3; i++) {
+            if (data[i] !== 0 || data[i + 1] !== 0) continue;
+            var scLen = 0;
+            if (data[i + 2] === 1) scLen = 3;
+            else if (i + 4 < len && data[i + 2] === 0 && data[i + 3] === 1) scLen = 4;
+            if (scLen === 0 || i + scLen >= len) continue;
+            var nalType = data[i + scLen] & 0x1F;
+            if (nalType === 7 || nalType === 8) flags.hasConfig = true;
+            else if (nalType === 5) flags.hasIdr = true;
+            else if (nalType === 1) flags.hasSlice = true;
+            i += scLen;
+        }
+        return flags;
+    },
+
+    /**
+     * Keep CPU Broadway decode bounded: once in-flight frames hit the cap,
+     * drop dependent P-frames until the next IDR while keeping SPS/PPS intact.
+     */
+    _shouldDecodeBroadwayPacket(data, pendingCount) {
+        var flags = this._inspectAnnexBNalFlags(data);
+        if (flags.hasIdr) {
+            this._broadwayDroppingUntilIdr = false;
+            return true;
+        }
+        if (flags.hasConfig && !flags.hasSlice) {
+            return true;
+        }
+        if (flags.hasSlice) {
+            if (this._broadwayDroppingUntilIdr) return false;
+            if (pendingCount >= this.BROADWAY_MAX_INFLIGHT) {
+                this._broadwayDroppingUntilIdr = true;
+                return false;
+            }
+        }
+        return true;
+    },
+
+    /**
      * Connect to WebSocket stream
      */
     connectWebSocket() {
@@ -724,6 +772,7 @@ BYD.stream = {
             this.ws.onopen = () => {
                 console.log('[Stream] Connected');
                 this.frameCount = 0;
+                this._broadwayDroppingUntilIdr = false;
                 // A connected socket can still have no camera frames. The
                 // first onmessage below promotes the UI to Live.
                 this._pendingConnectedToast = 'stream.connected';
@@ -735,6 +784,12 @@ BYD.stream = {
                 const data = new Uint8Array(event.data);
                 
                 if (this.decoderMode === 'broadway' && this.broadwayPlayer) {
+                    const pending = this.broadwayPlayer.getPendingDecodeCount
+                        ? this.broadwayPlayer.getPendingDecodeCount()
+                        : 0;
+                    if (!this._shouldDecodeBroadwayPacket(data, pending)) {
+                        return;
+                    }
                     // Ownership moves to the worker; do not read data after decode.
                     this.broadwayPlayer.decode(data);
                 } else if (this.decoderMode === 'jmuxer' && this.jmuxer) {
@@ -965,7 +1020,11 @@ BYD.stream = {
             this.jmuxer = null;
         }
         
+        this._broadwayDroppingUntilIdr = false;
         if (this.broadwayPlayer) {
+            try {
+                if (this.broadwayPlayer.destroy) this.broadwayPlayer.destroy();
+            } catch (e) {}
             this.broadwayPlayer = null;
         }
         

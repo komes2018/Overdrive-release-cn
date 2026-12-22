@@ -356,7 +356,10 @@
             state.status = st;
             renderHeader();
             renderHero(st.current || null);
-            if (window.ParkingSettings) ParkingSettings.paint(st.config, st);
+            if (window.ParkingSettings) {
+                ParkingSettings.paint(st.config, st);
+                if (ParkingSettings.loadGeocoding) ParkingSettings.loadGeocoding();
+            }
             loadSessions(false);
         }).catch(function () {
             renderHero(null);
@@ -578,8 +581,12 @@
         init: function () {
             window.addEventListener('hashchange', route);
             // Switching bottom tabs while in the detail drill-in returns to the list.
-            document.addEventListener('ot-tabs:active-changed', function () {
+            document.addEventListener('ot-tabs:active-changed', function (ev) {
                 if ($('pkDetailView').classList.contains('active')) location.hash = '#/';
+                if (ev && ev.detail && ev.detail.id === 'settings'
+                        && window.ParkingSettings && ParkingSettings.loadGeocoding) {
+                    ParkingSettings.loadGeocoding();
+                }
             });
             if (window.ParkingSettings) {
                 ParkingSettings.onSaved = function (cfg) {

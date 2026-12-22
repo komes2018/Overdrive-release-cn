@@ -83,13 +83,11 @@ public final class CameraConfigResolver {
                 }
                 panoCameraId = halSelection.getCameraId();
                 panoSurfaceMode = halSelection.getPreviewIndex();
-            }
-            // Effective DI4 selection is HAL-owned, not a manual/profile pin.
-            manual = false;
-            if (halSelection != null) {
                 validated = true;
                 fallback = false;
             }
+            // Only clear the manual flag when the HAL actually owns the source.
+            manual = resolveDi4ManualFlag(manual, halSelection != null);
         }
 
         EnumMap<CameraRole, CameraSourceRef> roleMappings = profile.getDefaultRoleMappings();
@@ -127,6 +125,10 @@ public final class CameraConfigResolver {
                 validated,
                 fallback,
                 roleMappings);
+    }
+
+    static boolean resolveDi4ManualFlag(boolean persistedManual, boolean hasHalSelection) {
+        return !hasHalSelection && persistedManual;
     }
 
     /** Validate a manual camera ID without overriding DI4's HAL tag mapping. */

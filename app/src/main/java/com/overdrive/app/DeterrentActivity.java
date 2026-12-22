@@ -48,6 +48,7 @@ public class DeterrentActivity extends Activity {
     /** Hard ceiling — even with a stuck deadline we never display longer. */
     private static final long ABSOLUTE_MAX_MS = 60_000;
     private static final String EXTRA_INPUT_TOKEN = "deterrentInputToken";
+    private static final String EXTRA_PREVIEW = "deterrentPreview";
     private static final int DAEMON_IPC_PORT = 19877;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -62,6 +63,7 @@ public class DeterrentActivity extends Activity {
     private long deterrentStartedAtElapsedMs = 0;
     private boolean finishing = false;
     private boolean teardownFinishScheduled = false;
+    private boolean previewLaunch = false;
     /** True if we're finishing after the daemon cleared its visual-session
      *  gate. False if we're finishing for any other reason (orientation
      *  change, system kill, swipe-from-recents).
@@ -109,6 +111,7 @@ public class DeterrentActivity extends Activity {
         createdAtElapsedMs = SystemClock.elapsedRealtime();
         deterrentStartedAtElapsedMs = createdAtElapsedMs;
         inputCaptureToken = inputToken(getIntent());
+        previewLaunch = isPreviewIntent(getIntent());
 
         // Best-effort flags. Most of these are noise during ACC-off because
         // BYD's compositor ignores us anyway, but they cost nothing and help
@@ -164,6 +167,7 @@ public class DeterrentActivity extends Activity {
         authenticatedInputCaptureSeen = false;
         setIntent(intent);
         inputCaptureToken = inputToken(intent);
+        previewLaunch = isPreviewIntent(intent);
         if (inputWindowFocused) restartInputCapture();
     }
 
@@ -256,6 +260,10 @@ public class DeterrentActivity extends Activity {
 
     private static String inputToken(android.content.Intent intent) {
         return intent == null ? "" : intent.getStringExtra(EXTRA_INPUT_TOKEN);
+    }
+
+    private static boolean isPreviewIntent(android.content.Intent intent) {
+        return intent != null && intent.getBooleanExtra(EXTRA_PREVIEW, false);
     }
 
     private void restartInputCapture() {
@@ -406,6 +414,16 @@ public class DeterrentActivity extends Activity {
         inputWindowFocused = false;
         orderlyFinish = true;
         mainHandler.removeCallbacksAndMessages(null);
+        if (previewLaunch) {
+            try {
+                android.content.Intent back = new android.content.Intent(
+                        this, com.overdrive.app.ui.MainActivity.class);
+                back.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                        | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                        | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(back);
+            } catch (Throwable ignored) {}
+        }
         try { finish(); } catch (Throwable ignored) {}
         overridePendingTransition(0, 0);
     }

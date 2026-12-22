@@ -761,6 +761,9 @@ var Module=typeof Module!=="undefined"?Module:{};var moduleOverrides={};var key;
                 };
               }
             );
+            if (e.data.seq !== undefined){
+              postMessage({ decodeDone: e.data.seq });
+            };
           };
           return;
         };

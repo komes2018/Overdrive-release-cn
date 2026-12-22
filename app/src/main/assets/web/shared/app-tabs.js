@@ -312,11 +312,20 @@
         refreshApply(active);
         bindClicks(nav, tabs, main, function () { return active; }, function (next) { active = next; }, refreshApply);
 
-        // i18n re-apply for the freshly-injected labels.
-        if (window.BYD && window.BYD.i18n && typeof window.BYD.i18n.applyAll === 'function') {
-            try { window.BYD.i18n.applyAll(); } catch (e) {}
-        } else if (typeof window.applyI18n === 'function') {
-            try { window.applyI18n(); } catch (e) {}
+        // i18n re-apply for the freshly-injected labels (and re-run when the
+        // catalog finishes loading asynchronously or the language switches).
+        function hydrateTabBar() {
+            if (window.BYD && window.BYD.i18n && typeof window.BYD.i18n.hydrate === 'function') {
+                try { window.BYD.i18n.hydrate(nav); } catch (e) {}
+            } else if (window.BYD && window.BYD.i18n && typeof window.BYD.i18n.applyAll === 'function') {
+                try { window.BYD.i18n.applyAll(); } catch (e) {}
+            } else if (typeof window.applyI18n === 'function') {
+                try { window.applyI18n(); } catch (e) {}
+            }
+        }
+        hydrateTabBar();
+        if (window.BYD && window.BYD.i18n && typeof window.BYD.i18n.onChange === 'function') {
+            try { window.BYD.i18n.onChange(hydrateTabBar); } catch (e) {}
         }
 
         // Add a class on <body> so CSS can give .main-content padding-bottom

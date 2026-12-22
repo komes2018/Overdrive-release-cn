@@ -990,6 +990,32 @@ class WebViewFragment : Fragment() {
                     }
                 }
 
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: android.webkit.RenderProcessGoneDetail?
+                ): Boolean {
+                    val didCrash = detail?.didCrash() == true
+                    android.util.Log.e(
+                        "WebView",
+                        "WebView render process gone (didCrash=$didCrash) — isolating and showing retry"
+                    )
+                    pendingFileCallback?.onReceiveValue(null)
+                    pendingFileCallback = null
+                    pendingAudioPermissionRequest?.deny()
+                    pendingAudioPermissionRequest = null
+                    val dead = webView ?: view
+                    if (dead != null) {
+                        try { (dead.parent as? ViewGroup)?.removeView(dead) } catch (_: Throwable) {}
+                        try { dead.destroy() } catch (_: Throwable) {}
+                    }
+                    if (liveWebView === dead) liveWebView = null
+                    webView = null
+                    pageLoadFailed = true
+                    loadInProgress = false
+                    showError()
+                    return true
+                }
+
                 override fun shouldOverrideUrlLoading(
                     view: WebView?, request: WebResourceRequest?
                 ): Boolean {
@@ -1739,6 +1765,21 @@ class WebViewFragment : Fragment() {
     }
 
     private fun retryLoad() {
+        if (webView == null) {
+            val ctx = context ?: return
+            val root = view as? ViewGroup ?: return
+            val fresh = WebView(ctx).apply {
+                id = R.id.webView
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            root.addView(fresh, 0)
+            webView = fresh
+            liveWebView = fresh
+            setupWebView()
+        }
         injectAuthCookie()
         loadPage()
     }

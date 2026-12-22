@@ -54,7 +54,7 @@ p.decode(<binary>);
 
     this.nowValue = nowValue;
 
-    this._config.workerFile = this._config.workerFile || "Decoder.js?v=pool1";
+    this._config.workerFile = this._config.workerFile || "Decoder.js?v=pool2";
     if (this._config.preserveDrawingBuffer){
       this._config.contextOptions = this._config.contextOptions || {};
       this._config.contextOptions.preserveDrawingBuffer = true;
@@ -136,6 +136,9 @@ p.decode(<binary>);
     this._config.size.width = this._config.size.width || 200;
     this._config.size.height = this._config.size.height || 200;
 
+    this.sentSeq = 0;
+    this.lastDecodedSeq = 0;
+
     if (this._config.useWorker){
       var worker = new Worker(this._config.workerFile);
       this.worker = worker;
@@ -143,6 +146,10 @@ p.decode(<binary>);
         var data = e.data;
         if (data.consoleLog){
           console.log(data.consoleLog);
+          return;
+        };
+        if (data.decodeDone !== undefined){
+          self.lastDecodedSeq = data.decodeDone;
           return;
         };
 
@@ -161,8 +168,8 @@ p.decode(<binary>);
           // no copy
           // instead we are transfering the ownership of the buffer
           // dangerous!!!
-
-          worker.postMessage({buf: parData.buffer, offset: parData.byteOffset, length: parData.length, info: parInfo}, [parData.buffer]); // Send data to our worker.
+          var seq = ++self.sentSeq;
+          worker.postMessage({buf: parData.buffer, offset: parData.byteOffset, length: parData.length, info: parInfo, seq: seq}, [parData.buffer]); // Send data to our worker.
         };
 
       }else{
@@ -171,9 +178,21 @@ p.decode(<binary>);
           // region of interest
           var copyU8 = new Uint8Array(parData.length);
           copyU8.set( parData, 0, parData.length );
-          worker.postMessage({buf: copyU8.buffer, offset: 0, length: parData.length, info: parInfo}, [copyU8.buffer]); // Send data to our worker.
+          var seq = ++self.sentSeq;
+          worker.postMessage({buf: copyU8.buffer, offset: 0, length: parData.length, info: parInfo, seq: seq}, [copyU8.buffer]); // Send data to our worker.
         };
 
+      };
+
+      this.getPendingDecodeCount = function(){
+        return self.worker ? Math.max(0, self.sentSeq - self.lastDecodedSeq) : 0;
+      };
+
+      this.destroy = function(){
+        if (self.worker){
+          try { self.worker.terminate(); } catch (e) {}
+          self.worker = null;
+        };
       };
 
       if (this._config.reuseMemory){
@@ -194,6 +213,9 @@ p.decode(<binary>);
       this.decode = function(parData, parInfo){
         self.decoder.decode(parData, parInfo);
       };
+
+      this.getPendingDecodeCount = function(){ return 0; };
+      this.destroy = function(){};
 
     };
 

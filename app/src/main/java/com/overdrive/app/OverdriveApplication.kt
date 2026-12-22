@@ -69,6 +69,7 @@ class OverdriveApplication : Application() {
         // saved app-private while daemon IPC was unavailable, replay it once
         // the daemon comes back instead of letting an old server locale win.
         if (packageName == android.app.Application.getProcessName()) {
+            installCrashLogger()
             LocaleManager.replayPendingWriteAsync()
         }
 
@@ -183,5 +184,42 @@ class OverdriveApplication : Application() {
         } catch (e: Exception) {
             Log.w("OverdriveApplication", "applyPersistedLocale failed: ${e.message}")
         }
+    }
+
+    private fun installCrashLogger() {
+        if (!crashLoggerInstalled.compareAndSet(false, true)) return
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val logDir = java.io.File(cacheDir, "logs")
+                if (!logDir.exists()) logDir.mkdirs()
+                val crashFile = java.io.File(logDir, "app_crash.log")
+                val append = crashFile.exists() && crashFile.length() < 256L * 1024L
+                val sw = java.io.StringWriter()
+                throwable.printStackTrace(java.io.PrintWriter(sw))
+                val ts = java.text.SimpleDateFormat(
+                    "yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.US
+                ).format(java.util.Date())
+                val entry = buildString {
+                    append("=== APP CRASH ").append(ts).append(" ===\n")
+                    append("version=").append(BuildConfig.VERSION_NAME)
+                        .append(" (").append(BuildConfig.VERSION_CODE).append(")\n")
+                    append("thread=").append(thread.name).append("\n")
+                    append(sw.toString()).append("\n")
+                }
+                java.io.FileOutputStream(crashFile, append).use { out ->
+                    out.write(entry.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                }
+            } catch (_: Throwable) {
+                // Never mask the original crash.
+            } finally {
+                previous?.uncaughtException(thread, throwable)
+            }
+        }
+    }
+
+    companion object {
+        private val crashLoggerInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 }

@@ -189,6 +189,7 @@ public final class ScreenDeterrent {
     private long lastWakeReassertElapsedMs = 0;
     private boolean restorePanelAfterSession = false;
     private boolean panelWokenBySession = false;
+    private boolean previewSession = false;
 
     private ScreenDeterrent() {
         // Pure in-memory listener (runs inside UCM's OS file lock — zero I/O)
@@ -376,6 +377,7 @@ public final class ScreenDeterrent {
 
         restorePanelAfterSession = false;
         panelWokenBySession = false;
+        previewSession = false;
         cancelled.set(false);
         if (terminalStopRequested.get()) {
             extendDeadlineElapsedMs.set(0);
@@ -411,9 +413,11 @@ public final class ScreenDeterrent {
         // binder calls) on the ACC-ON edge.
         boolean restorePanel = restorePanelAfterSession;
         boolean wokePanel = panelWokenBySession;
+        boolean wasPreview = previewSession;
         restorePanelAfterSession = false;
         panelWokenBySession = false;
-        if (!restorePanel && wokePanel
+        previewSession = false;
+        if (!restorePanel && wokePanel && !wasPreview
                 && !com.overdrive.app.power.StealthPanel.isUserOverrideActive()) {
             restorePanel = true;
         }
@@ -498,6 +502,7 @@ public final class ScreenDeterrent {
 
         restorePanelAfterSession = false;
         panelWokenBySession = false;
+        previewSession = true;
         cancelled.set(false);
         if (terminalStopRequested.get()) {
             inFlight.set(false);
@@ -541,7 +546,7 @@ public final class ScreenDeterrent {
                 || previewBlocked()
                 || SystemClock.elapsedRealtime() >= previewDeadlineElapsedMs) return;
         restorePanelAfterSession = panelIsAlreadyDark(ctx);
-        launchActivity(inputToken);
+        launchActivity(inputToken, true);
         wakePanel(ctx);
         panelWokenBySession = true;
         if (!waitForInputCapture(true)) {
@@ -632,7 +637,7 @@ public final class ScreenDeterrent {
             return;
         }
         restorePanelAfterSession = panelIsAlreadyDark(ctx);
-        launchActivity(inputToken);  // touch-capture in app process
+        launchActivity(inputToken, false);  // touch-capture in app process
         wakePanel(ctx);
         panelWokenBySession = true;
         if (!waitForInputCapture(false)) {
@@ -1340,6 +1345,10 @@ public final class ScreenDeterrent {
     // ── Activity launch (touch capture only, no visual) ────────────────────
 
     private static void launchActivity(String inputToken) {
+        launchActivity(inputToken, false);
+    }
+
+    private static void launchActivity(String inputToken, boolean preview) {
         try {
             // TWO fixes here, both the same class of bug:
             //
@@ -1368,11 +1377,17 @@ public final class ScreenDeterrent {
             //      deliberate no-op — "the deadline poll keeps us up"), not destroy and
             //      re-create the instance. (For a singleInstance activity alone in its task
             //      CLEAR_TASK is largely a no-op, but it is still the wrong intent to express.)
-            ProcessBuilder pb = new ProcessBuilder(
+            java.util.List<String> cmd = new java.util.ArrayList<>(java.util.Arrays.asList(
                     "am", "start",
                     "-n", "com.overdrive.app/.DeterrentActivity",
                     "-a", "android.intent.action.MAIN",
-                    "--es", "deterrentInputToken", inputToken);
+                    "--es", "deterrentInputToken", inputToken));
+            if (preview) {
+                cmd.add("--ez");
+                cmd.add("deterrentPreview");
+                cmd.add("true");
+            }
+            ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
             pb.redirectOutput(new File("/dev/null"));
             pb.start();

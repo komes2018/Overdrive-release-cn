@@ -119,9 +119,19 @@ public class ScreenDeterrentPreviewSafetyContractTest {
         assertTrue(deterrent.substring(cleanup, clearGate).contains(
                 "boolean restorePanel = restorePanelAfterSession;"));
         assertTrue(deterrent.substring(cleanup, clearGate).contains(
+                "boolean wasPreview = previewSession;"));
+        assertTrue(deterrent.substring(cleanup, clearGate).contains(
+                "if (!restorePanel && wokePanel && !wasPreview"));
+        assertTrue(deterrent.substring(cleanup, clearGate).contains(
                 "if (restorePanel && ctx != null"));
         assertTrue(deterrent.contains(
                 "restorePanelAfterSession = panelIsAlreadyDark(ctx);"));
+        assertTrue(deterrent.contains("launchActivity(inputToken, true);"));
+        assertTrue(deterrent.contains("launchActivity(inputToken, false);"));
+        assertTrue(deterrent.contains("cmd.add(\"deterrentPreview\");"));
+        assertTrue(activity.contains("EXTRA_PREVIEW = \"deterrentPreview\""));
+        assertTrue(activity.contains("if (previewLaunch) {"));
+        assertTrue(activity.contains("com.overdrive.app.ui.MainActivity.class"));
 
         int activityEntry = manifest.indexOf(
                 "android:name=\"com.overdrive.app.DeterrentActivity\"");

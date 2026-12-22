@@ -8714,6 +8714,9 @@ public class BydDataCollector {
 
     private static final int SEATBELT_AREA_FRONT_PASSENGER = 2;
     private static final int BODYWORK_AREA_FRONT_PASSENGER = 2;
+    private static final long PASSENGER_SEATBELT_LOG_MIN_INTERVAL_MS = 30_000L;
+    private long lastPassengerSeatbeltLogElapsedMs = 0L;
+    private int suppressedPassengerSeatbeltLogs = 0;
     private final PassengerSeatbeltTracker passengerSeatbeltTracker =
             new PassengerSeatbeltTracker();
 
@@ -12077,8 +12080,22 @@ public class BydDataCollector {
                 invalidateSeatbeltPairMemo();
                 if (changed) {
                     if (isAccOn()) {
-                        logger.info("onSafetyBeltStatusChanged: front passenger="
-                                + (passengerState == 1 ? "buckled" : "unbuckled"));
+                        long nowElapsed = SystemClock.elapsedRealtime();
+                        if (lastPassengerSeatbeltLogElapsedMs == 0L
+                                || nowElapsed - lastPassengerSeatbeltLogElapsedMs
+                                        >= PASSENGER_SEATBELT_LOG_MIN_INTERVAL_MS) {
+                            int suppressed = suppressedPassengerSeatbeltLogs;
+                            suppressedPassengerSeatbeltLogs = 0;
+                            lastPassengerSeatbeltLogElapsedMs = nowElapsed;
+                            String suffix = suppressed > 0
+                                    ? " (suppressed " + suppressed + " jitter transitions)"
+                                    : "";
+                            logger.info("onSafetyBeltStatusChanged: front passenger="
+                                    + (passengerState == 1 ? "buckled" : "unbuckled")
+                                    + suffix);
+                        } else {
+                            suppressedPassengerSeatbeltLogs++;
+                        }
                     }
                 }
                 try {

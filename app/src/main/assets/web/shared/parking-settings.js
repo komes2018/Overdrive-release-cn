@@ -78,6 +78,7 @@
         /** Optional page hook: called with the saved config after every successful write. */
         onSaved: null,
         paint: paint,
+        loadGeocoding: loadGeocoding,
         init: function () {
             if (!$('parkingEnabled')) return Promise.resolve();
             loadGeocoding();

@@ -172,6 +172,7 @@ TESTS=(
   --tests "com.overdrive.app.updater.AppUpdaterProxyFallbackTest"
   --tests "com.overdrive.app.byd.routing.FlashAndFindCarRoutingTest"
   --tests "com.overdrive.app.camera.CameraQuadrantLayoutTest"
+  --tests "com.overdrive.app.camera.Di4ManualCameraPreserveTest"
   --tests "com.overdrive.app.surveillance.SentryPresetPolicyTest"
   --tests "com.overdrive.app.ui.daemon.DaemonSwitchPolicyTest"
   --tests "com.overdrive.app.launcher.CameraDaemonVersionPolicyTest"

@@ -515,7 +515,7 @@ class DaemonLauncher(
                 "",
                 "/system/bin/device_config put activity_manager max_phantom_processes 2147483647 > /dev/null 2>&1",
                 "",
-                "echo \"=== WATCHDOG STARTED ===\" > \$LOG_FILE",
+                "echo \"=== WATCHDOG STARTED ===\" >> \$LOG_FILE",
                 "",
                 "echo \"[\$(date)] Waiting for system boot to complete...\" >> \$LOG_FILE",
                 "BOOT_WAIT=0",

@@ -253,7 +253,12 @@ public class AccMonitor {
         if (lastEdgeState == (isAccOn ? 1 : 0)) return;  // no real transition
         lastEdgeState = isAccOn ? 1 : 0;
         if (isAccOn) lastAccOnEdgeElapsedMs = android.os.SystemClock.elapsedRealtime();
+        // AccSentryDaemon also tracks AccMonitor for its own wake/policy loop,
+        // but cluster projection/cast lifecycle is owned exclusively by CameraDaemon.
+        boolean inCameraDaemon =
+                com.overdrive.app.daemon.CameraDaemon.getAppContext() != null;
         if (!isAccOn) {
+            if (!inCameraDaemon) return;
             // Load-bearing ordering for BOTH legacy and DI5: every map/app stop
             // below may physically retire the OEM projection source. Detach
             // both consumers first so SurfaceFlinger never sees a live virtual
@@ -333,6 +338,7 @@ public class AccMonitor {
         try {
             com.overdrive.app.power.StealthPanel.noteAccOnObserved();
         } catch (Throwable ignored) {}
+        if (!inCameraDaemon) return;
         try {
             new Thread(() -> {
                 try {
