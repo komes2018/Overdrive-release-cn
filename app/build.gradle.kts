@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -38,9 +40,9 @@ tasks.register("downloadOpenCV") {
                 ))
                 
                 if (zipFile.exists() && zipFile.length() > 100000) {
-                    val actualSha256 = java.security.MessageDigest.getInstance("SHA-256")
+                    val actualSha256 = MessageDigest.getInstance("SHA-256")
                         .digest(zipFile.readBytes())
-                        .joinToString("") { "%02x".format(it) }
+                        .joinToString("") { b -> "%02x".format(b) }
                     if (!actualSha256.equals(opencvMobileSha256, ignoreCase = true)) {
                         zipFile.delete()
                         throw GradleException(
