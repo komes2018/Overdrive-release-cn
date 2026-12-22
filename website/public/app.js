@@ -1,6 +1,20 @@
 (() => {
   'use strict';
 
+  // ---- Logo: back to top of the homepage ----
+  // The sticky header is always at the viewport top, so a "#top" anchor on it never scrolls.
+  // Link to "/" (works from any page) and, when already on the homepage, scroll smoothly and drop the hash.
+  document.querySelectorAll('.js-home').forEach((a) => {
+    a.addEventListener('click', (e) => {
+      if (location.pathname !== '/' && location.pathname !== '/index.html') return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+      e.preventDefault();
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+      if (location.hash) history.replaceState(null, '', '/' + location.search);
+    });
+  });
+
   // ---- Screenshot lightbox ----
   const box = document.getElementById('lightbox');
   if (box && typeof box.showModal === 'function') {
