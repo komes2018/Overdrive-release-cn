@@ -2,7 +2,7 @@
 
 > 本文件是给 AI 编程助手 / 新贡献者看的工程入口。**动手改代码前先读完。**
 > 仓库：`komes2018/Overdrive-release-cn`（fork 自 `yash-srivastava/Overdrive-release`）
-> 本地路径：`/vol1/@apphome/antigravity-google/byd/Overdrive-release`
+> 本地路径：`<repo-root>`（以实际 clone 目录为准）
 
 ---
 
@@ -250,7 +250,7 @@ CMake **只产出 `libsurveillance.so`**；`fast_cam_client` 是 IMPORTED 预编
 ### Git
 
 16. commit message 用 **Conventional Commits + 中文 subject**，例如 `fix(wecom): 解耦企微直连推送与 Telegram 门控`。
-17. 本仓当前配了 `http.proxy=http://192.168.31.1:7890`（见 §9）。**这是网络受限时的临时设置，不是常态**；
+17. 网络受限时可按需临时配置 `http.proxy=http://<proxy-host>:7890`（见 §9）。**这不是常态**；
     网络恢复后建议 `git config --unset http.proxy && git config --unset https.proxy`，否则直连环境反而会变慢。
 
 ---
@@ -282,12 +282,12 @@ python scripts/i18n_check.py --strict
 ## 9. 本地环境注意事项（仅在网络受限时需要）
 
 - 出网正常时**无需任何代理**。若出现访问 GitHub / Gradle / ciscobinary 极慢或卡死（网络受限），
-  才走代理 `http://192.168.31.1:7890`：
-  - git：`git config http.proxy http://192.168.31.1:7890`（本仓已设，不需要可 `git config --unset`）；
+  才走代理 `http://<proxy-host>:7890`：
+  - git：`git config http.proxy http://<proxy-host>:7890`（不需要时 `git config --unset`）；
     临时用法 `git -c http.proxy=... -c https.proxy=... clone ...`
-  - shell：`export http_proxy=http://192.168.31.1:7890 https_proxy=http://192.168.31.1:7890`
+  - shell：`export http_proxy=http://<proxy-host>:7890 https_proxy=http://<proxy-host>:7890`
   - Gradle 联网下载还需 `~/.gradle/gradle.properties`：
-    `systemProp.http.proxyHost=192.168.31.1` / `systemProp.http.proxyPort=7890`（https 同理）
+    `systemProp.http.proxyHost=<proxy-host>` / `systemProp.http.proxyPort=7890`（https 同理）
   - 经验值：直连卡在几 MB 不动时，走代理 100MB 仓库约 3 分钟克隆完。
 - Windows + Git Bash；路径含中文/空格时加双引号。
 - 无 `local.properties`、无本地 keystore → 本地构建走默认 debug 签名。
