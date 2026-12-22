@@ -60,7 +60,7 @@
         // app-tabs.js reads the hash, but remember the scroll target.
         (function () {
             var h = (location.hash || '').replace(/^#/, '');
-            if (h === 'driveSideSection' || h === 'tyreLimitsSection') {
+            if (h === 'driveSideSection' || h === 'tyreLimitsSection' || h === 'mobileDataQuotaSection') {
                 window.__OT_NOTIF_SCROLL_TARGET = h;
                 var base = location.pathname + (location.search || '');
                 if (window.history && history.replaceState) {
@@ -909,6 +909,54 @@
                         </div>
                     </div>
 
+                    <!-- ===== Cellular data quota — Vehicle tab =====
+                         Monthly SIM cap shown on the dashboard total-traffic pill
+                         plus threshold alert notification switch (default 90%).
+                         Saves to /api/network/data-quota (`mobileDataQuota`). -->
+                    <div class="notif-section" id="mobileDataQuotaSection" data-tab="vehicle">
+                        <h2 id="mobileDataQuotaHeading" data-i18n="notif.data_quota_title">车机流量限额</h2>
+                        <p class="notif-section-sub" data-i18n="notif.data_quota_sub">设置车机 SIM 卡每月流量上限，用于首页仪表盘总流量显示。连接 Wi-Fi 或以太网时不限流量、不触发预警；填 0 GB 表示移动数据不限流量。</p>
+                        <div class="notif-card" id="mobileDataQuotaCard">
+                            <div class="notif-row">
+                                <div class="notif-row-text">
+                                    <div class="notif-row-label" data-i18n="notif.data_quota_limit_label">月度流量限额</div>
+                                    <div class="notif-row-note" data-i18n="notif.data_quota_limit_note">每个自然月的移动数据总额度（填 0 表示不限流量）。</div>
+                                </div>
+                                <div class="notif-range">
+                                    <input class="notif-num" id="dataQuotaLimitGb" type="number" inputmode="decimal"
+                                           min="0" max="1000" step="0.5" aria-label="车机月度流量限额（GB）" data-i18n-attr="aria-label:notif.data_quota_limit_aria">
+                                    <span class="notif-num-unit">GB</span>
+                                </div>
+                            </div>
+                            <div class="notif-row">
+                                <div class="notif-row-text">
+                                    <div class="notif-row-label" data-i18n="notif.data_quota_alert_toggle">流量超额提醒通知</div>
+                                    <div class="notif-row-note" data-i18n="notif.data_quota_alert_toggle_note">当移动数据当月用量达到指定比例时推送提醒（每月最多一次）；连接 Wi-Fi 或不限流量时不推送。</div>
+                                </div>
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="dataQuotaAlertEnabled" checked>
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                            <div class="notif-row">
+                                <div class="notif-row-text">
+                                    <div class="notif-row-label" data-i18n="notif.data_quota_threshold_label">预警提醒比例</div>
+                                    <div class="notif-row-note" data-i18n="notif.data_quota_threshold_note">当月流量达到限额的该百分比时触发提醒（默认 90%）。</div>
+                                </div>
+                                <div class="notif-range">
+                                    <input class="notif-num" id="dataQuotaThresholdPct" type="number" inputmode="numeric"
+                                           min="50" max="100" step="1" aria-label="流量预警提醒比例（%）" data-i18n-attr="aria-label:notif.data_quota_threshold_aria">
+                                    <span class="notif-num-unit">%</span>
+                                </div>
+                            </div>
+                            <div class="notif-card-actions">
+                                <span class="notif-hint" id="dataQuotaHint"></span>
+                                <button class="notif-btn" id="dataQuotaReset" data-i18n="notif.data_quota_reset">重置为默认值</button>
+                                <button class="notif-btn" id="dataQuotaSave" data-i18n="common.save">保存</button>
+                            </div>
+                        </div>
+                    </div>
+
 
                     <div class="notif-section" id="permissionSection" data-tab="push">
                         <h2 data-i18n="notif.push_delivery">推送</h2>
@@ -1418,6 +1466,7 @@
                 // Tyre pressure limits — own section of the unified config,
                 // read by the notification path and Vehicle Control alike.
                 if (window.TyreLimits) TyreLimits.load();
+                if (window.MobileDataQuota) MobileDataQuota.load();
                 // Paint-drop guard for the toggle sliders is now done inside
                 // each save handler (TelegramPrefs.save and SurvSettings._
                 // persistTelegramFields), where the authoritative state is
@@ -2260,6 +2309,212 @@
             return { load: load, save: save, reset: reset };
         }());
 
+        // ===== Cellular data quota module (Vehicle tab) =====
+        // Chrome 58 ES5 safe: var/function only, no optional chaining or nullish coalescing.
+        window.MobileDataQuota = (function () {
+            'use strict';
+            var DEFAULTS = { monthlyLimitGb: 5, alertEnabled: true, alertThresholdPercent: 90 };
+            var MIN_LIMIT = 0, MAX_LIMIT = 1000;
+            var MIN_THRESHOLD = 50, MAX_THRESHOLD = 100;
+            var inFlight = false;
+            var lastCurrent = null;
+
+            function $(id) { return document.getElementById(id); }
+            function tr(k, fb, vars) {
+                var v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(k) : null;
+                var s = (v && v !== k) ? v : (fb || k);
+                if (vars) {
+                    for (var name in vars) {
+                        if (vars.hasOwnProperty(name)) {
+                            s = s.replace(new RegExp('\\{' + name + '\\}', 'g'), String(vars[name]));
+                        }
+                    }
+                }
+                return s;
+            }
+            function toast(msg, kind) {
+                if (window.BYD && BYD.utils && BYD.utils.toast) BYD.utils.toast(msg, kind || 'info');
+            }
+            function formatLimitNum(gb) {
+                return Math.abs(gb - Math.round(gb)) < 0.05 ? String(Math.round(gb)) : gb.toFixed(1);
+            }
+            function paintQuota(q) {
+                var limitEl = $('dataQuotaLimitGb');
+                var alertEl = $('dataQuotaAlertEnabled');
+                var thresholdEl = $('dataQuotaThresholdPct');
+                if (limitEl && typeof q.monthlyLimitGb === 'number') {
+                    limitEl.value = formatLimitNum(q.monthlyLimitGb);
+                }
+                if (alertEl && typeof q.alertEnabled === 'boolean') {
+                    alertEl.checked = q.alertEnabled;
+                }
+                if (thresholdEl && typeof q.alertThresholdPercent === 'number') {
+                    thresholdEl.value = String(Math.round(q.alertThresholdPercent));
+                }
+            }
+            function paintStatusHint(quota, current) {
+                var hint = $('dataQuotaHint');
+                if (!hint) return;
+                if (!current) {
+                    hint.textContent = '';
+                    return;
+                }
+                var used = current.monthlyMobileFormatted || '0 MB';
+                var netType = String(current.networkType || '').toLowerCase();
+                if (netType === 'wifi') {
+                    hint.textContent = tr('notif.data_quota_status_wifi',
+                        'Connected via Wi-Fi (unlimited) · Mobile used this month: {used}',
+                        { used: used });
+                    return;
+                }
+                if (quota && quota.monthlyLimitGb <= 0) {
+                    hint.textContent = tr('notif.data_quota_status_unlimited',
+                        'Current plan: unlimited · Mobile used this month: {used}',
+                        { used: used });
+                    return;
+                }
+                var pct = typeof current.usedPercent === 'number' ? Math.round(current.usedPercent) : 0;
+                var limitStr = quota && typeof quota.monthlyLimitGb === 'number'
+                    ? formatLimitNum(quota.monthlyLimitGb) : '5';
+                hint.textContent = tr('notif.data_quota_status_used',
+                    'Mobile used this month: {used} / {limit} GB ({pct}%)',
+                    { used: used, limit: limitStr, pct: pct });
+            }
+            function setInvalid(id, bad) {
+                var el = $(id);
+                if (!el) return;
+                if (bad) el.classList.add('invalid');
+                else el.classList.remove('invalid');
+            }
+            function setBusy(busy) {
+                inFlight = busy;
+                var saveBtn = $('dataQuotaSave'), resetBtn = $('dataQuotaReset');
+                if (saveBtn) saveBtn.classList.toggle('disabled', busy);
+                if (resetBtn) resetBtn.classList.toggle('disabled', busy);
+            }
+            function readInputs() {
+                var limitEl = $('dataQuotaLimitGb');
+                var alertEl = $('dataQuotaAlertEnabled');
+                var thresholdEl = $('dataQuotaThresholdPct');
+                var rawLimit = limitEl ? String(limitEl.value || '').trim() : '';
+                var rawThreshold = thresholdEl ? String(thresholdEl.value || '').trim() : '';
+                var limit = rawLimit === '' ? NaN : Number(rawLimit);
+                var threshold = rawThreshold === '' ? NaN : Number(rawThreshold);
+                return {
+                    monthlyLimitGb: limit,
+                    alertEnabled: alertEl ? !!alertEl.checked : true,
+                    alertThresholdPercent: threshold
+                };
+            }
+            function validate(v) {
+                var badLimit = !isFinite(v.monthlyLimitGb)
+                    || v.monthlyLimitGb < MIN_LIMIT || v.monthlyLimitGb > MAX_LIMIT;
+                setInvalid('dataQuotaLimitGb', badLimit);
+                if (badLimit) {
+                    return tr('notif.data_quota_err_limit',
+                        'Enter a limit between 0 and 1000 GB (0 = unlimited).');
+                }
+                var badThreshold = !isFinite(v.alertThresholdPercent)
+                    || Math.floor(v.alertThresholdPercent) !== v.alertThresholdPercent
+                    || v.alertThresholdPercent < MIN_THRESHOLD
+                    || v.alertThresholdPercent > MAX_THRESHOLD;
+                setInvalid('dataQuotaThresholdPct', badThreshold);
+                if (badThreshold) {
+                    return tr('notif.data_quota_err_threshold',
+                        'Enter a whole percentage between 50 and 100%.');
+                }
+                return null;
+            }
+            function clearInvalidOnInput() {
+                setInvalid('dataQuotaLimitGb', false);
+                setInvalid('dataQuotaThresholdPct', false);
+            }
+            function load() {
+                paintQuota(DEFAULTS);
+                var fetcher = (typeof BYDAuth !== 'undefined' && BYDAuth.fetch)
+                    ? BYDAuth.fetch.bind(BYDAuth) : fetch;
+                fetcher('/api/network/data-quota', { cache: 'no-store' })
+                    .then(function (r) { return r.ok ? r.json() : null; })
+                    .then(function (j) {
+                        if (j && j.quota) paintQuota(j.quota);
+                        if (j && j.current) lastCurrent = j.current;
+                        paintStatusHint(j && j.quota ? j.quota : DEFAULTS, lastCurrent);
+                    })
+                    .catch(function () {
+                        var hint = $('dataQuotaHint');
+                        if (hint) {
+                            hint.textContent = tr('notif.data_quota_load_failed',
+                                'Could not load saved data quota — showing defaults.');
+                        }
+                    });
+            }
+            function save() {
+                if (inFlight) return;
+                var v = readInputs();
+                var err = validate(v);
+                var hint = $('dataQuotaHint');
+                if (err) {
+                    if (hint) hint.textContent = err;
+                    toast(err, 'error');
+                    return;
+                }
+                var payload = {
+                    monthlyLimitGb: Math.round(v.monthlyLimitGb * 10) / 10,
+                    alertEnabled: !!v.alertEnabled,
+                    alertThresholdPercent: Math.round(v.alertThresholdPercent)
+                };
+                setBusy(true);
+                var fetcher = (typeof BYDAuth !== 'undefined' && BYDAuth.fetch)
+                    ? BYDAuth.fetch.bind(BYDAuth) : fetch;
+                fetcher('/api/network/data-quota', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                }).then(function (r) {
+                    if (!r.ok) throw new Error('HTTP ' + r.status);
+                    return r.json();
+                }).then(function (data) {
+                    setBusy(false);
+                    if (!data || data.success === false || data.ok === false) {
+                        var msg = (data && data.error)
+                            ? data.error
+                            : tr('notif.data_quota_save_failed', 'Could not save data quota settings');
+                        if (hint) hint.textContent = msg;
+                        toast(msg, 'error');
+                        return;
+                    }
+                    if (data.quota) paintQuota(data.quota);
+                    if (data.current) lastCurrent = data.current;
+                    paintStatusHint(data.quota || payload, lastCurrent);
+                    toast(tr('notif.data_quota_saved', 'Data quota settings saved'), 'success');
+                }).catch(function () {
+                    setBusy(false);
+                    var msg = tr('notif.data_quota_save_failed', 'Could not save data quota settings');
+                    if (hint) hint.textContent = msg;
+                    toast(msg, 'error');
+                });
+            }
+            function reset() {
+                if (inFlight) return;
+                paintQuota(DEFAULTS);
+                clearInvalidOnInput();
+                var hint = $('dataQuotaHint');
+                if (hint) {
+                    hint.textContent = tr('notif.data_quota_reset_hint',
+                        'Defaults restored — press Save to apply.');
+                }
+            }
+            document.addEventListener('DOMContentLoaded', function () {
+                var saveBtn = $('dataQuotaSave'), resetBtn = $('dataQuotaReset');
+                if (saveBtn) saveBtn.addEventListener('click', save);
+                if (resetBtn) resetBtn.addEventListener('click', reset);
+                var limitEl = $('dataQuotaLimitGb'), thresholdEl = $('dataQuotaThresholdPct');
+                if (limitEl) limitEl.addEventListener('input', clearInvalidOnInput);
+                if (thresholdEl) thresholdEl.addEventListener('input', clearInvalidOnInput);
+            });
+            return { load: load, save: save, reset: reset };
+        }());
+
         // ==================== ORIGIN GATE ====================
         // Dev escape hatch: ?devPwa=1 lets the page run its full flow against
         // a localhost preview server (dev/preview-server.py). Chrome treats
@@ -2994,7 +3249,7 @@
             }
         }
         function nlIsVehicleSectionHash(h) {
-            return h === 'driveSideSection' || h === 'tyreLimitsSection';
+            return h === 'driveSideSection' || h === 'tyreLimitsSection' || h === 'mobileDataQuotaSection';
         }
         function nlScrollToNotifSection() {
             var id = window.__OT_NOTIF_SCROLL_TARGET;

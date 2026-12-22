@@ -131,7 +131,16 @@
         "tyres_invalid_unit": "pressureUnit 必须是 kpa、psi 或 bar",
         "surveillance_persist_failed": "保存驻车哨兵设置失败 — 下次驻车停放时将不会生效",
         "bs_speed_range": "盲区检测速度阈值必须是介于 {0} 到 {1} km/h 之间的整数 (设为 0 表示不限速度)",
-        "bs_speed_order": "盲区触发的最高车速不能低于最低车速"
+        "bs_speed_order": "盲区触发的最高车速不能低于最低车速",
+        "data_quota_empty_body": "请求体为空",
+        "data_quota_invalid_json": "无效的 JSON 格式",
+        "data_quota_invalid_limit": "月度流量限额必须是有效数字",
+        "data_quota_limit_range": "月度流量限额必须介于 {0} 和 {1} GB 之间（0 表示不限流量）",
+        "data_quota_invalid_alert_enabled": "超额提醒开关必须是布尔值",
+        "data_quota_invalid_threshold": "预警提醒比例必须是整数",
+        "data_quota_threshold_range": "预警提醒比例必须介于 {0} 和 {1}% 之间",
+        "data_quota_nothing_to_update": "没有需要更新的内容",
+        "data_quota_persist_failed": "保存车机流量限额设置失败"
     },
     "notifications": {
         "charging_started": "开始充电",
@@ -238,7 +247,10 @@
         "remote_access_body_failed_unlock": "车辆解锁指令执行失败。",
         "remote_access_key_suffix": " 钥匙：{0}。",
         "remote_access_phone_suffix": " 手机：{0}。",
-        "genai_insight_title": "OverDrive 智能洞察"
+        "genai_insight_title": "OverDrive 智能洞察",
+        "cellular_quota_warn_title": "车机流量接近上限",
+        "cellular_quota_exceeded_title": "车机流量已超额",
+        "cellular_quota_body": "本月已用 {0} / {1}（已达 {2}%，提醒比例 {3}%）。"
     },
     "telegram": {
         "recording_caption": "📹 监控录像 ({0}) - {1}秒",

@@ -305,7 +305,12 @@ class DashboardFragment : Fragment() {
                     } else {
                         com.overdrive.app.monitor.NetworkMonitor.formatDataSize(net.monthlyMobileBytes)
                     }
-                    val status = if (net.isWarning) " (已接近预警阈值)" else ""
+                    val status = when {
+                        net.unlimited || net.limitBytes <= 0L -> getString(R.string.dashboard_network_cellular_unlimited_suffix)
+                        net.isExceeded -> getString(R.string.dashboard_network_cellular_exceeded_suffix)
+                        net.isWarning -> getString(R.string.dashboard_network_cellular_warning_suffix)
+                        else -> ""
+                    }
                     "${getString(R.string.dashboard_network_cellular_used, used)}$status"
                 }
                 net.type.equals("ethernet", ignoreCase = true) -> getString(R.string.dashboard_network_ethernet)
@@ -523,14 +528,24 @@ class DashboardFragment : Fragment() {
             }
             "cellular" -> {
                 val usedG = String.format(java.util.Locale.US, "%.1fG", network.monthlyMobileBytes / (1024.0 * 1024.0 * 1024.0))
-                val limitG = String.format(java.util.Locale.US, "%dG", network.limitBytes / (1024L * 1024L * 1024L))
-                chip.text = "📶 $usedG/$limitG"
+                if (network.unlimited || network.limitBytes <= 0L) {
+                    chip.text = "📶 $usedG/${getString(R.string.dashboard_network_unlimited)}"
+                    tintStatusChip(chip, StatusTone.LIVE)
+                } else {
+                    val limitGb = network.limitBytes / (1024.0 * 1024.0 * 1024.0)
+                    val limitStr = if (kotlin.math.abs(limitGb - kotlin.math.rint(limitGb)) < 0.05) {
+                        String.format(java.util.Locale.US, "%.0fG", limitGb)
+                    } else {
+                        String.format(java.util.Locale.US, "%.1fG", limitGb)
+                    }
+                    chip.text = "📶 $usedG/$limitStr"
 
-                // 达到预警换颜色：已超额 -> DOWN(红)，已预警(>=80%) -> IDLE(黄/琥珀)，正常 -> LIVE(绿)
-                when {
-                    network.isExceeded -> tintStatusChip(chip, StatusTone.DOWN)
-                    network.isWarning -> tintStatusChip(chip, StatusTone.IDLE)
-                    else -> tintStatusChip(chip, StatusTone.LIVE)
+                    // 达到预警换颜色：已超额 -> DOWN(红)，已预警 -> IDLE(黄/琥珀)，正常 -> LIVE(绿)
+                    when {
+                        network.isExceeded -> tintStatusChip(chip, StatusTone.DOWN)
+                        network.isWarning -> tintStatusChip(chip, StatusTone.IDLE)
+                        else -> tintStatusChip(chip, StatusTone.LIVE)
+                    }
                 }
             }
             "ethernet" -> {

@@ -183,6 +183,15 @@
       "note": "当车机热点消耗超过设定的流量限额时触发，并同时自动关闭热点。提高或重置限额后可恢复使用。"
     },
     {
+      "id": "network.cellular.quota",
+      "label": "车机月度流量预警",
+      "group": "网络",
+      "defaultEnabled": true,
+      "severity": "warn",
+      "defaultClickUrl": "/notifications.html#mobileDataQuotaSection",
+      "note": "仅在移动数据连接且未设为不限流量时检测。当当月用量达到设定预警比例（默认 90%）时每月提醒一次；连接 Wi-Fi 或以太网时不计入预警。"
+    },
+    {
       "id": "vehicle.trip.completed",
       "label": "行程结束报告",
       "group": "行程统计",

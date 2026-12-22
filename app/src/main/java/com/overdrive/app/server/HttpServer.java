@@ -1439,6 +1439,11 @@ public class HttpServer {
             return TyreLimitsApiHandler.handle(method, path, body, out);
         }
 
+        // Monthly cellular data quota & threshold alert configuration.
+        if (path.equals("/api/network/data-quota") || path.startsWith("/api/network/data-quota?")) {
+            return MobileDataQuotaApiHandler.handle(method, path, body, out);
+        }
+
         // Key-mapping actuation — physical-key bindings fired by the app-process
         // accessibility service POST here so BYD SDK writes run in the daemon UID.
         if (path.startsWith("/api/keymap")) {

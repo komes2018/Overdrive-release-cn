@@ -125,7 +125,16 @@
         "max_connections_reached": "達到最大的連接 ({0})",
         "missing_connection_id": "缺失連接身份證",
         "connection_not_found": "沒有找到連結: {0}",
-        "tyres_invalid_unit": "pressureUnit 必須是 kpa、psi 或 bar"
+        "tyres_invalid_unit": "pressureUnit 必須是 kpa、psi 或 bar",
+        "data_quota_empty_body": "請求內容為空",
+        "data_quota_invalid_json": "無效的 JSON 格式",
+        "data_quota_invalid_limit": "每月流量上限必須是有效數字",
+        "data_quota_limit_range": "每月流量上限必須介於 {0} 和 {1} GB 之間（0 表示不限流量）",
+        "data_quota_invalid_alert_enabled": "超額提醒開關必須是布林值",
+        "data_quota_invalid_threshold": "預警提醒比例必須是整數",
+        "data_quota_threshold_range": "預警提醒比例必須介於 {0} 和 {1}% 之間",
+        "data_quota_nothing_to_update": "沒有需要更新的內容",
+        "data_quota_persist_failed": "儲存車機流量上限設定失敗"
     },
     "notifications": {
         "charging_started": "開始充電",
@@ -230,7 +239,10 @@
         "remote_access_body_failed_unlock": "車輛解鎖指令執行失敗。",
         "remote_access_key_suffix": " 鑰匙：{0}。",
         "remote_access_phone_suffix": " 手機：{0}。",
-        "genai_insight_title": "OverDrive 智慧洞察"
+        "genai_insight_title": "OverDrive 智慧洞察",
+        "cellular_quota_warn_title": "車機流量接近上限",
+        "cellular_quota_exceeded_title": "車機流量已超額",
+        "cellular_quota_body": "本月已用 {0} / {1}（已達 {2}%，提醒比例 {3}%）。"
     },
     "telegram": {
         "recording_caption": "錄音 ({0}) - {1}",

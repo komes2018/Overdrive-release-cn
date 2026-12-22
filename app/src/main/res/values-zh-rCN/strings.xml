@@ -947,6 +947,10 @@
     <string name="dashboard_network_cellular_used">移动网络 · %1$s</string>
     <string name="dashboard_network_offline">无网络</string>
     <string name="dashboard_network_ethernet">以太网</string>
+    <string name="dashboard_network_unlimited">不限</string>
+    <string name="dashboard_network_cellular_unlimited_suffix">（不限流量）</string>
+    <string name="dashboard_network_cellular_warning_suffix">（已达预警阈值）</string>
+    <string name="dashboard_network_cellular_exceeded_suffix">（已超额）</string>
     <string name="dashboard_vehicle_tap_to_set">点击设置</string>
     <string name="dashboard_vehicle_summary">%1$.1f kWh · %2$s</string>
     <string name="vehicle_dialog_title">设置电池容量</string>

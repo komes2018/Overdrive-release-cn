@@ -1511,7 +1511,22 @@ BYD.core = {
             if (netIcon) netIcon.innerHTML = this._wifiSvg();
         } else if (net.type === 'cellular') {
             const ip = net.ip || '';
-            const used = net.monthlyMobileFormatted ? (' (' + net.monthlyMobileFormatted + ')') : '';
+            const isUnlimited = (net.unlimited === true)
+                || (typeof net.limitBytes === 'number' && net.limitBytes <= 0);
+            let used = '';
+            if (net.monthlyMobileFormatted) {
+                if (!isUnlimited && Number(net.limitBytes) > 0) {
+                    const limitGb = (typeof net.limitGb === 'number' && net.limitGb > 0)
+                        ? net.limitGb
+                        : Number(net.limitBytes) / (1024 * 1024 * 1024);
+                    const limitStr = Math.abs(limitGb - Math.round(limitGb)) < 0.05
+                        ? String(Math.round(limitGb))
+                        : limitGb.toFixed(1);
+                    used = ' (' + net.monthlyMobileFormatted + '/' + limitStr + 'G)';
+                } else {
+                    used = ' (' + net.monthlyMobileFormatted + ')';
+                }
+            }
             const warnClass = net.isExceeded ? ' alert' : (net.isWarning ? ' warn' : '');
             netEl.innerHTML = '<span class="net-ssid' + warnClass + '">' + this._esc(BYD.i18n.t('status.mobile_data')) + used + '</span>' +
                 (ip ? '<span class="net-ip">' + this._esc(ip) + '</span>' : '');

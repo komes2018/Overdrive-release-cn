@@ -37,7 +37,9 @@ data class DashboardNetworkSnapshot(
     val signal: Int = -1,
     val monthlyMobileBytes: Long = 0L,
     val monthlyMobileFormatted: String = "",
-    val limitBytes: Long = 10L * 1024 * 1024 * 1024,
+    val limitBytes: Long = 5L * 1024 * 1024 * 1024,
+    val unlimited: Boolean = false,
+    val alertThresholdPercent: Int = 90,
     val isWarning: Boolean = false,
     val isExceeded: Boolean = false,
 )
@@ -156,6 +158,13 @@ object DashboardStatusParser {
 
         val netObj = root.optJSONObject("network")
         val networkSnapshot = netObj?.let {
+            val defaultLimit = 5L * 1024 * 1024 * 1024
+            val parsedLimitBytes = if (it.has("limitBytes")) {
+                it.optLong("limitBytes", 0L).coerceAtLeast(0L)
+            } else {
+                defaultLimit
+            }
+            val unlimited = it.optBoolean("unlimited", parsedLimitBytes <= 0L)
             DashboardNetworkSnapshot(
                 type = it.optString("type", "none"),
                 ssid = it.optString("ssid", ""),
@@ -163,9 +172,11 @@ object DashboardStatusParser {
                 signal = it.optInt("signal", -1),
                 monthlyMobileBytes = it.optLong("monthlyMobileBytes", 0L),
                 monthlyMobileFormatted = it.optString("monthlyMobileFormatted", ""),
-                limitBytes = it.optLong("limitBytes", 10L * 1024 * 1024 * 1024),
-                isWarning = it.optBoolean("isWarning", false),
-                isExceeded = it.optBoolean("isExceeded", false),
+                limitBytes = if (unlimited) 0L else parsedLimitBytes,
+                unlimited = unlimited,
+                alertThresholdPercent = it.optInt("alertThresholdPercent", 90).coerceIn(50, 100),
+                isWarning = if (unlimited) false else it.optBoolean("isWarning", false),
+                isExceeded = if (unlimited) false else it.optBoolean("isExceeded", false),
             )
         }
 

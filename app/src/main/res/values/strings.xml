@@ -1372,6 +1372,10 @@
     <string name="dashboard_network_cellular_used">Mobile · %1$s</string>
     <string name="dashboard_network_offline">Offline</string>
     <string name="dashboard_network_ethernet">Ethernet</string>
+    <string name="dashboard_network_unlimited">∞</string>
+    <string name="dashboard_network_cellular_unlimited_suffix"> (Unlimited)</string>
+    <string name="dashboard_network_cellular_warning_suffix"> (Near limit)</string>
+    <string name="dashboard_network_cellular_exceeded_suffix"> (Limit exceeded)</string>
     <string name="dashboard_vehicle_tap_to_set">Tap to set</string>
     <string name="dashboard_vehicle_summary">%1$.1f kWh · %2$s</string>
     <string name="vehicle_dialog_title">Set battery capacity</string>

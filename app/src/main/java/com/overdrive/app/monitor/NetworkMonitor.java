@@ -354,8 +354,8 @@ public class NetworkMonitor {
                 NetworkMonitor::refreshNow, () -> {
                     JSONObject net = new JSONObject();
                     long monthlyBytes = getMonthlyMobileDataBytes();
-                    boolean isWarning = isWarningUsage();
-                    boolean isExceeded = monthlyBytes >= DEFAULT_MOBILE_LIMIT_BYTES;
+                    MobileDataQuotaPolicy.Status quota =
+                            MobileDataQuotaMonitor.evaluateAndMaybeAlert(networkType, monthlyBytes);
 
                     try {
                         net.put("type", networkType);
@@ -364,9 +364,14 @@ public class NetworkMonitor {
                         net.put("signal", signalPercent);
                         net.put("monthlyMobileBytes", monthlyBytes);
                         net.put("monthlyMobileFormatted", formatDataSize(monthlyBytes));
-                        net.put("limitBytes", DEFAULT_MOBILE_LIMIT_BYTES);
-                        net.put("isWarning", isWarning);
-                        net.put("isExceeded", isExceeded);
+                        net.put("limitBytes", quota.limitBytes);
+                        net.put("limitGb", quota.monthlyLimitGb);
+                        net.put("unlimited", quota.unlimited);
+                        net.put("alertEnabled", quota.alertEnabled);
+                        net.put("alertThresholdPercent", quota.alertThresholdPercent);
+                        net.put("usedPercent", Math.round(quota.usedPercent * 10.0) / 10.0);
+                        net.put("isWarning", quota.isWarning);
+                        net.put("isExceeded", quota.isExceeded);
                     } catch (Exception ignored) {}
                     return net;
                 });
@@ -391,11 +396,11 @@ public class NetworkMonitor {
     }
 
     /**
-     * Checks if current month's cellular usage has reached the warning threshold (>= 80%).
+     * Checks if current month's cellular usage has reached the configured warning threshold.
      */
     public static boolean isWarningUsage() {
         long bytes = cachedMonthlyMobileBytes >= 0 ? cachedMonthlyMobileBytes : getMonthlyMobileDataBytes();
-        return bytes >= (long) (DEFAULT_MOBILE_LIMIT_BYTES * WARNING_RATIO);
+        return MobileDataQuotaMonitor.evaluateAndMaybeAlert(networkType, bytes).isWarning;
     }
 
     private static long queryCellularBytesFromSystem() {

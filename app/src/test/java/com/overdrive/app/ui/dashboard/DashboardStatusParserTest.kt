@@ -464,4 +464,56 @@ class DashboardStatusParserTest {
             DashboardStatusParser.parse("""{"status":"error"}"""),
         )
     }
+
+    @Test
+    fun parsesNetworkQuotaAndUnlimitedPlanWithoutOverridingZero() {
+        val customLimit = DashboardStatusParser.parse(
+            """
+            {
+              "status": "ok",
+              "vehicleDataReady": true,
+              "soc": {"percent": 80.0},
+              "network": {
+                "type": "cellular",
+                "monthlyMobileBytes": 9663676416,
+                "monthlyMobileFormatted": "9.0 GB",
+                "limitBytes": 10737418240,
+                "unlimited": false,
+                "alertThresholdPercent": 90,
+                "isWarning": true,
+                "isExceeded": false
+              }
+            }
+            """.trimIndent()
+        ) as DashboardStatusResult.Available
+        val netCustom = customLimit.snapshot.network!!
+        assertEquals(10737418240L, netCustom.limitBytes)
+        assertFalse(netCustom.unlimited)
+        assertEquals(90, netCustom.alertThresholdPercent)
+        assertTrue(netCustom.isWarning)
+        assertFalse(netCustom.isExceeded)
+
+        val unlimited = DashboardStatusParser.parse(
+            """
+            {
+              "status": "ok",
+              "vehicleDataReady": true,
+              "soc": {"percent": 80.0},
+              "network": {
+                "type": "cellular",
+                "monthlyMobileBytes": 9663676416,
+                "limitBytes": 0,
+                "unlimited": true,
+                "isWarning": true,
+                "isExceeded": true
+              }
+            }
+            """.trimIndent()
+        ) as DashboardStatusResult.Available
+        val netUnlimited = unlimited.snapshot.network!!
+        assertEquals(0L, netUnlimited.limitBytes)
+        assertTrue(netUnlimited.unlimited)
+        assertFalse(netUnlimited.isWarning)
+        assertFalse(netUnlimited.isExceeded)
+    }
 }

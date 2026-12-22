@@ -21,6 +21,7 @@ TESTS=(
   --tests "com.overdrive.app.logging.LogLineSizeTest"
   --tests "com.overdrive.app.monitor.NetworkMonitorCacheClockTest"
   --tests "com.overdrive.app.monitor.NetworkRefreshGateTest"
+  --tests "com.overdrive.app.monitor.MobileDataQuotaPolicyTest"
   --tests "com.overdrive.app.monitor.PerformanceHeartbeatClockContractTest"
   --tests "com.overdrive.app.monitor.PerformanceMonitorThermalDiscoveryTest"
   --tests "com.overdrive.app.monitor.SocHistoryDatabaseResetTest"
@@ -183,6 +184,7 @@ TESTS=(
   --tests "com.overdrive.app.ui.ScreenshotPrivacyModeAssetTest"
   --tests "com.overdrive.app.surveillance.ScreenDeterrentPreviewSafetyContractTest"
   --tests "com.overdrive.app.ui.WebViewEmbedChromeAssetTest"
+  --tests "com.overdrive.app.ui.dashboard.DashboardStatusParserTest"
 )
 
 if [ "$#" -eq 0 ]; then

@@ -775,7 +775,27 @@
         "tyre_front_high_limit_aria": "Front maximum pressure",
         "tyre_rear_low_limit_aria": "Rear minimum pressure",
         "tyre_rear_high_limit_aria": "Rear maximum pressure",
-        "tyre_critical_low_limit_aria": "Critical low pressure"
+        "tyre_critical_low_limit_aria": "Critical low pressure",
+        "data_quota_title": "Cellular data quota",
+        "data_quota_sub": "Set the head unit's monthly SIM data cap shown on the dashboard total-traffic pill. Wi-Fi and Ethernet are always treated as unlimited and never trigger warnings. Enter 0 GB for an unlimited cellular plan.",
+        "data_quota_limit_label": "Monthly data limit",
+        "data_quota_limit_note": "Total SIM data allowance per calendar month (0 = unlimited).",
+        "data_quota_limit_aria": "Monthly cellular data limit in GB",
+        "data_quota_alert_toggle": "Quota alert notification",
+        "data_quota_alert_toggle_note": "Send one push / webhook notification per month when cellular usage reaches the alert threshold. Ignored while on Wi-Fi or unlimited.",
+        "data_quota_threshold_label": "Alert threshold",
+        "data_quota_threshold_note": "Notify once monthly cellular usage reaches this percentage of the limit (default 90%).",
+        "data_quota_threshold_aria": "Cellular data alert threshold percent",
+        "data_quota_reset": "Reset defaults",
+        "data_quota_saved": "Data quota settings saved",
+        "data_quota_save_failed": "Could not save data quota settings",
+        "data_quota_load_failed": "Could not load saved data quota — showing defaults.",
+        "data_quota_reset_hint": "Defaults restored — press Save to apply.",
+        "data_quota_err_limit": "Enter a limit between 0 and 1000 GB (0 = unlimited).",
+        "data_quota_err_threshold": "Enter a whole percentage between 50 and 100%.",
+        "data_quota_status_wifi": "Connected via Wi-Fi (unlimited) · Mobile used this month: {used}",
+        "data_quota_status_unlimited": "Current plan: unlimited · Mobile used this month: {used}",
+        "data_quota_status_used": "Mobile used this month: {used} / {limit} GB ({pct}%)"
     },
     "charge": {
         "title": "Charging",
@@ -3804,7 +3824,8 @@
         "view_all": "View all",
         "drag_reorder": "Drag to reorder",
         "storage_fallback_title": "Storage Fallback Alert",
-        "storage_fallback_action": "Storage Settings →"
+        "storage_fallback_action": "Storage Settings →",
+        "net_unlimited": "∞"
     },
     "oem_dashcam": {
         "title": "OEM Dashcam",
@@ -3982,7 +4003,9 @@
         "legacy_remote_access_phone_suffix": " Phone: {0}.",
         "legacy_genai_insight_title": "OverDrive insight",
         "legacy_parked": "Parked",
-        "legacy_back_at_car": "Back at car"
+        "legacy_back_at_car": "Back at car",
+        "legacy_cellular_quota_warn_title": "Cellular data limit warning",
+        "legacy_cellular_quota_exceeded_title": "Cellular data limit exceeded"
     },
     "seatpos": {
         "page_title": "Seat Positions",

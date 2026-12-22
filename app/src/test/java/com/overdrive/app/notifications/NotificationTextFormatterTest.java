@@ -80,6 +80,10 @@ public class NotificationTextFormatterTest {
                         zh, "lock", "confirmed", "Fob", "", true));
 
         assertEquals("OverDrive 智能洞察", NotificationTextFormatter.genaiInsightDefaultTitle(zh));
+        assertEquals("车机流量接近上限", NotificationTextFormatter.cellularQuotaTitle(zh, false));
+        assertEquals("车机流量已超额", NotificationTextFormatter.cellularQuotaTitle(zh, true));
+        assertEquals("本月已用 4.5 GB / 5 GB（已达 90%，提醒比例 90%）。",
+                NotificationTextFormatter.cellularQuotaBody(zh, "4.5 GB", "5 GB", 90, 90));
     }
 
     @Test
@@ -109,6 +113,12 @@ public class NotificationTextFormatterTest {
             assertEquals("Driver-door lock state is unlocked. Phone: PhoneA. OK",
                     NotificationTextFormatter.remoteAccessBody(
                             lookup, "unlock", "confirmed", "PhoneA", "OK", false));
+            assertEquals("Cellular data limit warning",
+                    NotificationTextFormatter.cellularQuotaTitle(lookup, false));
+            assertEquals("Cellular data limit exceeded",
+                    NotificationTextFormatter.cellularQuotaTitle(lookup, true));
+            assertEquals("Used 9.0 GB of 10 GB (90%, threshold 90%).",
+                    NotificationTextFormatter.cellularQuotaBody(lookup, "9.0 GB", "10 GB", 90, 90));
         }
     }
 
@@ -120,6 +130,8 @@ public class NotificationTextFormatterTest {
                 NotificationTextFormatter.motionFinalBody(
                         tw, false, false, false, null, 0, 0, 0, 0, false));
         assertEquals("測試通知", NotificationTextFormatter.testTitle(tw));
+        assertEquals("車機流量接近上限", NotificationTextFormatter.cellularQuotaTitle(tw, false));
+        assertEquals("車機流量已超額", NotificationTextFormatter.cellularQuotaTitle(tw, true));
     }
 
     @Test

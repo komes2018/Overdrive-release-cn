@@ -939,6 +939,8 @@ var NOTIFLOG = {
         if (s === 'Object nearby') return this._t('notiflog.legacy_proximity_nearby', s);
         if (s === 'Test notification') return this._t('notiflog.legacy_test_title', s);
         if (s === 'Hotspot data limit reached') return this._t('notiflog.legacy_hotspot_limit_title', s);
+        if (s === 'Cellular data limit warning') return this._t('notiflog.legacy_cellular_quota_warn_title', s);
+        if (s === 'Cellular data limit exceeded') return this._t('notiflog.legacy_cellular_quota_exceeded_title', s);
         if (s === 'OverDrive insight') return this._t('notiflog.legacy_genai_insight_title', s);
         if (s === 'Parked') return this._t('notiflog.legacy_parked', s);
         if (s === 'Back at car') return this._t('notiflog.legacy_back_at_car', s);

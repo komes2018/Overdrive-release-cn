@@ -1014,6 +1014,13 @@ public class CameraDaemon {
             log("DataUsageMonitor start failed: " + t.getMessage());
         }
 
+        // Monthly cellular data quota monitor (Wi-Fi unmetered, default 5 GB / 90% alert).
+        try {
+            com.overdrive.app.monitor.MobileDataQuotaMonitor.start();
+        } catch (Throwable t) {
+            log("MobileDataQuotaMonitor start failed: " + t.getMessage());
+        }
+
         // Touch the OEM-dashcam cleaner singleton so its constructor runs
         // and (if enabled in saved config) auto-starts the periodic monitor.
         // Without this the cleaner is lazy-initialized on first UI/API hit,
@@ -3220,6 +3227,7 @@ public class CameraDaemon {
         try { if (chargingSessionManager != null) chargingSessionManager.shutdown(); } catch (Exception ignored) {}
         try { com.overdrive.app.monitor.SocHistoryDatabase.getInstance().stop(); } catch (Exception ignored) {}
         try { com.overdrive.app.monitor.DataUsageMonitor.getInstance().shutdown(); } catch (Exception ignored) {}
+        try { com.overdrive.app.monitor.MobileDataQuotaMonitor.shutdown(); } catch (Exception ignored) {}
         try { com.overdrive.app.notifications.NotificationStore.getInstance().stop(); } catch (Exception ignored) {}
 
         // Stop services. Both the trip analytics + recordings index inits

@@ -2896,16 +2896,31 @@
                         netChipClass = 'good';
                     } else if (netType === 'cellular') {
                         var usedBytes = Number(net.monthlyMobileBytes) || 0;
-                        var limitBytes = Number(net.limitBytes) || (5 * 1024 * 1024 * 1024);
                         var usedG = (usedBytes / (1024 * 1024 * 1024)).toFixed(1);
-                        var limitG = Math.round(limitBytes / (1024 * 1024 * 1024));
-                        netChipText = '📶 ' + usedG + 'G/' + limitG + 'G';
-                        if (net.isExceeded) {
-                            netChipClass = 'alert';
-                        } else if (net.isWarning) {
-                            netChipClass = 'warn';
-                        } else {
+                        var isUnlimited = (net.unlimited === true)
+                            || (typeof net.limitBytes === 'number' && net.limitBytes <= 0);
+                        if (isUnlimited) {
+                            var unlimitedText = BYD.i18n.t('dashboard.net_unlimited');
+                            if (!unlimitedText || unlimitedText.indexOf('.') !== -1) {
+                                unlimitedText = '不限';
+                            }
+                            netChipText = '📶 ' + usedG + 'G/' + unlimitedText;
                             netChipClass = 'good';
+                        } else {
+                            var limitGb = (typeof net.limitGb === 'number' && net.limitGb > 0)
+                                ? net.limitGb
+                                : ((Number(net.limitBytes) || (5 * 1024 * 1024 * 1024)) / (1024 * 1024 * 1024));
+                            var limitStr = Math.abs(limitGb - Math.round(limitGb)) < 0.05
+                                ? String(Math.round(limitGb))
+                                : limitGb.toFixed(1);
+                            netChipText = '📶 ' + usedG + 'G/' + limitStr + 'G';
+                            if (net.isExceeded) {
+                                netChipClass = 'alert';
+                            } else if (net.isWarning) {
+                                netChipClass = 'warn';
+                            } else {
+                                netChipClass = 'good';
+                            }
                         }
                     } else if (netType === 'ethernet') {
                         netChipText = '🌐 以太网';

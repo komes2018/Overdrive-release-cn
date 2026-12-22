@@ -131,7 +131,16 @@
         "tyres_persist_failed": "Failed to save tyre limits",
         "bs_speed_range": "Blind-spot speed must be a whole number between {0} and {1} km/h (0 = any speed)",
         "bs_speed_order": "The maximum blind-spot speed must not be lower than the minimum",
-        "tyres_invalid_unit": "pressureUnit must be one of kpa, psi, bar"
+        "tyres_invalid_unit": "pressureUnit must be one of kpa, psi, bar",
+        "data_quota_empty_body": "Empty body",
+        "data_quota_invalid_json": "Invalid JSON",
+        "data_quota_invalid_limit": "monthlyLimitGb must be a finite number",
+        "data_quota_limit_range": "monthlyLimitGb must be between {0} and {1} GB (0 = unlimited)",
+        "data_quota_invalid_alert_enabled": "alertEnabled must be a boolean",
+        "data_quota_invalid_threshold": "alertThresholdPercent must be a whole number",
+        "data_quota_threshold_range": "alertThresholdPercent must be between {0} and {1}%",
+        "data_quota_nothing_to_update": "Nothing to update",
+        "data_quota_persist_failed": "Failed to save mobile data quota settings"
     },
     "notifications": {
         "charging_started": "Charging started",
@@ -238,7 +247,10 @@
         "remote_access_body_failed_unlock": "The vehicle unlock command failed.",
         "remote_access_key_suffix": " Key: {0}.",
         "remote_access_phone_suffix": " Phone: {0}.",
-        "genai_insight_title": "OverDrive insight"
+        "genai_insight_title": "OverDrive insight",
+        "cellular_quota_warn_title": "Cellular data limit warning",
+        "cellular_quota_exceeded_title": "Cellular data limit exceeded",
+        "cellular_quota_body": "Used {0} of {1} ({2}%, threshold {3}%)."
     },
     "parking": {
         "notify": {

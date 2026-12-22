@@ -371,6 +371,35 @@ public final class NotificationTextFormatter {
         return body;
     }
 
+    // ---- Cellular data quota ----
+
+    public static String cellularQuotaTitle(boolean exceeded) {
+        return cellularQuotaTitle(MESSAGES_LOOKUP, exceeded);
+    }
+
+    static String cellularQuotaTitle(Lookup lookup, boolean exceeded) {
+        return exceeded
+                ? text(lookup, "notifications.cellular_quota_exceeded_title",
+                        "Cellular data limit exceeded")
+                : text(lookup, "notifications.cellular_quota_warn_title",
+                        "Cellular data limit warning");
+    }
+
+    public static String cellularQuotaBody(String usedFormatted, String limitFormatted,
+                                           int usedPercent, int thresholdPercent) {
+        return cellularQuotaBody(MESSAGES_LOOKUP, usedFormatted, limitFormatted,
+                usedPercent, thresholdPercent);
+    }
+
+    static String cellularQuotaBody(Lookup lookup, String usedFormatted, String limitFormatted,
+                                    int usedPercent, int thresholdPercent) {
+        return text(lookup, "notifications.cellular_quota_body",
+                "Used {0} of {1} ({2}%, threshold {3}%).",
+                usedFormatted, limitFormatted,
+                Integer.toString(usedPercent),
+                Integer.toString(thresholdPercent));
+    }
+
     // ---- GenAI insight ----
 
     public static String genaiInsightDefaultTitle() {

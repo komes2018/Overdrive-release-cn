@@ -440,7 +440,27 @@
         "tyre_front_high_limit_aria": "前軸最高胎壓",
         "tyre_rear_low_limit_aria": "後軸最低胎壓",
         "tyre_rear_high_limit_aria": "後軸最高胎壓",
-        "tyre_critical_low_limit_aria": "嚴重過低胎壓"
+        "tyre_critical_low_limit_aria": "嚴重過低胎壓",
+        "data_quota_title": "車機流量上限",
+        "data_quota_sub": "設定車機 SIM 卡每月流量上限，用於首頁儀表板總流量顯示。連接 Wi-Fi 或乙太網路時不限流量、不觸發預警；填 0 GB 表示行動數據不限流量。",
+        "data_quota_limit_label": "每月流量上限",
+        "data_quota_limit_note": "每個日曆月的行動數據總額度（填 0 表示不限流量）。",
+        "data_quota_limit_aria": "車機每月流量上限（GB）",
+        "data_quota_alert_toggle": "流量超額提醒通知",
+        "data_quota_alert_toggle_note": "當行動數據本月用量達到指定比例時推送提醒（每月最多一次）；連接 Wi-Fi 或不限流量時不推送。",
+        "data_quota_threshold_label": "預警提醒比例",
+        "data_quota_threshold_note": "當月流量達到上限的該百分比時觸發提醒（預設 90%）。",
+        "data_quota_threshold_aria": "流量預警提醒比例（%）",
+        "data_quota_reset": "重設為預設值",
+        "data_quota_saved": "車機流量上限設定已儲存",
+        "data_quota_save_failed": "儲存車機流量上限設定失敗",
+        "data_quota_load_failed": "無法讀取已儲存的流量設定 — 目前顯示預設值。",
+        "data_quota_reset_hint": "已恢復預設值 — 點擊儲存後生效。",
+        "data_quota_err_limit": "請輸入 0 到 1000 GB 之間的數值（0 表示不限流量）。",
+        "data_quota_err_threshold": "請輸入 50 到 100 之間的整數百分比。",
+        "data_quota_status_wifi": "目前已連接 Wi-Fi（不限流量）· 本月行動數據已用：{used}",
+        "data_quota_status_unlimited": "目前為不限流量 · 本月行動數據已用：{used}",
+        "data_quota_status_used": "本月行動數據已用：{used} / {limit} GB（{pct}%）"
     },
     "trip": {
         "tab_trips": "行程",
@@ -2534,7 +2554,8 @@
         "time_hours_ago": "{n}小時前",
         "toast_command_sent": "命令已傳送",
         "toast_command_failed": "命令失敗",
-        "toast_no_location": "無法取得車輛位置"
+        "toast_no_location": "無法取得車輛位置",
+        "net_unlimited": "無上限"
     },
     "oem_dashcam": {
         "title": "原廠行車記錄器",
@@ -2847,7 +2868,9 @@
         "legacy_remote_access_phone_suffix": " 手機：{0}。",
         "legacy_genai_insight_title": "OverDrive 智慧洞察",
         "legacy_parked": "已停車",
-        "legacy_back_at_car": "已返回車旁"
+        "legacy_back_at_car": "已返回車旁",
+        "legacy_cellular_quota_warn_title": "車機流量接近上限",
+        "legacy_cellular_quota_exceeded_title": "車機流量已超額"
     },
     "keymap": {
         "page_title": "按鍵對應",

@@ -3532,6 +3532,31 @@ object UnifiedConfigManager {
         return updateSection("tyres", tyres)
     }
 
+    /** Monthly cellular data quota config (`mobileDataQuota` section). */
+    @JvmStatic
+    fun getMobileDataQuota(): JSONObject {
+        val stored = loadConfig().optJSONObject("mobileDataQuota")
+        val cfg = com.overdrive.app.monitor.MobileDataQuotaPolicy.Config.fromJson(stored)
+        return JSONObject().apply {
+            put("monthlyLimitGb", cfg.monthlyLimitGb)
+            put("alertEnabled", cfg.alertEnabled)
+            put("alertThresholdPercent", cfg.alertThresholdPercent)
+            put("lastAlertMonth", cfg.lastAlertMonth)
+        }
+    }
+
+    /** Update the monthly cellular data quota section (merges; siblings preserved). */
+    @JvmStatic
+    fun setMobileDataQuota(patch: JSONObject): Boolean {
+        return updateSection("mobileDataQuota", patch)
+    }
+
+    /** Persist the calendar month (YYYY-MM) for which a cellular quota alert was already sent. */
+    @JvmStatic
+    fun setMobileDataQuotaLastAlertMonth(month: String): Boolean {
+        return updateValues("mobileDataQuota", mapOf("lastAlertMonth" to month))
+    }
+
     // Tyre pressure DISPLAY unit — presentation only. Stored values and every
     // comparison path stay kPa (see the threshold docs above); this pref just
     // decides how UI layers and notification text render a reading.
