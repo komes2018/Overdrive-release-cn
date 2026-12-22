@@ -190,24 +190,28 @@ public final class NotificationTextFormatter {
                                     int bikes, int animals) {
         List<String> parts = new ArrayList<>(4);
         if (persons > 0) {
+            String count = Integer.toString(persons);
             parts.add(persons == 1
-                    ? text(lookup, "notifications.count_person_one", "{0} person", persons)
-                    : text(lookup, "notifications.count_person_many", "{0} people", persons));
+                    ? text(lookup, "notifications.count_person_one", "{0} person", count)
+                    : text(lookup, "notifications.count_person_many", "{0} people", count));
         }
         if (vehicles > 0) {
+            String count = Integer.toString(vehicles);
             parts.add(vehicles == 1
-                    ? text(lookup, "notifications.count_vehicle_one", "{0} vehicle", vehicles)
-                    : text(lookup, "notifications.count_vehicle_many", "{0} vehicles", vehicles));
+                    ? text(lookup, "notifications.count_vehicle_one", "{0} vehicle", count)
+                    : text(lookup, "notifications.count_vehicle_many", "{0} vehicles", count));
         }
         if (bikes > 0) {
+            String count = Integer.toString(bikes);
             parts.add(bikes == 1
-                    ? text(lookup, "notifications.count_bike_one", "{0} bike", bikes)
-                    : text(lookup, "notifications.count_bike_many", "{0} bikes", bikes));
+                    ? text(lookup, "notifications.count_bike_one", "{0} bike", count)
+                    : text(lookup, "notifications.count_bike_many", "{0} bikes", count));
         }
         if (animals > 0) {
+            String count = Integer.toString(animals);
             parts.add(animals == 1
-                    ? text(lookup, "notifications.count_animal_one", "{0} animal", animals)
-                    : text(lookup, "notifications.count_animal_many", "{0} animals", animals));
+                    ? text(lookup, "notifications.count_animal_one", "{0} animal", count)
+                    : text(lookup, "notifications.count_animal_many", "{0} animals", count));
         }
         if (parts.isEmpty()) return "";
         String sep = text(lookup, "notifications.list_sep", ", ");
@@ -293,7 +297,8 @@ public final class NotificationTextFormatter {
 
     static String hotspotLimitBody(Lookup lookup, long capMb) {
         return text(lookup, "notifications.hotspot_limit_body",
-                "The hotspot used its {0} MB limit and has been turned off.", capMb);
+                "The hotspot used its {0} MB limit and has been turned off.",
+                Long.toString(capMb));
     }
 
     // ---- Remote access (proximity lock / unlock) ----

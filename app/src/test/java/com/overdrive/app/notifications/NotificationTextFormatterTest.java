@@ -40,7 +40,7 @@ public class NotificationTextFormatterTest {
                         zh, Actor.Severity.ALERT, Actor.ClassGroup.VEHICLE, "rear", false));
         assertEquals("驻车碰撞告警",
                 NotificationTextFormatter.motionFinalTitle(
-                        zh, Actor.Severity.WARN, null, "left", true));
+                        zh, Actor.Severity.ALERT, null, "left", true));
         assertEquals("左视检测到变动",
                 NotificationTextFormatter.motionFinalTitle(
                         zh, Actor.Severity.NOTICE, null, "left", false));
@@ -67,6 +67,8 @@ public class NotificationTextFormatterTest {
         assertEquals("热点流量已达上限", NotificationTextFormatter.hotspotLimitTitle(zh));
         assertEquals("车机热点已用满 500 MB 流量限额，现已自动关闭。",
                 NotificationTextFormatter.hotspotLimitBody(zh, 500));
+        assertEquals("车机热点已用满 1024 MB 流量限额，现已自动关闭。",
+                NotificationTextFormatter.hotspotLimitBody(zh, 1024));
 
         assertEquals("无感解锁已确认",
                 NotificationTextFormatter.remoteAccessTitle(zh, "unlock", "confirmed"));
