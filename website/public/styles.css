@@ -246,16 +246,31 @@ tfoot td { font-weight: 700; color: var(--green-dark); background: var(--green-s
 .faq details p { padding: 0 0 20px; color: var(--ink-2); font-size: 15px; }
 
 /* Credits */
-.credits { align-items: start; }
+.credits { max-width: 760px; text-align: center; }
 .credits h2 { font-size: 26px; font-weight: 800; margin-bottom: 14px; }
 .credits p { color: var(--ink-2); }
-.donate { background: var(--bg-alt); border-radius: var(--radius); padding: 26px; text-align: center; }
-.donate h3 { font-size: 18px; }
-.donate > p { font-size: 14px; color: var(--ink-3); margin-top: 4px; }
-.qr { display: flex; justify-content: center; gap: 24px; margin-top: 18px; }
+
+/* Sponsor */
+.nav-links a.nav-sponsor, .nav-sponsor { color: var(--green); font-weight: 600; }
+.nav-sponsor::before { content: "♥ "; }
+.nav-sponsor-m { display: none; font-size: 15px; }
+.sponsor-inner { align-items: center; }
+.sponsor h2 { font-size: clamp(26px, 3.6vw, 34px); font-weight: 800; }
+.sponsor-lead { margin-top: 16px; color: var(--ink-2); font-size: 16.5px; }
+.sponsor-uses { margin-top: 24px; }
+.sponsor-alt { margin-top: 22px; font-size: 14.5px; color: var(--ink-3); }
+.donate {
+  background: linear-gradient(180deg, var(--green-soft), #fff 70%);
+  border: 1px solid var(--green-line); border-radius: var(--radius);
+  padding: 32px 26px; text-align: center; box-shadow: var(--shadow);
+}
+.donate h3 { font-size: 20px; font-weight: 800; }
+.donate > p { font-size: 14.5px; color: var(--ink-2); margin-top: 6px; }
+.donate > p.donate-fine { font-size: 12.5px; color: var(--ink-3); margin-top: 18px; }
+.qr { display: flex; justify-content: center; flex-wrap: wrap; gap: 24px; margin-top: 22px; }
 .qr figure { margin: 0; }
-.qr img { width: 140px; height: 140px; object-fit: contain; border-radius: 10px; background: #fff; border: 1px solid var(--line); padding: 6px; }
-.qr figcaption { font-size: 13px; color: var(--ink-3); margin-top: 8px; }
+.qr img { width: 200px; height: 200px; object-fit: contain; border-radius: 12px; background: #fff; border: 1px solid var(--line); padding: 8px; }
+.qr figcaption { font-size: 14px; font-weight: 600; color: var(--ink-2); margin-top: 8px; }
 
 /* Footer */
 .footer { border-top: 1px solid var(--line); padding: 32px 0 40px; font-size: 14px; }
@@ -284,6 +299,8 @@ tfoot td { font-weight: 700; color: var(--green-dark); background: var(--green-s
 }
 @media (max-width: 760px) {
   .nav-links, .link-muted { display: none; }
+  .nav-cta .nav-sponsor-m { display: inline; }
+  .qr img { width: 150px; height: 150px; }
   .nav-inner { justify-content: space-between; }
   .hero { padding-top: 48px; }
   .br-sm { display: inline; }
