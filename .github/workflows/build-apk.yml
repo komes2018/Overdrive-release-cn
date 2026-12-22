@@ -58,6 +58,7 @@ jobs:
 
       - name: Resolve and Validate Version
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_UPDATE_CHANNEL: ${{ github.event.inputs.update_channel }}
           INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
           INPUT_VERSION_CODE: ${{ github.event.inputs.version_code }}

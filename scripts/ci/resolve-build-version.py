@@ -31,15 +31,54 @@ def derive_version_code(version: str) -> str | None:
 
 
 def parse_braveheart_tag_version(ref_name: str = "braveheart") -> tuple[str | None, str | None]:
-    res = subprocess.run(
-        ["git", "for-each-ref", "--format=%(contents:subject)", f"refs/tags/{ref_name}"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if res.returncode != 0:
-        return None, None
-    subject = res.stdout.strip()
+    def read_subject() -> str:
+        res = subprocess.run(
+            ["git", "for-each-ref", "--format=%(contents:subject)", f"refs/tags/{ref_name}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return res.stdout.strip() if res.returncode == 0 else ""
+
+    subject = read_subject()
+    if not subject and os.environ.get("GITHUB_ACTIONS") == "true":
+        subprocess.run(
+            [
+                "git", "fetch", "--no-tags", "--force", "--depth=1", "origin",
+                f"refs/tags/{ref_name}:refs/tags/{ref_name}",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        subject = read_subject()
+
+    if not subject:
+        repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+        if repo:
+            try:
+                import json
+                import urllib.request
+
+                headers = {"Accept": "application/vnd.github+json", "User-Agent": "overdrive-ci"}
+                tok = os.environ.get("GITHUB_TOKEN", "").strip()
+                if tok:
+                    headers["Authorization"] = f"token {tok}"
+                req = urllib.request.Request(
+                    f"https://api.github.com/repos/{repo}/git/ref/tags/{ref_name}",
+                    headers=headers,
+                )
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    obj = json.loads(resp.read().decode("utf-8")).get("object") or {}
+                if obj.get("type") == "tag" and obj.get("url"):
+                    treq = urllib.request.Request(obj["url"], headers=headers)
+                    with urllib.request.urlopen(treq, timeout=15) as tresp:
+                        msg = json.loads(tresp.read().decode("utf-8")).get("message") or ""
+                    subject = msg.splitlines()[0].strip() if msg else ""
+            except Exception as exc:
+                print(f"WARN: Failed to read tag message from GitHub API: {exc}", file=sys.stderr)
+
+    print(f"INFO: braveheart tag subject='{subject}'", file=sys.stderr)
     match = re.search(r"braveheart-v(\d+\.\d+\.\d+)(?:\s*\((\d+)\))?", subject)
     if not match:
         return None, None
@@ -73,7 +112,14 @@ def main() -> int:
 
     if event == "push" and ref == "refs/tags/braveheart":
         tag_version, tag_code = parse_braveheart_tag_version("braveheart")
-        version = tag_version or default_version
+        if not tag_version:
+            print(
+                "ERROR: Failed to resolve braveheart-vX.Y.Z from refs/tags/braveheart annotation; "
+                "refusing to fall back silently to build.gradle.kts default version",
+                file=sys.stderr,
+            )
+            return 1
+        version = tag_version
         version_code = tag_code
         if not version_code:
             if version == default_version:
