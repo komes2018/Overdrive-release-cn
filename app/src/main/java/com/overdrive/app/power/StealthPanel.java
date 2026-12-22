@@ -295,7 +295,7 @@ public final class StealthPanel {
             // whole park. capability=false is a property of the build, not state.
             if (tiersKnownUnavailable) return false;
             boolean t1 = setBacklightViaPowerManager(ctx, want);
-            boolean t2 = allowTier2 && setBacklightWithLock(ctx, want);
+            boolean t2 = allowTier2 && setBacklightWithLock(ctx, want, !want);
             if (!t1 && !t2) {
                 // Latch "unavailable" ONLY on proof of ABSENCE, never on a runtime
                 // failure. tier 2 returns false on its deliberate "may have landed,
@@ -334,7 +334,7 @@ public final class StealthPanel {
             // this process, by a previous instance that died holding it, or by
             // the other daemon — and an unreleased OFF lock is the unrecoverable
             // outcome. Releasing a lock nobody holds is a no-op or a caught throw.
-            setBacklightWithLock(ctx, true);
+            setBacklightWithLock(ctx, true, false);
             status = screenStatus(ctx);
         } else if (allowTier2 && status != target && isPlausibleStatus(status)
                 && status != SCREEN_STATUS_UNKNOWN) {
@@ -349,7 +349,7 @@ public final class StealthPanel {
             // so reaching here with a non-plausible value means the read went bad
             // transiently — the next tick re-reads and completes the escalation if
             // it is still needed.)
-            setBacklightWithLock(ctx, want);
+            setBacklightWithLock(ctx, want, !want);
             status = screenStatus(ctx);
         }
 
@@ -685,18 +685,17 @@ public final class StealthPanel {
      * the platform's own display policy.
      */
     /** @return true only if a vendor WithLock call was actually invoked. */
-    private static boolean setBacklightWithLock(Context ctx, boolean on) {
+    private static boolean setBacklightWithLock(
+            Context ctx, boolean on, boolean forceResetStaleLock) {
         // Never acquire the OFF lock twice without an intervening release. The
         // no-retry logic below already refuses to stack locks WITHIN one call for
         // exactly this reason; the same hazard exists ACROSS calls, because a park
         // re-darkens on every 8-min performSystemWakeUp() and after every deterrent
         // (~75 acquires in a 10-hour park) while ACC-ON issues exactly ONE release.
-        // On a refcounting vendor implementation that arithmetic leaves the panel
-        // dark with no recovery: linkToDeath never fires (the process is alive),
-        // boot recovery never runs (no reboot), and the legacy setBacklightState
-        // retry is tier-1-only — the tier that by hypothesis does not stick on this
-        // firmware. Reporting true is honest: the lock we need IS held.
-        if (!on && tier2LockHeld) {
+        // When forceResetStaleLock is true (the panel still reads ON after tier 1,
+        // or an external relight invalidated the unverified latch), release first
+        // before re-acquiring so refcounts stay bounded without stranding the panel lit.
+        if (!on && tier2LockHeld && !forceResetStaleLock) {
             logger.debug("backlight tier2: OFF lock already held — skipping re-acquire");
             return true;
         }
@@ -725,84 +724,107 @@ public final class StealthPanel {
             }
 
             if (on) {
-                // RELEASE. A lock keyed to token X is not released by token Y, and
-                // the process doing the release is frequently NOT the one that
-                // acquired: acc_sentry_daemon darkens the panel, but the ACC-ON
-                // wake and the deterrent wake run in byd_cam_daemon, which has its
-                // own LOCK_TOKEN and no idea which token the other process used
-                // (tier2TokenWasNull is per-process). Passing only our own token
-                // there would leave the real lock held — panel stuck dark for the
-                // returning driver, or an invisible intruder warning.
-                //
-                // So try EVERY token variant — and do not stop at the first that
-                // doesn't throw. A release the vendor accepts for a token that
-                // holds nothing (a no-op) must not shadow the variant holding the
-                // real lock; the process that took it may be dead and its Binder
-                // gone, so null is the only handle left for that lock.
-                // Releasing a lock we don't hold is harmless (the vendor either
-                // no-ops or throws, both caught); failing to release one that IS
-                // held is the unrecoverable outcome.
-                boolean released = false;
-                Object[] tokens = tier2TokenWasNull
-                    ? new Object[]{null, LOCK_TOKEN}
-                    : new Object[]{LOCK_TOKEN, null};
-                Throwable last = null;
-                for (Object token : tokens) {
-                    try {
-                        m.invoke(service, token, TAG);
-                        released = true;
-                    } catch (Throwable t) {
-                        last = t;
-                    }
-                }
-                if (!released) {
-                    logger.debug("backlight tier2 release failed for all tokens: " + last);
+                if (!releaseTier2Lock(service, m)) {
                     return false;
                 }
                 tier2LockHeld = false;
-            } else {
-                try {
-                    m.invoke(service, LOCK_TOKEN);
-                    tier2TokenWasNull = false;
-                } catch (Throwable withToken) {
-                    // Some firmware validates the token against its own registry
-                    // and rejects an unknown one. Fall back to the reference app's
-                    // exact call (null token) rather than lose tier 2 entirely.
-                    //
-                    // We do NOT retry blind: a throw here may mean the transaction
-                    // already landed and registered a lock, in which case a second
-                    // acquire would STACK vendor locks and the single release below
-                    // would only undo one — panel stuck dark. So only retry when
-                    // the throw is argument/binding rejection, which cannot have
-                    // applied anything.
-                    if (!isArgumentRejection(withToken)) {
-                        logger.debug("backlight tier2 off failed after possible apply ("
-                            + withToken + ") — not retrying to avoid stacking locks");
-                        // Two DIFFERENT facts, deliberately not conflated:
-                        //  - tier2LockHeld = true: the call may have landed, so the
-                        //    release path must stay reachable or a lock we possibly
-                        //    took could never be undone.
-                        //  - return false: we did NOT confirm the panel was
-                        //    asserted. apply() uses the return value to decide
-                        //    whether to LATCH on unverifiable firmware; latching on
-                        //    a write that probably failed would suppress every
-                        //    future retry and leave the panel lit for the whole
-                        //    park behind one benign-looking log line.
-                        tier2LockHeld = true;
-                        return false;
-                    }
-                    logger.debug("backlight tier2 token rejected — retrying with null token");
-                    m.invoke(service, (Object) null);
-                    tier2TokenWasNull = true;
-                }
-                tier2LockHeld = true;
+                logger.info("backlight tier2: TurnBacklightOnWithLock invoked");
+                return true;
             }
-            logger.info("backlight tier2: TurnBacklight" + (on ? "On" : "Off") + "WithLock invoked"
-                + (on ? "" : " (token=" + (tier2TokenWasNull ? "null" : "binder") + ")"));
-            return true;
+
+            StealthPanelLockPolicy.Outcome outcome = StealthPanelLockPolicy.acquireOffLock(
+                tier2LockHeld,
+                forceResetStaleLock,
+                new StealthPanelLockPolicy.Tier2Ops() {
+                    @Override
+                    public boolean release() {
+                        try {
+                            Method onMethod = service.getClass().getMethod(
+                                "TurnBacklightOnWithLock", IBinder.class, String.class);
+                            return releaseTier2Lock(service, onMethod);
+                        } catch (Throwable t) {
+                            logger.debug("backlight tier2 stale-lock release failed: " + t.getMessage());
+                            return false;
+                        }
+                    }
+
+                    @Override
+                    public StealthPanelLockPolicy.AcquireResult acquire() {
+                        return acquireTier2Lock(service, m);
+                    }
+                });
+            tier2LockHeld = outcome.lockHeld;
+            if (outcome.releasedBeforeReacquire) {
+                logger.info("backlight tier2: released stale OFF lock before re-acquire");
+            }
+            if (outcome.invoked) {
+                logger.info("backlight tier2: TurnBacklightOffWithLock invoked"
+                    + " (token=" + (tier2TokenWasNull ? "null" : "binder") + ")");
+            }
+            return outcome.invoked;
         } catch (Throwable t) {
             logger.debug("backlight tier2 (WithLock) failed: " + t.getMessage());
             return false;
+        }
+    }
+
+    private static boolean releaseTier2Lock(Object service, Method onMethod) {
+        // RELEASE. A lock keyed to token X is not released by token Y, and
+        // the process doing the release is frequently NOT the one that
+        // acquired: acc_sentry_daemon darkens the panel, but the ACC-ON
+        // wake and the deterrent wake run in byd_cam_daemon, which has its
+        // own LOCK_TOKEN and no idea which token the other process used
+        // (tier2TokenWasNull is per-process). Passing only our own token
+        // there would leave the real lock held — panel stuck dark for the
+        // returning driver, or an invisible intruder warning.
+        //
+        // So try EVERY token variant — and do not stop at the first that
+        // doesn't throw.
+        boolean released = false;
+        Object[] tokens = tier2TokenWasNull
+            ? new Object[]{null, LOCK_TOKEN}
+            : new Object[]{LOCK_TOKEN, null};
+        Throwable last = null;
+        for (Object token : tokens) {
+            try {
+                onMethod.invoke(service, token, TAG);
+                released = true;
+            } catch (Throwable t) {
+                last = t;
+            }
+        }
+        if (!released) {
+            logger.debug("backlight tier2 release failed for all tokens: " + last);
+        }
+        return released;
+    }
+
+    private static StealthPanelLockPolicy.AcquireResult acquireTier2Lock(
+            Object service, Method offMethod) {
+        try {
+            offMethod.invoke(service, LOCK_TOKEN);
+            tier2TokenWasNull = false;
+            return StealthPanelLockPolicy.AcquireResult.SUCCEEDED;
+        } catch (Throwable withToken) {
+            if (!isArgumentRejection(withToken)) {
+                logger.debug("backlight tier2 off failed after possible apply ("
+                    + withToken + ") — not retrying to avoid stacking locks");
+                return StealthPanelLockPolicy.AcquireResult.FAILED_MAY_HAVE_APPLIED;
+            }
+            logger.debug("backlight tier2 token rejected — retrying with null token");
+            try {
+                offMethod.invoke(service, (Object) null);
+                tier2TokenWasNull = true;
+                return StealthPanelLockPolicy.AcquireResult.SUCCEEDED;
+            } catch (Throwable nullFail) {
+                if (!isArgumentRejection(nullFail)) {
+                    logger.debug("backlight tier2 null-token off failed after possible apply ("
+                        + nullFail + ")");
+                    return StealthPanelLockPolicy.AcquireResult.FAILED_MAY_HAVE_APPLIED;
+                }
+                logger.debug("backlight tier2 null-token rejected: " + nullFail.getMessage());
+                return StealthPanelLockPolicy.AcquireResult.FAILED_NOT_APPLIED;
+            }
         }
     }
 

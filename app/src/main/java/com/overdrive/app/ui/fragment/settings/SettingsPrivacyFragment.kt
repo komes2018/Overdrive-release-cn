@@ -53,6 +53,8 @@ class SettingsPrivacyFragment : Fragment() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var syncingAnalyticsToggle = false
     private var analyticsUserChanged = false
+    private var syncingScreenshotPrivacyToggle = false
+    private var screenshotPrivacyUserChanged = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -79,6 +81,7 @@ class SettingsPrivacyFragment : Fragment() {
         view?.let {
             populateStorage(it)
             syncAnonymousAnalyticsToggle(it)
+            syncScreenshotPrivacyToggle(it)
         }
     }
 
@@ -231,28 +234,61 @@ class SettingsPrivacyFragment : Fragment() {
         }
     }
 
+    private fun syncScreenshotPrivacyToggle(root: View) {
+        val toggle = root.findViewById<MaterialSwitch>(R.id.switchScreenshotPrivacy) ?: return
+        screenshotPrivacyUserChanged = false
+        ensureIoExecutor().execute {
+            val enabled = try {
+                UnifiedConfigManager.isScreenshotPrivacyModeEnabled()
+            } catch (_: Throwable) {
+                false
+            }
+            mainHandler.post {
+                if (!isAdded || view == null || screenshotPrivacyUserChanged) return@post
+                syncingScreenshotPrivacyToggle = true
+                toggle.isChecked = enabled
+                syncingScreenshotPrivacyToggle = false
+            }
+        }
+    }
+
     private fun setupScreenshotPrivacyMode(root: View) {
         val toggle = root.findViewById<MaterialSwitch>(R.id.switchScreenshotPrivacy) ?: return
-        toggle.isChecked = UnifiedConfigManager.isScreenshotPrivacyModeEnabled()
+        syncingScreenshotPrivacyToggle = true
+        toggle.isChecked = false
+        syncingScreenshotPrivacyToggle = false
+        syncScreenshotPrivacyToggle(root)
 
-        var reverting = false
         toggle.setOnCheckedChangeListener { _, enabled ->
-            if (reverting) return@setOnCheckedChangeListener
-            if (UnifiedConfigManager.setScreenshotPrivacyModeEnabled(enabled)) {
-                (activity as? MainActivity)?.applyScreenshotPrivacyMode(enabled)
-                LogManager.getInstance().info(
-                    TAG,
-                    "Screenshot privacy mode ${if (enabled) "enabled" else "disabled"}"
-                )
-            } else {
-                reverting = true
-                toggle.isChecked = !enabled
-                reverting = false
-                android.widget.Toast.makeText(
-                    requireContext(),
-                    R.string.settings_screenshot_privacy_save_failed,
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
+            if (syncingScreenshotPrivacyToggle) return@setOnCheckedChangeListener
+            screenshotPrivacyUserChanged = true
+            toggle.isEnabled = false
+            ensureIoExecutor().execute {
+                val saved = try {
+                    UnifiedConfigManager.setScreenshotPrivacyModeEnabled(enabled)
+                } catch (_: Throwable) {
+                    false
+                }
+                mainHandler.post {
+                    if (!isAdded || view == null) return@post
+                    toggle.isEnabled = true
+                    if (saved) {
+                        (activity as? MainActivity)?.applyScreenshotPrivacyMode(enabled)
+                        LogManager.getInstance().info(
+                            TAG,
+                            "Screenshot privacy mode ${if (enabled) "enabled" else "disabled"}"
+                        )
+                    } else {
+                        syncingScreenshotPrivacyToggle = true
+                        toggle.isChecked = !enabled
+                        syncingScreenshotPrivacyToggle = false
+                        android.widget.Toast.makeText(
+                            requireContext(),
+                            R.string.settings_screenshot_privacy_save_failed,
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
             }
         }
     }

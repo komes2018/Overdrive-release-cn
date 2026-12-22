@@ -37,7 +37,7 @@ on:
         default: ''
         type: string
   push:
-    tags: [ 'v*-cn-sec' ]
+    tags: [ 'v*-cn-sec', 'braveheart' ]
 
 permissions:
   contents: write
@@ -160,7 +160,7 @@ jobs:
         run: python3 scripts/ci/prepare-release-notes.py
 
       - name: Sync Braveheart Git Tag
-        if: env.SHOULD_PUBLISH == 'true' && env.APP_CHANNEL == 'braveheart'
+        if: env.SHOULD_PUBLISH == 'true' && env.APP_CHANNEL == 'braveheart' && github.event_name != 'push'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -3290,6 +3290,12 @@ BYD.surveillance = {
         }
 
         this._heatmapCanvas.style.display = 'block';
+        if (typeof BYD !== 'undefined' && BYD.stream
+                && BYD.stream._stagePhase && BYD.stream._stagePhase !== 'live') {
+            this._heatmapCanvas.style.visibility = 'hidden';
+        } else {
+            this._heatmapCanvas.style.visibility = 'visible';
+        }
 
         // Poll at 3 FPS (333ms)
         this._heatmapInterval = setInterval(() => this._pollHeatmap(), 333);
@@ -3318,6 +3324,15 @@ BYD.surveillance = {
      */
     async _pollHeatmap() {
         if (!this._heatmapCanvas) return;
+
+        if (typeof BYD !== 'undefined' && BYD.stream
+                && BYD.stream._stagePhase && BYD.stream._stagePhase !== 'live') {
+            var idleCtx = this._heatmapCanvas.getContext('2d');
+            if (idleCtx) idleCtx.clearRect(0, 0, this._heatmapCanvas.width, this._heatmapCanvas.height);
+            this._heatmapCanvas.style.visibility = 'hidden';
+            return;
+        }
+        this._heatmapCanvas.style.visibility = 'visible';
 
         try {
             const resp = await fetch('/api/surveillance/heatmap');
@@ -4598,11 +4613,137 @@ BYD.surveillance = {
 
     DETERRENT_MAX_IMAGE_BYTES: 8 * 1024 * 1024,
     DETERRENT_MAX_VIDEO_BYTES: 10 * 1024 * 1024,
+    DETERRENT_COMPRESS_THRESHOLD_BYTES: 1500000,
+    DETERRENT_MAX_IMAGE_DIM: 1920,
 
     _isDeterrentVideo: function(file) {
         if (!file) return false;
         return (file.type || '').indexOf('video/') === 0
             || /\.mp4$/i.test(file.name || '');
+    },
+
+    _isCompressibleStaticImage: function(file) {
+        if (!file) return false;
+        var type = (file.type || '').toLowerCase();
+        var name = (file.name || '').toLowerCase();
+        if (type === 'image/gif' || /\.gif$/.test(name)) return false;
+        if (this._isDeterrentVideo(file)) return false;
+        return type === 'image/jpeg' || type === 'image/jpg'
+            || type === 'image/png' || type === 'image/webp'
+            || (!type && /\.(jpe?g|png|webp)$/.test(name));
+    },
+
+    _compressStaticDeterrentImage: function(file, maxDim, callback) {
+        var reader = new FileReader();
+        reader.onerror = function() {
+            callback(null, false);
+        };
+        reader.onload = function(e) {
+            var origDataUrl = e && e.target ? e.target.result : '';
+            if (!origDataUrl) {
+                callback(null, false);
+                return;
+            }
+            var img = new Image();
+            img.onerror = function() {
+                callback(origDataUrl, false);
+            };
+            img.onload = function() {
+                try {
+                    var w = img.width || 0;
+                    var h = img.height || 0;
+                    if (!w || !h) {
+                        callback(origDataUrl, false);
+                        return;
+                    }
+                    var scale = Math.min(1, maxDim / Math.max(w, h));
+                    var tw = Math.max(1, Math.round(w * scale));
+                    var th = Math.max(1, Math.round(h * scale));
+                    var canvas = document.createElement('canvas');
+                    canvas.width = tw;
+                    canvas.height = th;
+                    var ctx = canvas.getContext('2d');
+                    if (!ctx) {
+                        callback(origDataUrl, false);
+                        return;
+                    }
+                    ctx.drawImage(img, 0, 0, tw, th);
+                    var compressed = canvas.toDataURL('image/jpeg', 0.88);
+                    if (compressed && compressed.length < origDataUrl.length) {
+                        callback(compressed, true);
+                    } else {
+                        callback(origDataUrl, false);
+                    }
+                } catch (_) {
+                    callback(origDataUrl, false);
+                }
+            };
+            img.src = origDataUrl;
+        };
+        try {
+            reader.readAsDataURL(file);
+        } catch (_) {
+            callback(null, false);
+        }
+    },
+
+    _postScreenDeterrentDataUrl: function(fileName, dataUrl) {
+        var self = this;
+        console.log('[deterrent] read OK, posting...', dataUrl.length, 'chars');
+
+        // Use fetch(), NOT XMLHttpRequest. Reason: inside the in-app
+        // WebView, the WebViewClient.shouldInterceptRequest path
+        // (WebViewFragment.kt) only fires HTTP GETs against the daemon —
+        // Android's WebResourceRequest API doesn't expose the request
+        // body to the intercept callback, so an XHR POST gets silently
+        // converted to a GET, the daemon returns the existing image
+        // bytes (or 404), and the upload code parses them as a failed
+        // JSON response → "Upload failed" toast.
+        //
+        // fetch() POSTs go through the INJECT_JS patch in
+        // WebViewFragment.kt which routes them via
+        // AndroidBridge.httpRequest — that bridge writes the body to
+        // outputStream cleanly and returns the daemon's JSON.
+        // External-tunnel browsers don't have AndroidBridge; their
+        // fetch() goes over the network unmodified, also fine.
+        fetch('/api/surveillance/screen-deterrent/image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filename: fileName, dataBase64: dataUrl })
+        }).then(function (resp) {
+            console.log('[deterrent] upload response status:', resp.status);
+            if (!resp.ok) {
+                throw new Error('HTTP ' + resp.status);
+            }
+            return resp.json();
+        }).then(function (data) {
+            if (data && data.success) {
+                console.log('[deterrent] upload success:', data.path);
+                self.config.screenDeterrentImagePath = data.path;
+                self.config.screenDeterrentHasImage = true;
+                self.config.screenDeterrentAssetType = data.assetType
+                    || (/\.mp4$/i.test(data.path || '') ? 'video' : 'image');
+                self.updateScreenDeterrentUI();
+                if (BYD.utils && BYD.utils.toast) {
+                    var key = self.config.screenDeterrentAssetType === 'video'
+                        ? 'surveillance.screen_deterrent_video_upload_ok'
+                        : 'surveillance.screen_deterrent_upload_ok';
+                    var tt = BYD.i18n && BYD.i18n.t ? BYD.i18n.t(key) : null;
+                    BYD.utils.toast(tt || 'Asset uploaded', 'success');
+                }
+            } else {
+                self._uploadToastError(null, (data && data.error) || '');
+            }
+        }).catch(function (err) {
+            console.error('[deterrent] upload failed:', err && err.message);
+            var msg = err && err.message ? err.message : '';
+            if (msg.indexOf('HTTP ') === 0) {
+                self._uploadToastError(null, 'Server returned ' + msg);
+            } else {
+                self._uploadToastError('surveillance.screen_deterrent_network_error',
+                                       msg || 'Network error');
+            }
+        });
     },
 
     uploadScreenDeterrentImage: function(file) {
@@ -4638,6 +4779,23 @@ BYD.surveillance = {
         }
 
         var self = this;
+        if (this._isCompressibleStaticImage(file)
+                && file.size > this.DETERRENT_COMPRESS_THRESHOLD_BYTES) {
+            this._compressStaticDeterrentImage(file, this.DETERRENT_MAX_IMAGE_DIM,
+                function(dataUrl, compressed) {
+                    if (!dataUrl) {
+                        self._uploadToastError('surveillance.screen_deterrent_read_failed',
+                                               'Could not read the file');
+                        return;
+                    }
+                    var outName = compressed
+                        ? (file.name || 'deterrent').replace(/\.[^.]+$/, '') + '.jpg'
+                        : file.name;
+                    self._postScreenDeterrentDataUrl(outName, dataUrl);
+                });
+            return;
+        }
+
         var reader = new FileReader();
 
         reader.onerror = function(e) {
@@ -4647,7 +4805,6 @@ BYD.surveillance = {
         };
 
         reader.onload = function(e) {
-            // result is "data:image/<type>;base64,...."
             var dataUrl = e.target.result;
             if (!dataUrl) {
                 console.error('[deterrent] FileReader returned empty result');
@@ -4655,61 +4812,7 @@ BYD.surveillance = {
                                        'Could not read the file');
                 return;
             }
-            console.log('[deterrent] read OK, posting...', dataUrl.length, 'chars');
-
-            // Use fetch(), NOT XMLHttpRequest. Reason: inside the in-app
-            // WebView, the WebViewClient.shouldInterceptRequest path
-            // (WebViewFragment.kt) only fires HTTP GETs against the daemon —
-            // Android's WebResourceRequest API doesn't expose the request
-            // body to the intercept callback, so an XHR POST gets silently
-            // converted to a GET, the daemon returns the existing image
-            // bytes (or 404), and the upload code parses them as a failed
-            // JSON response → "Upload failed" toast.
-            //
-            // fetch() POSTs go through the INJECT_JS patch in
-            // WebViewFragment.kt which routes them via
-            // AndroidBridge.httpRequest — that bridge writes the body to
-            // outputStream cleanly and returns the daemon's JSON.
-            // External-tunnel browsers don't have AndroidBridge; their
-            // fetch() goes over the network unmodified, also fine.
-            fetch('/api/surveillance/screen-deterrent/image', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ filename: file.name, dataBase64: dataUrl })
-            }).then(function (resp) {
-                console.log('[deterrent] upload response status:', resp.status);
-                if (!resp.ok) {
-                    throw new Error('HTTP ' + resp.status);
-                }
-                return resp.json();
-            }).then(function (data) {
-                if (data && data.success) {
-                    console.log('[deterrent] upload success:', data.path);
-                    self.config.screenDeterrentImagePath = data.path;
-                    self.config.screenDeterrentHasImage = true;
-                    self.config.screenDeterrentAssetType = data.assetType
-                        || (/\.mp4$/i.test(data.path || '') ? 'video' : 'image');
-                    self.updateScreenDeterrentUI();
-                    if (BYD.utils && BYD.utils.toast) {
-                        var key = self.config.screenDeterrentAssetType === 'video'
-                            ? 'surveillance.screen_deterrent_video_upload_ok'
-                            : 'surveillance.screen_deterrent_upload_ok';
-                        var tt = BYD.i18n && BYD.i18n.t ? BYD.i18n.t(key) : null;
-                        BYD.utils.toast(tt || 'Asset uploaded', 'success');
-                    }
-                } else {
-                    self._uploadToastError(null, (data && data.error) || '');
-                }
-            }).catch(function (err) {
-                console.error('[deterrent] upload failed:', err && err.message);
-                var msg = err && err.message ? err.message : '';
-                if (msg.indexOf('HTTP ') === 0) {
-                    self._uploadToastError(null, 'Server returned ' + msg);
-                } else {
-                    self._uploadToastError('surveillance.screen_deterrent_network_error',
-                                           msg || 'Network error');
-                }
-            });
+            self._postScreenDeterrentDataUrl(file.name, dataUrl);
         };
 
         try {

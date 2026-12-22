@@ -3256,6 +3256,8 @@
         "quality_set": "清晰度：{name}",
         "quality_failed": "设置质量失败",
         "view_unavailable": "视图模式不可用",
+        "daemon_unavailable": "摄像头后台服务暂不可用（HTTP {status}）",
+        "auth_expired": "登录状态已过期，请刷新页面（HTTP {status}）",
         "start_failed": "摄像头未启动",
         "start_timeout": "流启动超时",
         "view_name_0": "所有摄像头",

@@ -7,6 +7,7 @@ import argparse
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 
@@ -27,6 +28,22 @@ def derive_version_code(version: str) -> str | None:
     minor = int(match.group(2), 10)
     patch = int(match.group(3), 10)
     return str(major * 1000 + minor * 100 + patch)
+
+
+def parse_braveheart_tag_version(ref_name: str = "braveheart") -> tuple[str | None, str | None]:
+    res = subprocess.run(
+        ["git", "for-each-ref", "--format=%(contents:subject)", f"refs/tags/{ref_name}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        return None, None
+    subject = res.stdout.strip()
+    match = re.search(r"braveheart-v(\d+\.\d+\.\d+)(?:\s*\((\d+)\))?", subject)
+    if not match:
+        return None, None
+    return match.group(1), match.group(2)
 
 
 def write_env(values: dict[str, str]) -> None:
@@ -53,6 +70,37 @@ def main() -> int:
     input_version = os.environ.get("INPUT_VERSION_NAME", "").strip()
     input_version_code = os.environ.get("INPUT_VERSION_CODE", "").strip()
     input_publish = os.environ.get("INPUT_PUBLISH_RELEASE", "").strip().lower()
+
+    if event == "push" and ref == "refs/tags/braveheart":
+        tag_version, tag_code = parse_braveheart_tag_version("braveheart")
+        version = tag_version or default_version
+        version_code = tag_code
+        if not version_code:
+            if version == default_version:
+                version_code = default_version_code
+            else:
+                derived = derive_version_code(version)
+                if derived is None:
+                    print(
+                        f"ERROR: braveheart tag version '{version}' requires explicit versionCode in tag message",
+                        file=sys.stderr,
+                    )
+                    return 1
+                version_code = derived
+                print(
+                    f"INFO: Auto-derived versionCode={version_code} from braveheart tag version={version}",
+                    file=sys.stderr,
+                )
+        write_env(
+            {
+                "APP_VERSION": version,
+                "APP_VERSION_CODE": version_code,
+                "APP_CHANNEL": "braveheart",
+                "SHOULD_PUBLISH": "true",
+                "RELEASE_TAG": "braveheart",
+            }
+        )
+        return 0
 
     if event == "push" and ref.startswith("refs/tags/v"):
         tag_version = ref_name

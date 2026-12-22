@@ -1,19 +1,27 @@
-<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 安装包无损瘦身 & PHEV 驻车耗电修复 -->
+<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 修复隐私脱敏开关、传图闪退、锁车灰亮屏与实时监控报错 -->
 
 ## OverDrive 尝鲜版（braveheart-v{{VERSION}} · 滚动预览通道）
 
 > 本通道用于提前体验主线已通过 CI 回归测试的新特性与修复，稳定版车友可继续停留在稳定版通道。
 
 ### ✨ 本次尝鲜亮点（`versionName={{VERSION}}` · `versionCode={{VERSION_CODE}}` · `UPDATE_CHANNEL=braveheart`）
-- **安装包零副作用深度瘦身**：
-  - 移除已被 `yolo26n.tflite` 替代的废弃旧模型 `yolo11n.tflite`；
-  - 消除 `web/local/shared` 软链重复打包及车机端 `/data/local/tmp/web/` 双倍解压；
-  - 清理零调用依赖与死文件（OpenH264、`RootEncoder`、`security-crypto`、`app/libs/classes.jar`、`vehicle-control-3d-test.html`，并排除 `dadb` POM 误带入的 JUnit5 运行时测试类）；
-  - 移除国内版已隐藏的 MapLibre 地图组件（完整保留转向盲区影像、仪表投屏与 Leaflet 行程/定位地图）；
-  - 裁剪非中英文语言包，仅保留简体中文（`zh-CN`）、繁体中文（`zh-TW`）与英文（`en`）；
-  - 将日志定期清理从 `WorkManager` 替换为轻量守护线程定时器（卸掉 Room/SQLite 负担）。
-- **PHEV 驻车耗电显示修复**：修复 PHEV 车型因常量兜底半量程翻转导致的 `9.4 kWh` 异常驻车耗电统计。
-- **国内社区反馈入口精简**：移除 Web 尝鲜/日志弹窗、原生文案与 Telegram `/sendlog` 中的 Discord 与 WhatsApp 入口，统一收敛为 `GitHub Issues`（并修正残留上游链接）。
+- **修复「截图隐私脱敏模式」开关点不动 / 保存失败**：将 `SettingsPrivacyFragment` 配置写入移出主线程，消除 `NetworkOnMainThreadException` 导致的保存回弹。
+- **修复哨兵中控屏威慑上传图片闪退并解耦预览按钮**：
+  - 修复 `WebViewFragment.onShowFileChooser` 异常时调用 `onReceiveValue(null)` 后仍返回 `false` 导致的 Chromium 必现闪退；
+  - 改用 `StartActivityForResult` 多级选择器兜底（支持图片 + MP4 混合选择、图库 `ACTION_PICK` 回退与不可用提示）；
+  - 为本地上传桥设置 `setFixedLengthStreamingMode` 并延长上传超时，前端对 >1.5MB 静态大图自动缩放压缩（保留 GIF/MP4 原文件）；
+  - 将「在车机屏幕上预览测试」按钮移出隐藏预览区，无需先上传自定义图片即可直接测试默认红屏。
+- **修复锁车后屏幕持续灰亮不息屏**：
+  - `StealthPanel` 在实测屏幕仍亮且 Tier 1 无效时，先释放旧 Tier-2 背光锁再重新加锁（避免跨进程状态失步跳过熄屏，同时严防引用计数锁叠加导致上车黑屏）；
+  - `ScreenDeterrent` 将冷启动焦点等待放宽至 7s 并与背光唤醒并行；只要本轮拉亮过屏幕且用户未覆盖常亮，结束时统一尝试回关背光。
+- **实时监控错误透传、重试与热图避让**：
+  - 停止吞掉 `503` / `401` 等后端异常，明确提示后台服务不可用或登录过期，并在错误卡片提供「重试」按钮；
+  - 非直播（idle / busy / error）阶段隐藏运动热图叠加层，避免误判画面状态。
+
+### 📦 保留此前尝鲜特性
+- 安装包无损深度瘦身（移除废弃模型/重复资源/死依赖/MapLibre/小语种/WorkManager）；
+- PHEV 驻车耗电 `9.4 kWh` 异常显示修复；
+- 国内社区反馈入口统一收敛为 `GitHub Issues`。
 
 ### 🔒 签名与覆盖安装
 - 沿用永久独立车机密钥签名（SHA-256 指纹 `adc52cfa28f7b9ea723f11dae874639eb1bddc6bacadb2daf18a90435dc8e293`），支持直接应用内无损覆盖升级。

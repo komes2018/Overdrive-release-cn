@@ -2360,6 +2360,8 @@
         "quality_set": "畫質：{name}",
         "quality_failed": "無法設定畫質",
         "view_unavailable": "視角模式不可用",
+        "daemon_unavailable": "攝影機後台服務暫時不可用（HTTP {status}）",
+        "auth_expired": "登入狀態已過期，請重新整理頁面（HTTP {status}）",
         "start_failed": "攝影機未啟動",
         "start_timeout": "串流啟動逾時",
         "view_name_0": "所有攝影機",

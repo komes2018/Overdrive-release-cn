@@ -1575,4 +1575,5 @@
     <string name="toast_recording_unlocked">已取消锁定</string>
     <string name="toast_recording_lock_failed">更新锁定状态失败：%1$s</string>
     <string name="toast_recording_locked_cannot_delete">该录像已锁定，请先取消锁定再删除</string>
+    <string name="webview_file_chooser_unavailable">车机未安装可用的文件或图库选择器，请改用手机浏览器打开车机局域网网页端上传。</string>
 </resources>

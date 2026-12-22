@@ -1453,4 +1453,5 @@
     <string name="toast_recording_unlocked">已取消鎖定</string>
     <string name="toast_recording_lock_failed">更新鎖定狀態失敗：%1$s</string>
     <string name="toast_recording_locked_cannot_delete">該錄影已鎖定，請先取消鎖定再刪除</string>
+    <string name="webview_file_chooser_unavailable">車機未安裝可用的檔案或相簿選擇器，請改用手機瀏覽器開啟車機區域網路網頁端上傳。</string>
 </resources>

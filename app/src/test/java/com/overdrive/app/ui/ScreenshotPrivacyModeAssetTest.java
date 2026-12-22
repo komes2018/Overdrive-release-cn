@@ -28,6 +28,19 @@ public class ScreenshotPrivacyModeAssetTest {
     }
 
     @Test
+    public void togglePersistsOffMainThread() throws IOException {
+        String fragment = readRepositoryFile(
+                "app/src/main/java/com/overdrive/app/ui/fragment/settings/SettingsPrivacyFragment.kt");
+        int setupStart = fragment.indexOf("private fun setupScreenshotPrivacyMode(");
+        int setupEnd = fragment.indexOf("private fun populateStorage(", setupStart);
+        assertTrue(setupStart >= 0 && setupEnd > setupStart);
+        String body = fragment.substring(setupStart, setupEnd);
+        int executorIdx = body.indexOf("ensureIoExecutor().execute {");
+        int writeIdx = body.indexOf("UnifiedConfigManager.setScreenshotPrivacyModeEnabled(enabled)");
+        assertTrue(executorIdx >= 0 && writeIdx > executorIdx);
+    }
+
+    @Test
     public void daemonStatusDrivesOneSharedWebMasker() throws IOException {
         String server = readRepositoryFile(
                 "app/src/main/java/com/overdrive/app/server/HttpServer.java");

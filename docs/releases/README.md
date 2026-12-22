@@ -20,12 +20,18 @@
 ## 2. 发布尝鲜版（Braveheart 滚动通道）
 
 1. 按需更新 [braveheart.md](./braveheart.md)（首行 `<!-- title: ... -->` 作为 Release 标题，支持 `{{VERSION}}` 和 `{{VERSION_CODE}}` 占位符）。
-2. 在 GitHub Actions 中手动触发 `Build BYD Overdrive APK`（`workflow_dispatch`）：
-   - `update_channel`: `braveheart`
-   - `publish_release`: `true`（仅允许 `main` 分支）
-   - `version_name` / `version_code`: 可选覆写；只填 `X.Y.Z` 时会自动按 `major*1000 + minor*100 + patch` 推算 `versionCode`
-   - `release_title` / `release_notes_path`: 可选覆写标题或说明文件路径
-3. 流水线会自动将 Git tag `braveheart` 强制同步到当前 `GITHUB_SHA`，清理旧 APK 资产，更新 prerelease（`make_latest: false`），并尝试刷新 Edge Worker D1 缓存（`continue-on-error: true`）。
+2. 任选以下方式触发 `Build BYD Overdrive APK`：
+   - **方式 A（手动）**：在 GitHub Actions 中触发 `workflow_dispatch`：
+     - `update_channel`: `braveheart`
+     - `publish_release`: `true`（仅允许 `main` 分支）
+     - `version_name` / `version_code`: 可选覆写；只填 `X.Y.Z` 时会自动按 `major*1000 + minor*100 + patch` 推算 `versionCode`
+     - `release_title` / `release_notes_path`: 可选覆写标题或说明文件路径
+   - **方式 B（SSH 推标签）**：在已通过 CI 的 `main` 提交上创建并强推附注标签 `braveheart`（message 形如 `OverDrive braveheart-vX.Y.Z (NNNNN)`）：
+     ```bash
+     git tag -f -a braveheart -m "OverDrive braveheart-vX.Y.Z (NNNNN)"
+     git push -f origin refs/tags/braveheart
+     ```
+3. 流水线会自动清理旧 APK 资产、更新 prerelease（`make_latest: false`），在 `workflow_dispatch` 模式下还会同步 `braveheart` Git tag，并尝试刷新 Edge Worker D1 缓存（`continue-on-error: true`）。
 
 ## 3. 发布稳定版（Stable）
 

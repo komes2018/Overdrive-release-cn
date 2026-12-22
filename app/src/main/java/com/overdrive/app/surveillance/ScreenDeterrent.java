@@ -103,7 +103,7 @@ public final class ScreenDeterrent {
 
     private static final long HOT_CACHE_TTL_MS = 10_000;
     private static final long GATE_REFRESH_INTERVAL_MS = 1_000;
-    private static final long INPUT_READY_TIMEOUT_MS = 4_000;
+    private static final long INPUT_READY_TIMEOUT_MS = 7_000;
     private static final long INPUT_READY_POLL_MS = 50;
 
     private static volatile ScreenDeterrent instance;
@@ -188,6 +188,7 @@ public final class ScreenDeterrent {
     private long lastGateWriteElapsedMs = 0;
     private long lastWakeReassertElapsedMs = 0;
     private boolean restorePanelAfterSession = false;
+    private boolean panelWokenBySession = false;
 
     private ScreenDeterrent() {
         // Pure in-memory listener (runs inside UCM's OS file lock — zero I/O)
@@ -374,6 +375,7 @@ public final class ScreenDeterrent {
         if (!inFlight.compareAndSet(false, true)) return;
 
         restorePanelAfterSession = false;
+        panelWokenBySession = false;
         cancelled.set(false);
         if (terminalStopRequested.get()) {
             extendDeadlineElapsedMs.set(0);
@@ -408,7 +410,13 @@ public final class ScreenDeterrent {
         // here avoids even starting the teardown chain (locked config writes +
         // binder calls) on the ACC-ON edge.
         boolean restorePanel = restorePanelAfterSession;
+        boolean wokePanel = panelWokenBySession;
         restorePanelAfterSession = false;
+        panelWokenBySession = false;
+        if (!restorePanel && wokePanel
+                && !com.overdrive.app.power.StealthPanel.isUserOverrideActive()) {
+            restorePanel = true;
+        }
         Context ctx = resolveContext();
         if (restorePanel && ctx != null && !isForceStop() && !isAccUnsafe()) {
             turnBacklightOff(ctx);
@@ -489,6 +497,7 @@ public final class ScreenDeterrent {
         }
 
         restorePanelAfterSession = false;
+        panelWokenBySession = false;
         cancelled.set(false);
         if (terminalStopRequested.get()) {
             inFlight.set(false);
@@ -532,8 +541,9 @@ public final class ScreenDeterrent {
                 || previewBlocked()
                 || SystemClock.elapsedRealtime() >= previewDeadlineElapsedMs) return;
         restorePanelAfterSession = panelIsAlreadyDark(ctx);
-        wakePanel(ctx);
         launchActivity(inputToken);
+        wakePanel(ctx);
+        panelWokenBySession = true;
         if (!waitForInputCapture(true)) {
             terminateCurrentSession();
             return;
@@ -622,8 +632,9 @@ public final class ScreenDeterrent {
             return;
         }
         restorePanelAfterSession = panelIsAlreadyDark(ctx);
-        wakePanel(ctx);
         launchActivity(inputToken);  // touch-capture in app process
+        wakePanel(ctx);
+        panelWokenBySession = true;
         if (!waitForInputCapture(false)) {
             logger.warn("Screen deterrent aborted — touch capture did not become ready");
             terminateCurrentSession();

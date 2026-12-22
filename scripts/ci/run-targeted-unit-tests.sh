@@ -174,6 +174,11 @@ TESTS=(
   --tests "com.overdrive.app.camera.Dilink4CenterCropTest"
   --tests "com.overdrive.app.battery.BatteryChartHoverGeometryTest"
   --tests "com.overdrive.app.ui.RecordingIdentityClientContractTest"
+  --tests "com.overdrive.app.power.StealthPanelLockPolicyTest"
+  --tests "com.overdrive.app.ui.WebViewFileChooserPolicyTest"
+  --tests "com.overdrive.app.ui.ScreenshotPrivacyModeAssetTest"
+  --tests "com.overdrive.app.surveillance.ScreenDeterrentPreviewSafetyContractTest"
+  --tests "com.overdrive.app.ui.WebViewEmbedChromeAssetTest"
 )
 
 if [ "$#" -eq 0 ]; then

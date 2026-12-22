@@ -430,35 +430,24 @@ class WebViewFragment : Fragment() {
 
     // Picker launcher — registered in onCreate so it survives config changes.
     //
-    // We use ACTION_GET_CONTENT (via ActivityResultContracts.GetContent) instead
-    // of OpenMultipleDocuments. Reasons specific to the BYD head unit (Android
-    // 7.1):
-    //   - OpenMultipleDocuments fires ACTION_OPEN_DOCUMENT, which routes to the
-    //     Storage Access Framework picker (the "Documents" tree). On the head
-    //     unit that UI is either missing or shows an empty Recents tree — the
-    //     user reported it as a "weird gallery I can't pick anything in".
-    //   - GetContent fires ACTION_GET_CONTENT, which Android 7.1 routes to the
-    //     system gallery / Files / any installed image picker. That's what
-    //     normal "Upload photo" buttons in apps use, and it's the picker
-    //     users on this device already know.
-    //   - PickVisualMedia (the modern Photo Picker) requires Android 13+ and
-    //     isn't an option on this device.
-    //
-    // Single-file only — the deterrent flow only ever wants one image, and
-    // GetContent is single-select. The web <input> doesn't carry `multiple`
-    // either, so there's no UX regression.
-    private lateinit var fileChooserLauncher: ActivityResultLauncher<String>
+    // We use StartActivityForResult so onShowFileChooser can pass EXTRA_MIME_TYPES
+    // (preserving MP4 alongside images) and fall back across ACTION_GET_CONTENT
+    // (OPENABLE), gallery ACTION_PICK, non-OPENABLE ACTION_GET_CONTENT, and
+    // ACTION_OPEN_DOCUMENT on BYD head units that strip DocumentsUI.
+    private lateinit var fileChooserLauncher: ActivityResultLauncher<android.content.Intent>
     private lateinit var audioPermissionLauncher: ActivityResultLauncher<String>
     private var pendingAudioPermissionRequest: PermissionRequest? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         fileChooserLauncher = registerForActivityResult(
-            ActivityResultContracts.GetContent()
-        ) { uri: Uri? ->
-            val result = if (uri == null) null else arrayOf(uri)
-            pendingFileCallback?.onReceiveValue(result)
+            ActivityResultContracts.StartActivityForResult()
+        ) { activityResult ->
+            val callback = pendingFileCallback
             pendingFileCallback = null
+            if (callback == null) return@registerForActivityResult
+            val result = parseFileChooserResult(activityResult.resultCode, activityResult.data)
+            callback.onReceiveValue(result)
         }
         audioPermissionLauncher = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
@@ -1100,33 +1089,41 @@ class WebViewFragment : Fragment() {
                     pendingFileCallback?.onReceiveValue(null)
                     pendingFileCallback = filePathCallback
 
-                    // GetContent takes a single MIME type. Collapse the <input
-                    // accept="image/png,image/jpeg,..."> list to "image/*" since
-                    // a wildcard is the safest pick on Android 7.1 head-unit
-                    // gallery apps that don't recognise specific image subtypes.
-                    // If the page asks for something other than images entirely,
-                    // honor that prefix; otherwise default to images.
-                    val accept = fileChooserParams?.acceptTypes
-                        ?.firstOrNull { it.isNotBlank() }
-                        ?.let { type ->
-                            when {
-                                type.startsWith("image/") -> "image/*"
-                                type.startsWith("video/") -> "video/*"
-                                type.startsWith("audio/") -> "audio/*"
-                                type == "*/*" -> "*/*"
-                                else -> type
-                            }
-                        } ?: "image/*"
-
-                    return try {
-                        fileChooserLauncher.launch(accept)
-                        true
-                    } catch (e: Exception) {
-                        android.util.Log.e("WebView", "File chooser launch failed: ${e.message}")
-                        pendingFileCallback?.onReceiveValue(null)
-                        pendingFileCallback = null
-                        false
+                    val spec = WebViewFileChooserPolicy.resolvePickerSpec(fileChooserParams?.acceptTypes)
+                    val candidates = buildFileChooserIntents(spec)
+                    val pm = context?.packageManager
+                    val orderedCandidates = if (pm != null) {
+                        val resolvable = candidates.filter { it.resolveActivity(pm) != null }
+                        resolvable.ifEmpty { candidates }
+                    } else {
+                        candidates
                     }
+
+                    for (intent in orderedCandidates) {
+                        try {
+                            fileChooserLauncher.launch(intent)
+                            return true
+                        } catch (e: Exception) {
+                            android.util.Log.w(
+                                "WebView",
+                                "File chooser candidate failed (${intent.action}): ${e.message}"
+                            )
+                        }
+                    }
+
+                    android.util.Log.e("WebView", "No file chooser available for ${spec.primaryMime}")
+                    pendingFileCallback?.onReceiveValue(null)
+                    pendingFileCallback = null
+                    context?.let { ctx ->
+                        android.widget.Toast.makeText(
+                            ctx,
+                            R.string.webview_file_chooser_unavailable,
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    // Must return true once onReceiveValue(null) has been called, otherwise
+                    // Chromium invokes the callback again and throws IllegalStateException.
+                    return true
                 }
 
                 override fun onPermissionRequest(request: PermissionRequest?) {
@@ -1155,6 +1152,73 @@ class WebViewFragment : Fragment() {
             // Native bridge for direct HTTP calls bypassing proxy
             addJavascriptInterface(ProxyBypassBridge(), "AndroidBridge")
         }
+    }
+
+    private fun parseFileChooserResult(
+        resultCode: Int,
+        data: android.content.Intent?
+    ): Array<Uri>? {
+        if (resultCode != android.app.Activity.RESULT_OK || data == null) return null
+        data.data?.let { return arrayOf(it) }
+        val clipData = data.clipData
+        if (clipData != null && clipData.itemCount > 0) {
+            val uris = ArrayList<Uri>(clipData.itemCount)
+            for (i in 0 until clipData.itemCount) {
+                clipData.getItemAt(i)?.uri?.let { uris.add(it) }
+            }
+            if (uris.isNotEmpty()) return uris.toTypedArray()
+        }
+        return try {
+            WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun buildFileChooserIntents(
+        spec: WebViewFileChooserPolicy.PickerSpec
+    ): List<android.content.Intent> {
+        val intents = ArrayList<android.content.Intent>(4)
+        fun withExtraMimes(intent: android.content.Intent): android.content.Intent {
+            if (spec.extraMimes.isNotEmpty()) {
+                intent.putExtra(
+                    android.content.Intent.EXTRA_MIME_TYPES,
+                    spec.extraMimes.toTypedArray()
+                )
+            }
+            return intent
+        }
+
+        intents.add(
+            withExtraMimes(
+                android.content.Intent(android.content.Intent.ACTION_GET_CONTENT)
+                    .addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                    .setType(spec.primaryMime)
+            )
+        )
+        if (spec.includeGalleryPick) {
+            intents.add(
+                android.content.Intent(android.content.Intent.ACTION_PICK)
+                    .setDataAndType(
+                        android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        "image/*"
+                    )
+            )
+        }
+        intents.add(
+            withExtraMimes(
+                android.content.Intent(android.content.Intent.ACTION_GET_CONTENT)
+                    .setType(spec.primaryMime)
+            )
+        )
+        intents.add(
+            withExtraMimes(
+                android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                    .setType(spec.primaryMime)
+            )
+        )
+        return intents
     }
 
     private fun isTrustedAssistantAudioRequest(
@@ -1457,10 +1521,13 @@ class WebViewFragment : Fragment() {
                 conn.requestMethod = method
                 val isBydCloudApi = url.path.startsWith("/api/bydcloud")
                 val isGenAiApi = url.path.startsWith("/api/genai/")
+                val isScreenDeterrentUpload =
+                    url.path == "/api/surveillance/screen-deterrent/image" && method == "POST"
                 conn.connectTimeout = if (isBydCloudApi) 10000 else 8000
                 conn.readTimeout = when {
                     isGenAiApi -> 130000
                     isBydCloudApi -> 60000
+                    isScreenDeterrentUpload -> 30000
                     else -> 10000
                 }
                 conn.instanceFollowRedirects = false
@@ -1489,8 +1556,10 @@ class WebViewFragment : Fragment() {
 
                 // Send body for POST/PUT
                 if (body.isNotEmpty() && (method == "POST" || method == "PUT")) {
+                    val bodyBytes = body.toByteArray(Charsets.UTF_8)
                     conn.doOutput = true
-                    conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                    conn.setFixedLengthStreamingMode(bodyBytes.size)
+                    conn.outputStream.use { it.write(bodyBytes) }
                 }
 
                 val code = conn.responseCode

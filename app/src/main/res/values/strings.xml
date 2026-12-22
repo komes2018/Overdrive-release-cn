@@ -2075,4 +2075,5 @@
     <string name="toast_recording_unlocked">Unlocked</string>
     <string name="toast_recording_lock_failed">Could not update lock: %1$s</string>
     <string name="toast_recording_locked_cannot_delete">Unlock this recording before deleting</string>
+    <string name="webview_file_chooser_unavailable">No file or gallery picker is installed on this head unit. Upload from your phone browser over LAN instead.</string>
 </resources>

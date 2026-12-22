@@ -3497,6 +3497,8 @@
         "quality_set": "Quality: {name}",
         "quality_failed": "Failed to set quality",
         "view_unavailable": "View mode not available",
+        "daemon_unavailable": "Camera service unavailable (HTTP {status})",
+        "auth_expired": "Session expired — please reload (HTTP {status})",
         "start_failed": "Camera didn't start",
         "start_timeout": "Stream start timed out",
         "view_name_0": "All Cameras",

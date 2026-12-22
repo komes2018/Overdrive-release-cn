@@ -1183,4 +1183,5 @@
     <string name="rail_section_automation">Automation</string>
     <string name="rail_section_system">System</string>
     <string name="rail_collapse_label">Collapse</string>
+    <string name="webview_file_chooser_unavailable">No file or gallery picker is installed on this head unit. Upload from your phone browser over LAN instead.</string>
 </resources>
