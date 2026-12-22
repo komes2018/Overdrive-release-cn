@@ -9,6 +9,7 @@ TESTS=(
   --tests "com.overdrive.app.camera.LiveViewOrphanCleanupContractTest.diagnosticsPreviewColdStartHasAnIdleLeaseAndOwnerSafeStop"
   --tests "com.overdrive.app.surveillance.RoiSnapshotFallbackContractTest"
   --tests "com.overdrive.app.server.UpdatePreviewI18nContractTest"
+  --tests "com.overdrive.app.server.UpdatePreviewTunnelPolicyTest"
   --tests "com.overdrive.app.audio.AppAudioAsyncEncoderContractTest"
   --tests "com.overdrive.app.auth.AuthManagerJwtTypTest"
   --tests "com.overdrive.app.automation.AutomationExecutionHistoryTest"

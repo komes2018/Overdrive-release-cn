@@ -233,6 +233,35 @@
         });
     }
 
+    function shouldWarnTunnelRotation(preview, hostname, pathname) {
+        var host = String(hostname || '').toLowerCase();
+        var path = String(pathname || '');
+        if (host.indexOf('.trycloudflare.com') !== -1) {
+            return true;
+        }
+        if (!preview || !preview.tunnelUrlMayChange) {
+            return false;
+        }
+        if (path.indexOf('/app/') === 0) {
+            return false;
+        }
+        if (host === 'localhost' || host === '127.0.0.1' || host === '::1' ||
+            host.indexOf('.ts.net') !== -1 ||
+            /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(host)) {
+            return false;
+        }
+        return true;
+    }
+
+    function formatTunnelDisplayName(type) {
+        var key = String(type || '').toLowerCase();
+        if (key === 'wireguard') return 'WireGuard';
+        if (key === 'tailscale') return 'Tailscale';
+        if (key === 'zrok') return 'Zrok';
+        if (key === 'cloudflared') return 'Cloudflared';
+        return String(type || '');
+    }
+
     function showConfirmModal(res, preview) {
         injectStyles();
         // Replace any existing modal (e.g. the alpha catalog) rather than
@@ -243,7 +272,11 @@
         bg.className = 'upd-modal-bg';
         bg.id = 'updModalBg';
 
-        var rotates = !!preview.tunnelUrlMayChange;
+        var rotates = shouldWarnTunnelRotation(
+            preview,
+            window.location && window.location.hostname,
+            window.location && window.location.pathname
+        );
         var tunnelType = preview.tunnelType || 'unknown';
         var lanIps = (preview.localIpAddresses || []).join(', ');
         var downSec = preview.estimatedDowntimeSeconds || 150;
@@ -260,10 +293,10 @@
               '<span class="upd-icon">🔁</span>' +
               '<div>' + BYD.i18n.t('update.rotation_warning') + '</div>' +
             '</div>' : (
-                tunnelType !== 'unknown' && tunnelType !== 'cloudflared' ?
+                tunnelType !== 'unknown' && tunnelType !== 'none' && tunnelType !== 'cloudflared' ?
                 '<div class="upd-row">' +
                   '<span class="upd-icon">🔗</span>' +
-                  '<div>' + BYD.i18n.t('update.tunnel_stable', {type: escapeHtml(tunnelType)}) + '</div>' +
+                  '<div>' + BYD.i18n.t('update.tunnel_stable', {type: escapeHtml(formatTunnelDisplayName(tunnelType))}) + '</div>' +
                 '</div>' : ''
             );
 

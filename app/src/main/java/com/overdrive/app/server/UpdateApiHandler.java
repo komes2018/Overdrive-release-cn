@@ -4,6 +4,7 @@ import android.content.Context;
 
 import com.overdrive.app.daemon.CameraDaemon;
 import com.overdrive.app.updater.AppUpdater;
+import com.overdrive.app.wireguard.WireGuardPaths;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -12,6 +13,8 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileWriter;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.NetworkInterface;
@@ -374,55 +377,29 @@ public class UpdateApiHandler {
     private static void handlePreview(OutputStream out) throws Exception {
         JSONObject r = new JSONObject();
 
-        // Detect active tunnel. Two signals:
-        //   1. /data/local/tmp/tunnel_url.txt — written by TelegramBotDaemon's
-        //      saveTunnelUrl helper, but only if the user has Telegram set up.
-        //   2. Live process probe via `pgrep` — works regardless of Telegram.
-        // We prefer the URL-based signal (more specific — distinguishes free vs.
-        // named cloudflared tunnels) and fall back to process probe.
+        // Detect active tunnel. Live process probes take precedence over
+        // /data/local/tmp/tunnel_url.txt, which can hold a stale quick-tunnel
+        // URL after switching to LAN, WireGuard, Tailscale, or Zrok.
         // AdbDaemonLauncher.tunnelType is intentionally NOT used; it's a default
         // value that's never reassigned at runtime.
         String lastUrl = readTextFile("/data/local/tmp/tunnel_url.txt");
-        String tunnelType = "none";
-        boolean tunnelUrlMayChange = false;
-        if (lastUrl != null && !lastUrl.isEmpty()) {
-            if (lastUrl.contains(".trycloudflare.com")) {
-                tunnelType = "cloudflared";
-                tunnelUrlMayChange = true;          // free quick-tunnel rotates
-            } else if (lastUrl.contains("cfargotunnel.com")) {
-                tunnelType = "cloudflared";
-                tunnelUrlMayChange = false;          // named tunnel = stable
-            } else if (lastUrl.contains(".share.zrok.io")) {
-                tunnelType = "zrok";                 // reserved-token URL is stable
-                tunnelUrlMayChange = false;
-            } else if (lastUrl.contains(".ts.net") || lastUrl.matches(".*100\\.[0-9.]+.*")) {
-                tunnelType = "tailscale";
-                tunnelUrlMayChange = false;
-            } else {
-                tunnelType = "unknown";
-            }
-        }
+        boolean cloudflaredRunning = isProcessRunning("cloudflared");
+        boolean zrokRunning = isProcessRunning("zrok");
+        boolean tailscaleRunning = isProcessRunning("tailscaled");
+        boolean wireguardRunning = isProcessRunning(WireGuardPaths.PROCESS_NAME);
+        UpdatePreviewTunnelPolicy.Result tunnel = UpdatePreviewTunnelPolicy.resolve(
+                lastUrl,
+                new UpdatePreviewTunnelPolicy.LiveTunnels(
+                        cloudflaredRunning,
+                        zrokRunning,
+                        tailscaleRunning,
+                        wireguardRunning));
 
-        // Process-probe fallback for users without Telegram (so tunnel_url.txt
-        // doesn't exist). The URL pattern path is preferred because it can
-        // distinguish free-quick from named cloudflared tunnels; this fallback
-        // assumes free-quick (worst case) when only cloudflared is detected.
-        if ("none".equals(tunnelType)) {
-            if (isProcessRunning("cloudflared")) {
-                tunnelType = "cloudflared";
-                tunnelUrlMayChange = true;  // assume free quick-tunnel without URL evidence
-            } else if (isProcessRunning("zrok")) {
-                tunnelType = "zrok";
-                tunnelUrlMayChange = false;
-            } else if (isProcessRunning("tailscaled")) {
-                tunnelType = "tailscale";
-                tunnelUrlMayChange = false;
-            }
+        r.put("tunnelType", tunnel.tunnelType);
+        r.put("tunnelUrlMayChange", tunnel.tunnelUrlMayChange);
+        if (lastUrl != null && !lastUrl.isEmpty() && !"none".equals(tunnel.tunnelType)) {
+            r.put("currentTunnelUrl", lastUrl);
         }
-
-        r.put("tunnelType", tunnelType);
-        r.put("tunnelUrlMayChange", tunnelUrlMayChange);
-        if (lastUrl != null) r.put("currentTunnelUrl", lastUrl);
 
         // Local LAN IPs (non-loopback IPv4). Useful so the webapp can suggest
         // "switch to 192.168.x.x for faster recovery."
@@ -784,17 +761,39 @@ public class UpdateApiHandler {
     }
 
     /**
-     * Best-effort process probe via pgrep. The daemon runs as UID 2000 which
-     * can spawn pgrep (a toybox applet on BYD ROMs). Returns false on any
-     * error so a missing pgrep doesn't crash the preview endpoint.
+     * Exact-match process probe via direct exec (never a subshell or substring
+     * match, which would self-match the probe shell's command line).
+     * Tries {@code pidof <name>} first and falls back to {@code pgrep -x <name>}
+     * if {@code pidof} is unavailable.
      */
     private static boolean isProcessRunning(String name) {
+        if (name == null || name.isEmpty()) return false;
         try {
-            Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", "pgrep -f '" + name + "' >/dev/null 2>&1"});
-            p.waitFor();
-            return p.exitValue() == 0;
+            return execExactProbe(new String[]{"pidof", name});
+        } catch (IOException ignored) {
+            try {
+                return execExactProbe(new String[]{"pgrep", "-x", name});
+            } catch (Exception e) {
+                return false;
+            }
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    private static boolean execExactProbe(String[] cmd) throws IOException, InterruptedException {
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        try {
+            p.getOutputStream().close();
+            try (InputStream is = p.getInputStream()) {
+                byte[] buf = new byte[256];
+                while (is.read(buf) != -1) {
+                    // Drain stdout/stderr so toybox never blocks on a full pipe.
+                }
+            }
+            return p.waitFor() == 0;
+        } finally {
+            p.destroy();
         }
     }
 

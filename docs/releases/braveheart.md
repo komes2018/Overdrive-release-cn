@@ -1,10 +1,14 @@
-<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 修复隐私脱敏开关、传图闪退、锁车灰亮屏与实时监控报错 -->
+<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 修复更新弹窗误报 Cloudflared/Telegram 提示与隐私脱敏、传图闪退、锁车灰亮屏问题 -->
 
 ## OverDrive 尝鲜版（braveheart-v{{VERSION}} · 滚动预览通道）
 
 > 本通道用于提前体验主线已通过 CI 回归测试的新特性与修复，稳定版车友可继续停留在稳定版通道。
 
 ### ✨ 本次尝鲜亮点（`versionName={{VERSION}}` · `versionCode={{VERSION_CODE}}` · `UPDATE_CHANNEL=braveheart`）
+- **修复网页 OTA 更新确认弹窗误报「Cloudflared 链接将会变更 / Telegram」**：
+  - 修复 `UpdateApiHandler.isProcessRunning` 通过 `sh -c pgrep -f` 自匹配命令行导致永远误判 `cloudflared` 运行的缺陷，改为直调 `pidof`（失败回退 `pgrep -x`）精确探测；
+  - 实时进程探测优先于可能残留旧值的 `/data/local/tmp/tunnel_url.txt`，并补齐 WireGuard（`wgproxy`）隧道识别；
+  - 前端在局域网 / Tailscale / fnOS `/app/` 等稳定入口打开时自动抑制临时隧道变更警告，隐藏 `tunnelType=none` 的无效稳定行，并将三语提示文案更新为覆盖「企业微信 / Telegram」。
 - **修复「截图隐私脱敏模式」开关点不动 / 保存失败**：将 `SettingsPrivacyFragment` 配置写入移出主线程，消除 `NetworkOnMainThreadException` 导致的保存回弹。
 - **修复哨兵中控屏威慑上传图片闪退并解耦预览按钮**：
   - 修复 `WebViewFragment.onShowFileChooser` 异常时调用 `onReceiveValue(null)` 后仍返回 `false` 导致的 Chromium 必现闪退；
