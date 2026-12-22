@@ -9355,37 +9355,6 @@ public class SurveillanceEngineGpu {
     }
 
     /**
-     * Capitalised, human-readable proximity phrase used as the lead clause
-     * in notification bodies. "VERY_CLOSE" → "Very close", etc.
-     */
-    private static String proximityPhrase(Actor.Proximity p) {
-        if (p == null) return "";
-        switch (p) {
-            case VERY_CLOSE: return "Very close";
-            case CLOSE:      return "Close";
-            case MID:        return "Mid range";
-            case FAR:        return "Far";
-            default:         return "";
-        }
-    }
-
-    /**
-     * Pluralised count list for notification bodies.
-     * (1, 0, 0, 0) → "1 person"
-     * (2, 1, 0, 0) → "2 people, 1 vehicle"
-     * (0, 2, 0, 1) → "2 vehicles, 1 animal"
-     * Skips zero counts; uses proper plurals; drops the "× n" formatter.
-     */
-    private static String formatActorCounts(int persons, int vehicles, int bikes, int animals) {
-        java.util.List<String> parts = new java.util.ArrayList<>(4);
-        if (persons > 0)  parts.add(persons  + " " + (persons  == 1 ? "person"  : "people"));
-        if (vehicles > 0) parts.add(vehicles + " " + (vehicles == 1 ? "vehicle" : "vehicles"));
-        if (bikes > 0)    parts.add(bikes    + " " + (bikes    == 1 ? "bike"    : "bikes"));
-        if (animals > 0)  parts.add(animals  + " " + (animals  == 1 ? "animal"  : "animals"));
-        return String.join(", ", parts);
-    }
-
-    /**
      * Initial low-priority notification at the moment recording starts.
      *
      * Why we still publish at start: the user expects feedback "something just
@@ -9441,8 +9410,10 @@ public class SurveillanceEngineGpu {
             if ((camHint == null || camHint.isEmpty()) && eventInitialTriggerCamera != null) {
                 camHint = eventInitialTriggerCamera;
             }
-            String title = (camHint != null) ? "Motion at " + camHint : "Motion detected";
-            String body = "Recording in progress";
+            String title = com.overdrive.app.notifications.NotificationTextFormatter
+                    .motionStartTitle(camHint);
+            String body = com.overdrive.app.notifications.NotificationTextFormatter
+                    .motionStartBody();
 
             com.overdrive.app.notifications.NotificationBus.get().publish(
                     new com.overdrive.app.notifications.NotificationEvent(
@@ -9698,61 +9669,23 @@ public class SurveillanceEngineGpu {
             }
 
             // ---- Title (severity tier + threat class + camera) ----
-            // Format: "CRITICAL · Person at front" or "Alert · Vehicle at rear"
-            // or plain "Motion at front" when AI didn't classify.
-            String title;
-            if (threat == null) {
-                title = eventTriggerWasImpact
-                        ? "Impact while parked"
-                        : ((camHint != null) ? "Motion at " + camHint : "Motion detected");
-            } else {
-                StringBuilder sb = new StringBuilder();
-                if (peakSev == Actor.Severity.CRITICAL) sb.append("CRITICAL · ");
-                else if (peakSev == Actor.Severity.ALERT) sb.append("Alert · ");
-                String label = Actor.groupLabel(threat.classGroup);
-                if (!label.isEmpty()) {
-                    label = Character.toUpperCase(label.charAt(0)) + label.substring(1);
-                }
-                sb.append(label);
-                if (camHint != null) sb.append(" at ").append(camHint);
-                title = sb.toString();
-            }
+            // Format: localized equivalent of "CRITICAL · Person at front",
+            // "Alert · Vehicle at rear", or plain "Motion at front".
+            String title = com.overdrive.app.notifications.NotificationTextFormatter
+                    .motionFinalTitle(peakSev, threat != null ? threat.classGroup : null,
+                            camHint, eventTriggerWasImpact);
 
             // ---- Body (proximity phrase + counts when relevant) ----
-            // Single actor: "Very close" / "Close" / "Mid range" / "Far".
-            // Multiple actors: "Very close · 1 person, 2 vehicles".
             // When a ThumbnailBuffer hero was written, append "close-up view" so the
             // user knows the attached image is the foveated crop around the threat,
             // not a wide shot of the camera frame. An MP4-keyframe FALLBACK image
             // must not claim that — it IS the wide shot, with no threat box drawn —
             // hence heroIsCloseUp rather than mere file existence.
-            String body;
-            int totalActors = persons + vehicles + bikes + animals;
             boolean hasHero = heroIsCloseUp && heroJpegName != null && !heroJpegName.isEmpty();
-            if (threat == null) {
-                // No actor classified. If the trigger itself was a strong threat
-                // (the severity-floor case: trusted-HIGH loiter / NEAR / approaching
-                // that YOLO couldn't label), say so — a bare "Recording in progress"
-                // reads as an unactionable non-event and undersells an Alert-tier
-                // push. Otherwise keep the neutral phrasing for plain motion.
-                body = eventTriggerWasImpact
-                        ? "Knock or bump recorded — tap to review"
-                        : eventTriggerWasStrongThreat
-                        ? "Movement near vehicle — tap to review"
-                        : "Motion recorded";
-            } else {
-                StringBuilder sb = new StringBuilder();
-                if (closest != null && closest != Actor.Proximity.UNKNOWN) {
-                    sb.append(proximityPhrase(closest));
-                }
-                if (totalActors > 1) {
-                    if (sb.length() > 0) sb.append(" · ");
-                    sb.append(formatActorCounts(persons, vehicles, bikes, animals));
-                }
-                if (sb.length() == 0) sb.append("Motion detected");
-                if (hasHero) sb.append(" · close-up view");
-                body = sb.toString();
-            }
+            String body = com.overdrive.app.notifications.NotificationTextFormatter
+                    .motionFinalBody(threat != null, eventTriggerWasImpact,
+                            eventTriggerWasStrongThreat, closest,
+                            persons, vehicles, bikes, animals, hasHero);
 
             // Place suffix — appended only when the resolver has a synchronous
             // hit (cache or SafeLocation). Online resolution is deliberately
@@ -11317,8 +11250,8 @@ public class SurveillanceEngineGpu {
                         new com.overdrive.app.notifications.NotificationEvent(
                                 "surveillance.motion.notice",
                                 com.overdrive.app.notifications.NotificationEvent.Severity.INFO,
-                                "Motion cleared",
-                                "No event recorded",
+                                com.overdrive.app.notifications.NotificationTextFormatter.motionClearedTitle(),
+                                com.overdrive.app.notifications.NotificationTextFormatter.motionClearedBody(),
                                 notificationTagFor(name),     // SAME tag → replaces the start banner
                                 "/events.html?filter=sentry",
                                 d));

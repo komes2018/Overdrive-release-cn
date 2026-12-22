@@ -460,7 +460,9 @@ public final class GenAiInsights {
                     "genai.insight",
                     NotificationEvent.Severity.INFO,
                     item.optString(
-                            "title", "OverDrive insight"),
+                            "title",
+                            com.overdrive.app.notifications.NotificationTextFormatter
+                                    .genaiInsightDefaultTitle()),
                     body,
                     "genai-insight-"
                             + item.optString("source", "manual"),

@@ -1065,8 +1065,8 @@ object HotspotManager {
                 com.overdrive.app.notifications.NotificationEvent(
                     "network.hotspot.limit",
                     com.overdrive.app.notifications.NotificationEvent.Severity.WARN,
-                    "Hotspot data limit reached",
-                    "The hotspot used its ${capMb} MB limit and has been turned off.",
+                    com.overdrive.app.notifications.NotificationTextFormatter.hotspotLimitTitle(),
+                    com.overdrive.app.notifications.NotificationTextFormatter.hotspotLimitBody(capMb),
                     "hotspot-limit",
                     "/network.html",
                     data

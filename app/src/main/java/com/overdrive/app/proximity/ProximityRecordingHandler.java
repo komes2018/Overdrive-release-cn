@@ -151,8 +151,8 @@ public class ProximityRecordingHandler {
                             red
                                     ? com.overdrive.app.notifications.NotificationEvent.Severity.CRITICAL
                                     : com.overdrive.app.notifications.NotificationEvent.Severity.WARN,
-                            red ? "Object very close" : "Object nearby",
-                            red ? "Within 0.5 m" : "Within 0.8 m",
+                            com.overdrive.app.notifications.NotificationTextFormatter.proximityTitle(red),
+                            com.overdrive.app.notifications.NotificationTextFormatter.proximityBody(red),
                             "proximity-" + triggerLevel,
                             url,
                             data));
@@ -246,8 +246,8 @@ public class ProximityRecordingHandler {
                             red
                                     ? com.overdrive.app.notifications.NotificationEvent.Severity.CRITICAL
                                     : com.overdrive.app.notifications.NotificationEvent.Severity.WARN,
-                            red ? "Object very close" : "Object nearby",
-                            red ? "Within 0.5 m" : "Within 0.8 m",
+                            com.overdrive.app.notifications.NotificationTextFormatter.proximityTitle(red),
+                            com.overdrive.app.notifications.NotificationTextFormatter.proximityBody(red),
                             "proximity-" + triggerLevel,
                             url,
                             data));

@@ -185,9 +185,11 @@ var NOTIFLOG = {
         }
 
         // ---- Severity dot + icon ----
-        var icon = this._categoryIcon(meta ? meta.group : '');
+        var icon = this._categoryIcon(meta ? meta.group : '', n.category);
 
         // ---- Title / body / meta ----
+        var displayTitle = this._localizeDisplayTitle(n.title || '');
+        var displayBody = this._localizeDisplayBody(n.body || '');
         var sevPill = '<span class="nl-sev-pill sev-' + sev + '">' + this._sevLabel(sev) + '</span>';
         var groupPill = meta ? '<span class="nl-group-pill">' + this._esc(this._groupLabel(meta.group)) + '</span>' : '';
 
@@ -219,10 +221,10 @@ var NOTIFLOG = {
             thumb +
             '<div class="nl-body">' +
                 '<div class="nl-line1">' +
-                    '<span class="nl-title">' + this._esc(n.title || '') + '</span>' +
+                    '<span class="nl-title">' + this._esc(displayTitle) + '</span>' +
                     jumpHint +
                 '</div>' +
-                (n.body ? '<div class="nl-text">' + this._esc(n.body) + '</div>' : '') +
+                (displayBody ? '<div class="nl-text">' + this._esc(displayBody) + '</div>' : '') +
                 '<div class="nl-meta">' +
                     sevPill + groupPill + place + chips +
                     '<span class="nl-time">' + this._esc(this._fmtTime(n.ts)) + '</span>' +
@@ -253,7 +255,7 @@ var NOTIFLOG = {
             if (card.className.indexOf('nl-clickable') >= 0) {
                 card.setAttribute('role', 'button');
                 card.setAttribute('tabindex', '0');
-                card.setAttribute('aria-label', (n.title || '') + ' — ' + self._fmtTime(n.ts));
+                card.setAttribute('aria-label', displayTitle + ' — ' + self._fmtTime(n.ts));
                 card.addEventListener('click', function () { self._open(n); });
                 card.addEventListener('keydown', function (e) {
                     if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 13 || e.keyCode === 32) {
@@ -855,10 +857,25 @@ var NOTIFLOG = {
         return this._t('notiflog.sev_info', 'Info');
     },
 
-    // Group -> inline SVG icon (stroke uses currentColor; severity color set on
-    // the .nl-icon wrapper).
-    _categoryIcon: function (group) {
-        switch (group) {
+    // Group / category -> inline SVG icon (stroke uses currentColor; severity
+    // color set on the .nl-icon wrapper). Check category prefixes first so
+    // localized registry group names (e.g. 哨兵监控 / 充电 / 安全 / 车辆) match.
+    _categoryIcon: function (group, category) {
+        var cat = category ? String(category) : '';
+        var bucket = '';
+        if (cat.indexOf('surveillance.') === 0) bucket = 'Surveillance';
+        else if (cat.indexOf('vehicle.charging.') === 0 || cat.indexOf('vehicle.charge.') === 0) bucket = 'Charging';
+        else if (cat.indexOf('vehicle.security.') === 0) bucket = 'Security';
+        else if (cat.indexOf('vehicle.health.') === 0 || cat.indexOf('vehicle.trip.') === 0 || cat.indexOf('parking.') === 0) bucket = 'Vehicle';
+
+        if (!bucket) {
+            if (group === 'Surveillance' || group === '哨兵监控' || group === '哨兵監控') bucket = 'Surveillance';
+            else if (group === 'Charging' || group === '充电' || group === '充電') bucket = 'Charging';
+            else if (group === 'Security' || group === '安全') bucket = 'Security';
+            else if (group === 'Vehicle' || group === '车辆' || group === '車輛') bucket = 'Vehicle';
+        }
+
+        switch (bucket) {
             case 'Surveillance':
                 return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';
             case 'Charging':
@@ -870,6 +887,184 @@ var NOTIFLOG = {
             default:
                 return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>';
         }
+    },
+
+    // ---- Legacy persisted English row localization (client-side display only) ----
+
+    _isEnglishLocale: function () {
+        var lang = (window.BYD && BYD.i18n && typeof BYD.i18n.getLang === 'function')
+            ? BYD.i18n.getLang() : '';
+        return String(lang || '').toLowerCase().indexOf('en') === 0;
+    },
+
+    _fmt: function (key, fallback, a0, a1) {
+        var s = this._t(key, fallback);
+        if (a0 !== undefined) s = s.replace(/\{0\}/g, String(a0));
+        if (a1 !== undefined) s = s.replace(/\{1\}/g, String(a1));
+        return s;
+    },
+
+    _cameraLabel: function (cam) {
+        var c = String(cam || '').toLowerCase();
+        if (c === 'front') return this._t('notiflog.legacy_camera_front', 'front');
+        if (c === 'right') return this._t('notiflog.legacy_camera_right', 'right');
+        if (c === 'rear') return this._t('notiflog.legacy_camera_rear', 'rear');
+        if (c === 'left') return this._t('notiflog.legacy_camera_left', 'left');
+        return cam;
+    },
+
+    _localizeActorCountToken: function (token) {
+        var m = /^(\d+) (person|people|vehicle|vehicles|bike|bikes|animal|animals)$/.exec(token);
+        if (!m) return null;
+        var n = m[1];
+        var word = m[2];
+        if (word === 'person') return this._fmt('notiflog.legacy_count_person_one', '{0} person', n);
+        if (word === 'people') return this._fmt('notiflog.legacy_count_person_many', '{0} people', n);
+        if (word === 'vehicle') return this._fmt('notiflog.legacy_count_vehicle_one', '{0} vehicle', n);
+        if (word === 'vehicles') return this._fmt('notiflog.legacy_count_vehicle_many', '{0} vehicles', n);
+        if (word === 'bike') return this._fmt('notiflog.legacy_count_bike_one', '{0} bike', n);
+        if (word === 'bikes') return this._fmt('notiflog.legacy_count_bike_many', '{0} bikes', n);
+        if (word === 'animal') return this._fmt('notiflog.legacy_count_animal_one', '{0} animal', n);
+        if (word === 'animals') return this._fmt('notiflog.legacy_count_animal_many', '{0} animals', n);
+        return null;
+    },
+
+    _localizeDisplayTitle: function (raw) {
+        if (!raw || this._isEnglishLocale()) return raw;
+        var s = String(raw);
+        if (s === 'Motion detected') return this._t('notiflog.legacy_motion_detected', s);
+        if (s === 'Motion cleared') return this._t('notiflog.legacy_motion_cleared', s);
+        if (s === 'Impact while parked') return this._t('notiflog.legacy_impact_while_parked', s);
+        if (s === 'Object very close') return this._t('notiflog.legacy_proximity_very_close', s);
+        if (s === 'Object nearby') return this._t('notiflog.legacy_proximity_nearby', s);
+        if (s === 'Test notification') return this._t('notiflog.legacy_test_title', s);
+        if (s === 'Hotspot data limit reached') return this._t('notiflog.legacy_hotspot_limit_title', s);
+        if (s === 'OverDrive insight') return this._t('notiflog.legacy_genai_insight_title', s);
+        if (s === 'Parked') return this._t('notiflog.legacy_parked', s);
+        if (s === 'Back at car') return this._t('notiflog.legacy_back_at_car', s);
+
+        var m = /^Motion at (front|right|rear|left)$/i.exec(s);
+        if (m) {
+            return this._fmt('notiflog.legacy_motion_at_camera', 'Motion at {0}', this._cameraLabel(m[1]));
+        }
+
+        m = /^Proximity (lock|unlock) (confirmed|unconfirmed|failed)$/.exec(s);
+        if (m) {
+            return this._t('notiflog.legacy_remote_access_' + m[2] + '_' + m[1], s);
+        }
+
+        m = /^(CRITICAL|Alert) · (.+)$/.exec(s);
+        if (m) {
+            var tierLabel = m[1] === 'CRITICAL'
+                ? this._t('notiflog.legacy_tier_critical', 'CRITICAL')
+                : this._t('notiflog.legacy_tier_alert', 'Alert');
+            var subject = this._localizeDisplayTitle(m[2]);
+            return this._fmt('notiflog.legacy_tier_prefix', '{0} · {1}', tierLabel, subject);
+        }
+
+        m = /^(Person|Vehicle|Bike|Animal|Object) at (front|right|rear|left)$/i.exec(s);
+        if (m) {
+            var actorKey = 'notiflog.legacy_actor_' + m[1].toLowerCase();
+            return this._fmt('notiflog.legacy_actor_at_camera', '{0} at {1}',
+                this._t(actorKey, m[1]), this._cameraLabel(m[2]));
+        }
+
+        m = /^(Person|Vehicle|Bike|Animal|Object)$/.exec(s);
+        if (m) {
+            return this._t('notiflog.legacy_actor_' + m[1].toLowerCase(), s);
+        }
+
+        return raw;
+    },
+
+    _localizeDisplayBody: function (raw) {
+        if (!raw || this._isEnglishLocale()) return raw;
+        var s = String(raw);
+        if (s === 'Recording in progress') return this._t('notiflog.legacy_recording_in_progress', s);
+        if (s === 'Motion recorded') return this._t('notiflog.legacy_motion_recorded', s);
+        if (s === 'No event recorded') return this._t('notiflog.legacy_no_event_recorded', s);
+        if (s === 'Knock or bump recorded — tap to review') return this._t('notiflog.legacy_impact_body', s);
+        if (s === 'Movement near vehicle — tap to review') return this._t('notiflog.legacy_strong_threat_body', s);
+        if (s === 'Within 0.5 m') return this._t('notiflog.legacy_proximity_within_05m', s);
+        if (s === 'Within 0.8 m') return this._t('notiflog.legacy_proximity_within_08m', s);
+        if (s === "If you're seeing this, push delivery works.") return this._t('notiflog.legacy_test_body', s);
+
+        var m = /^The hotspot used its (\d+) MB limit and has been turned off\.$/.exec(s);
+        if (m) {
+            return this._fmt('notiflog.legacy_hotspot_limit_body', s, m[1]);
+        }
+
+        m = /^(Driver-door lock state is (locked|unlocked)\.|The (lock|unlock) command was accepted; the vehicle state was not confirmed\.|The vehicle (lock|unlock) command failed\.)(?: (Key|Phone): (.+?)\.)?(?: (.*))?$/.exec(s);
+        if (m) {
+            var baseKey = '';
+            if (m[2]) baseKey = 'notiflog.legacy_remote_access_body_confirmed_' + (m[2] === 'locked' ? 'lock' : 'unlock');
+            else if (m[3]) baseKey = 'notiflog.legacy_remote_access_body_unconfirmed_' + m[3];
+            else if (m[4]) baseKey = 'notiflog.legacy_remote_access_body_failed_' + m[4];
+            var out = this._t(baseKey, m[1]);
+            if (m[5] && m[6]) {
+                out += m[5] === 'Key'
+                    ? this._fmt('notiflog.legacy_remote_access_key_suffix', ' Key: {0}.', m[6])
+                    : this._fmt('notiflog.legacy_remote_access_phone_suffix', ' Phone: {0}.', m[6]);
+            }
+            if (m[7]) {
+                out += ' ' + m[7];
+            }
+            return out;
+        }
+
+        if (s.indexOf(' · ') >= 0) {
+            var parts = s.split(' · ');
+            var translated = [];
+            var changed = false;
+            for (var i = 0; i < parts.length; i++) {
+                var p = parts[i];
+                if (p === 'Very close') {
+                    translated.push(this._t('notiflog.legacy_prox_very_close', p));
+                    changed = true;
+                } else if (p === 'Close') {
+                    translated.push(this._t('notiflog.legacy_prox_close', p));
+                    changed = true;
+                } else if (p === 'Mid range') {
+                    translated.push(this._t('notiflog.legacy_prox_mid', p));
+                    changed = true;
+                } else if (p === 'Far') {
+                    translated.push(this._t('notiflog.legacy_prox_far', p));
+                    changed = true;
+                } else if (p === 'Motion detected') {
+                    translated.push(this._t('notiflog.legacy_motion_detected', p));
+                    changed = true;
+                } else if (p === 'close-up view') {
+                    translated.push(this._t('notiflog.legacy_close_up_view', p));
+                    changed = true;
+                } else if (/^\d+ (?:person|people|vehicle|vehicles|bike|bikes|animal|animals)(?:, \d+ (?:person|people|vehicle|vehicles|bike|bikes|animal|animals))*$/.test(p)) {
+                    var tokens = p.split(', ');
+                    var countParts = [];
+                    var allOk = true;
+                    for (var j = 0; j < tokens.length; j++) {
+                        var locTok = this._localizeActorCountToken(tokens[j]);
+                        if (!locTok) { allOk = false; break; }
+                        countParts.push(locTok);
+                    }
+                    if (allOk) {
+                        translated.push(countParts.join(this._t('notiflog.legacy_list_sep', ', ')));
+                        changed = true;
+                    } else {
+                        translated.push(p);
+                    }
+                } else {
+                    translated.push(p);
+                }
+            }
+            if (changed) return translated.join(' · ');
+        }
+
+        // Single-segment proximity bodies (when no counts/hero suffix exist).
+        if (s === 'Very close') return this._t('notiflog.legacy_prox_very_close', s);
+        if (s === 'Close') return this._t('notiflog.legacy_prox_close', s);
+        if (s === 'Mid range') return this._t('notiflog.legacy_prox_mid', s);
+        if (s === 'Far') return this._t('notiflog.legacy_prox_far', s);
+
+        return raw;
     },
 
     // Actor / detail chips from the stored data blob (surveillance/proximity).

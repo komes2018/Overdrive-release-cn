@@ -81,23 +81,12 @@ public final class RemoteAccessNotifications {
         boolean telegram = allows(settings, data, "telegram");
         if (!push && !telegram) return null;
 
-        String verb = "lock".equals(action) ? "lock" : "unlock";
-        String title;
-        String body;
-        if ("confirmed".equals(outcome)) {
-            title = "Proximity " + ("lock".equals(action) ? "lock" : "unlock") + " confirmed";
-            body = "Driver-door lock state is " + ("lock".equals(action) ? "locked" : "unlocked") + ".";
-        } else if ("unconfirmed".equals(outcome)) {
-            title = "Proximity " + verb + " unconfirmed";
-            body = "The " + verb + " command was accepted; the vehicle state was not confirmed.";
-        } else {
-            title = "Proximity " + verb + " failed";
-            body = "The vehicle " + verb + " command failed.";
-        }
         String name = data.optString("deviceName", "");
         String detail = data.optString("reason", "");
-        if (!name.isEmpty()) body += (isKeyFobSource(source) ? " Key: " : " Phone: ") + name + ".";
-        if (!detail.isEmpty()) body += " " + detail;
+        String title = com.overdrive.app.notifications.NotificationTextFormatter
+                .remoteAccessTitle(action, outcome);
+        String body = com.overdrive.app.notifications.NotificationTextFormatter
+                .remoteAccessBody(action, outcome, name, detail, isKeyFobSource(source));
         NotificationEvent event = new NotificationEvent(CATEGORY,
                 NotificationEvent.Severity.CRITICAL, title, body,
                 "remote-access-" + action, "/remote-access.html", data);

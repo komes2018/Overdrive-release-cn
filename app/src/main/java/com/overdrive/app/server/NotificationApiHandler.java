@@ -460,8 +460,8 @@ public final class NotificationApiHandler {
         NotificationEvent event = new NotificationEvent(
                 category,
                 severity,
-                "Test notification",
-                "If you're seeing this, push delivery works.",
+                com.overdrive.app.notifications.NotificationTextFormatter.testTitle(),
+                com.overdrive.app.notifications.NotificationTextFormatter.testBody(),
                 "test-" + System.currentTimeMillis(),
                 null,
                 new JSONObject().put("test", true));
