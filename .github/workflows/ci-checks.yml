@@ -1,0 +1,165 @@
+name: CI Lightweight Checks
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'app/**'
+      - 'stubs-bydauto/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'edge-worker/**'
+      - 'fnos-app/**'
+      - 'scripts/ci/**'
+      - '.github/workflows/ci-checks.yml'
+  pull_request:
+    branches: [ main, master ]
+    paths:
+      - 'app/**'
+      - 'stubs-bydauto/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'edge-worker/**'
+      - 'fnos-app/**'
+      - 'scripts/ci/**'
+      - '.github/workflows/ci-checks.yml'
+  workflow_dispatch:
+    inputs:
+      run_android_tests:
+        description: 'Run Android targeted JVM unit tests'
+        required: false
+        default: true
+        type: boolean
+      run_web_checks:
+        description: 'Run Web JS syntax and harness checks'
+        required: false
+        default: true
+        type: boolean
+      run_worker_tests:
+        description: 'Run Edge Worker syntax and unit tests'
+        required: false
+        default: true
+        type: boolean
+      run_fnos_tests:
+        description: 'Run fnOS gateway Python unit tests'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  detect-changes:
+    name: Detect changed scopes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.detect.outputs.android }}
+      web: ${{ steps.detect.outputs.web }}
+      worker: ${{ steps.detect.outputs.worker }}
+      fnos: ${{ steps.detect.outputs.fnos }}
+    steps:
+      - name: Checkout CI scripts
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: scripts/ci
+
+      - name: Classify changed files
+        id: detect
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_BEFORE: ${{ github.event.before }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_COMMIT_MSG: ${{ github.event.head_commit.message }}
+          INPUT_RUN_ANDROID_TESTS: ${{ github.event.inputs.run_android_tests }}
+          INPUT_RUN_WEB_CHECKS: ${{ github.event.inputs.run_web_checks }}
+          INPUT_RUN_WORKER_TESTS: ${{ github.event.inputs.run_worker_tests }}
+          INPUT_RUN_FNOS_TESTS: ${{ github.event.inputs.run_fnos_tests }}
+        run: python3 scripts/ci/detect-changes.py
+
+  web-js-checks:
+    name: Web JS checks
+    needs: detect-changes
+    if: needs.detect-changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Web JS syntax and harness checks
+        run: bash scripts/ci/run-web-js-checks.sh
+
+  edge-worker-checks:
+    name: Edge Worker checks
+    needs: detect-changes
+    if: needs.detect-changes.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Edge Worker syntax and tests
+        run: bash scripts/ci/run-edge-worker-checks.sh
+
+  fnos-app-tests:
+    name: fnOS gateway tests
+    needs: detect-changes
+    if: needs.detect-changes.outputs.fnos == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run fnOS gateway unit tests
+        run: python3 -m unittest -v fnos-app/tests/test_gateway.py
+
+  android-unit-tests:
+    name: Android targeted unit tests
+    needs: detect-changes
+    if: needs.detect-changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Install Android compile SDK
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | head -1)
+          echo "Found sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Grant execute permissions
+        run: chmod +x gradlew scripts/ci/run-targeted-unit-tests.sh
+
+      - name: Run targeted JVM unit tests
+        run: ./scripts/ci/run-targeted-unit-tests.sh

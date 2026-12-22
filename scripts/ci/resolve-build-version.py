@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Resolve and validate OverDrive APK version metadata for release/build workflows."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import pathlib
+import re
+import sys
+
+
+def parse_gradle_defaults(gradle_path: pathlib.Path) -> tuple[str, str]:
+    text = gradle_path.read_text(encoding="utf-8")
+    ver_match = re.search(r'versionName\s*=\s*.*\?:\s*"([^"]+)"', text)
+    code_match = re.search(r'versionCode\s*=\s*.*\?:\s*(\d+)', text)
+    if not ver_match or not code_match:
+        raise ValueError(f"Failed to parse default versionName/versionCode from {gradle_path}")
+    return ver_match.group(1), code_match.group(1)
+
+
+def derive_version_code(version: str) -> str | None:
+    match = re.match(r"^(\d+)\.(\d)\.(\d{1,2})$", version)
+    if not match:
+        return None
+    major = int(match.group(1), 10)
+    minor = int(match.group(2), 10)
+    patch = int(match.group(3), 10)
+    return str(major * 1000 + minor * 100 + patch)
+
+
+def write_env(values: dict[str, str]) -> None:
+    env_path = os.environ.get("GITHUB_ENV", "").strip()
+    if env_path:
+        with open(env_path, "a", encoding="utf-8") as fh:
+            for key, val in values.items():
+                fh.write(f"{key}={val}\n")
+    summary = " ".join(f"{k}={v}" for k, v in values.items())
+    print(f"Resolved build metadata: {summary}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Resolve and validate APK build version.")
+    parser.add_argument("--gradle-file", default="app/build.gradle.kts", help="Path to app/build.gradle.kts")
+    args = parser.parse_args()
+
+    default_version, default_version_code = parse_gradle_defaults(pathlib.Path(args.gradle_file))
+
+    event = os.environ.get("GITHUB_EVENT_NAME", "").strip()
+    ref = os.environ.get("GITHUB_REF", "").strip()
+    ref_name = os.environ.get("GITHUB_REF_NAME", "").strip()
+    input_channel = os.environ.get("INPUT_UPDATE_CHANNEL", "").strip()
+    input_version = os.environ.get("INPUT_VERSION_NAME", "").strip()
+    input_version_code = os.environ.get("INPUT_VERSION_CODE", "").strip()
+    input_publish = os.environ.get("INPUT_PUBLISH_RELEASE", "").strip().lower()
+
+    if event == "push" and ref.startswith("refs/tags/v"):
+        tag_version = ref_name
+        if tag_version.startswith("v"):
+            tag_version = tag_version[1:]
+        if tag_version.endswith("-cn-sec"):
+            tag_version = tag_version[: -len("-cn-sec")]
+        if tag_version != default_version:
+            print(
+                f"ERROR: Tag {ref_name} expects versionName={tag_version}, "
+                f"but {args.gradle_file} has {default_version}",
+                file=sys.stderr,
+            )
+            return 1
+        write_env(
+            {
+                "APP_VERSION": default_version,
+                "APP_VERSION_CODE": default_version_code,
+                "APP_CHANNEL": "alpha",
+                "SHOULD_PUBLISH": "true",
+                "RELEASE_TAG": ref_name,
+            }
+        )
+        return 0
+
+    if event == "workflow_dispatch":
+        channel = input_channel or "alpha"
+        if channel not in {"alpha", "braveheart"}:
+            print(f"ERROR: Invalid update_channel '{channel}' (expected 'alpha' or 'braveheart')", file=sys.stderr)
+            return 1
+
+        publish = input_publish == "true"
+        if publish and ref != "refs/heads/main":
+            print(f"ERROR: publish_release=true requires main branch, got {ref}", file=sys.stderr)
+            return 1
+
+        version = input_version or default_version
+        version_code = input_version_code
+        if not version_code:
+            if version == default_version:
+                version_code = default_version_code
+            else:
+                derived = derive_version_code(version)
+                if derived is None:
+                    print(
+                        f"ERROR: version_name overridden to '{version}' without version_code; "
+                        "please specify version_code explicitly",
+                        file=sys.stderr,
+                    )
+                    return 1
+                version_code = derived
+                print(f"INFO: Auto-derived versionCode={version_code} from versionName={version}", file=sys.stderr)
+
+        if not version_code.isdigit() or int(version_code, 10) <= 0:
+            print(f"ERROR: Invalid version_code '{version_code}' (must be a positive integer)", file=sys.stderr)
+            return 1
+
+        release_tag = "braveheart" if channel == "braveheart" else f"v{version}-cn-sec"
+        write_env(
+            {
+                "APP_VERSION": version,
+                "APP_VERSION_CODE": version_code,
+                "APP_CHANNEL": channel,
+                "SHOULD_PUBLISH": "true" if publish else "false",
+                "RELEASE_TAG": release_tag,
+            }
+        )
+        return 0
+
+    print(f"ERROR: Unsupported event/ref combination: event='{event}', ref='{ref}'", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

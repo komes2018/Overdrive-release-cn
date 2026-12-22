@@ -4,7 +4,14 @@ umask 022
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PKG_DIR="$SCRIPT_DIR/pkg"
-DEFAULT_OUT="$SCRIPT_DIR/dist/overdrive-fnos-2.0.0.fpk"
+MANIFEST_FILE="$PKG_DIR/manifest"
+MANIFEST_APPNAME="$(awk -F '=' '/^[[:space:]]*appname[[:space:]]*=/{gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' "$MANIFEST_FILE")"
+MANIFEST_VERSION="$(awk -F '=' '/^[[:space:]]*version[[:space:]]*=/{gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' "$MANIFEST_FILE")"
+if [ -z "$MANIFEST_APPNAME" ] || [ -z "$MANIFEST_VERSION" ]; then
+  echo "Error: failed to parse appname/version from $MANIFEST_FILE" >&2
+  exit 1
+fi
+DEFAULT_OUT="$SCRIPT_DIR/dist/${MANIFEST_APPNAME}-${MANIFEST_VERSION}.fpk"
 OUT_PATH="${1:-$DEFAULT_OUT}"
 if [ -z "${FNPACK_BIN:-}" ]; then
   if [ -x "$HOME/.local/bin/fnpack" ]; then

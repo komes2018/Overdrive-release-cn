@@ -2,7 +2,7 @@
 
 > 本文件是给 AI 编程助手 / 新贡献者看的工程入口。**动手改代码前先读完。**
 > 仓库：`komes2018/Overdrive-release-cn`（fork 自 `yash-srivastava/Overdrive-release`）
-> 本地路径：`C:/Users/Komes/WorkBuddy/byd/Overdrive-release-cn`
+> 本地路径：`/vol1/@apphome/antigravity-google/byd/Overdrive-release`
 
 ---
 
@@ -14,7 +14,7 @@
 - 所有数据 **100% 存车机本地**，不依赖比亚迪云端、无订阅费。
 - 本仓库是 **中文深度定制 fork**（`-cn-sec` 后缀），主线工作 = 简体中文精校 + 国内网络/车机环境适配 + 企微推送。
 
-规模：约 **787 个 Java/Kotlin 源文件**、261 个单元测试、25 个内置 Web 页面、33 种语言包、1223 次提交。
+规模：约 **787 个 Java/Kotlin 源文件**、560+ 单元测试（172 个 CI 定向回归测试）、25 个内置 Web 页面、精简为 `zh-CN` / `zh-TW` / `en` 三套语言包。
 
 ---
 
@@ -26,7 +26,7 @@
 | compileSdk / buildTools | `36` / `36.0.0` | |
 | **minSdk** | `28` | 需要 `Image.getHardwareBuffer()` 零拷贝相机路径 |
 | **targetSdk** | **25（故意压低）** | 提高会让 `app_process` 守护进程受后台限制，**不要改** |
-| versionCode / versionName | `102` / `50.0` | 可用 `-PoverdriveVersionCode=… -PoverdriveVersionName=…` 覆盖 |
+| versionCode / versionName | `50201` / `50.2.1` | 以 `app/build.gradle.kts` 当前默认值为准；可用 `-PoverdriveVersionCode=… -PoverdriveVersionName=…` 覆盖 |
 | NDK / CMake | `26.1.10909125` / `3.22.1` | C++17 |
 | ABI | **无 abiFilters**，用 `splits.abi { include("arm64-v8a") }` | 改打包方式前先想清楚 |
 | Java | 源码/目标 11；**stubs 用 release 17 编译**；CI 用 JDK 17 | |
@@ -36,13 +36,12 @@
 
 | task | 作用 | 联网失败时 |
 |---|---|---|
-| `downloadOpenH264` | 下 `libopenh264 2.6.0` + 头文件到 `src/main/cpp/openh264/` | 只打印 ⚠，**不中断** |
-| `downloadOpenCV` | 下 opencv-mobile 4.10.0 到 `src/main/cpp/opencv/` | 只打印 ⚠，CMake 走 `HAVE_OPENCV=0` 降级 |
+| `downloadOpenCV` | 下 opencv-mobile 4.10.0 到 `src/main/cpp/opencv/`（校验 SHA-256） | 本地打印 ⚠ 走 `HAVE_OPENCV=0` 降级；CI 或校验不匹配时直接中断 |
 | `downloadFastCam` | 确保 `libfast_cam_client.so` / `assets/dilink5/fast_cam_capture` / `fast_cam_bridge.h` | **这三个已入库，当前是 no-op** |
 | `syncHebrewIwResources` | 把 `res/values-he` 镜像成 `values-iw` | 纯本地，不联网 |
 | `compileBydautoStubs` | 把 `stubs-bydauto/` 打成 jar，`compileOnly` | 纯本地 |
 
-> `src/main/cpp/opencv`、`src/main/cpp/openh264` 是下载产物且**已被 .gitignore 忽略**，
+> `src/main/cpp/opencv` 是下载产物且**已被 .gitignore 忽略**，
 > 首次构建会联网；国内网络请配代理（见 §9）。
 
 ---
@@ -52,8 +51,7 @@
 ```
 Overdrive-release-cn/
 ├── app/
-│   ├── build.gradle.kts        ★ 构建心脏（含 5 个自定义 task）
-│   ├── libs/classes.jar        sing-box libbox Java 绑定（当前未被构建引用，遗留）
+│   ├── build.gradle.kts        ★ 构建心脏（含 4 个自定义 task）
 │   ├── proguard-rules.pro      正式 keep 规则（378 行）
 │   ├── proguard-rules-strip-logs.pro  剥文件日志变体（按 DaemonLogConfig 自动决定是否启用）
 │   └── src/main/
@@ -75,7 +73,7 @@ Overdrive-release-cn/
 ├── scripts/i18n_check.py ★ 简中翻译质量闸
 ├── docs/I18N_GLOSSARY.md ★ 简中术语表（翻译唯一依据）
 ├── tools/build-libtailscale.sh + patches/
-├── .github/workflows/    build-apk.yml（CI 出包）、i18n-check.yml
+├── .github/workflows/    ci-checks.yml（push/PR 轻量检查）、build-apk.yml（tag/手动发版出包）、i18n-check.yml、secrets-scan.yml
 ├── CHANGELOG.md / Readme.md / README_EN.md / CONTRIBUTING.md
 └── DILINK5_CAMERA_CAPTURE_DISCOVERY.md   ★ DiLink 5.0 取流逆向文档，必读
 ```
@@ -244,8 +242,7 @@ CMake **只产出 `libsurveillance.so`**；`fast_cam_client` 是 IMPORTED 预编
 8. **`targetSdk` 保持 25**，不要为了「跟上时代」改高——守护进程会失效。
 9. **不要动 `stubs-bydauto/` 的 compileOnly 性质**，也不要把 `android.hardware.bydauto.*` 打进 APK：车机上真类由 boot classloader 优先加载，打进去会变成假的 mock 实现。
 10. **不要改 IPC 端口号**（19876–19880），分布在上十几个类里。
-11. **`app/libs/classes.jar` 是 sing-box libbox 绑定，当前未被构建引用**，属遗留文件，别顺手删也别顺手加依赖。
-12. 根目录 `proguard-rules.pro`（262 行）是**旧版遗留、未被任何 buildType 引用**，真正生效的是 `app/proguard-rules.pro`。
+11. 根目录 `proguard-rules.pro`（262 行）是**旧版遗留、未被任何 buildType 引用**，真正生效的是 `app/proguard-rules.pro`。
 13. **新增文件记得同步进构建**（本仓是单 `:app` 模块，Java/Kotlin 自动纳入；但新增 native 源文件必须同步改 `app/src/main/cpp/CMakeLists.txt`）。
 14. Web 前端 **只能用 ES5**（车机 Chrome 58 / Android 7.1 下限），不要写 `const`/箭头函数/`async`。
 15. 改 CI 签名相关配置前先想清楚：**目的是让每次构建指纹一致**，否则车机无法 `pm install -r` 覆盖升级。
@@ -261,7 +258,7 @@ CMake **只产出 `libsurveillance.so`**；`fast_cam_client` 是 IMPORTED 预编
 ## 8. 常用命令
 
 ```bash
-# 构建（首次会联网下 OpenH264 / opencv-mobile）
+# 构建（首次会联网下 opencv-mobile）
 ./gradlew assembleDebug            # 或 gradlew.bat assembleDebug（Windows）
 
 # 测试
@@ -278,7 +275,7 @@ python scripts/i18n_check.py --strict
 ```
 
 - release / braveheart 变体的 `UPDATE_CHANNEL` 分别为 `alpha` / `braveheart`；braveheart = release 但**保留日志**并开 `LOG_CAPTURE`。
-- CI：`.github/workflows/build-apk.yml`（push main 触发，产出 `Overdrive-v48.19-cn-sec.apk` 并发 Release）；`i18n-check.yml` 独立且**永不阻塞 APK 构建**。
+- CI：`.github/workflows/ci-checks.yml`（push `main`/PR 按路径触发轻量检查，支持 `[skip ci]` / `[skip android]`，不编 APK）；`.github/workflows/build-apk.yml`（仅推 `v*-cn-sec` tag 或手动 `workflow_dispatch` 触发签名出包与发 Release，文案位于 `docs/releases/`）；`i18n-check.yml` 独立且**永不阻塞 APK 构建**。
 
 ---
 

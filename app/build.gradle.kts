@@ -10,6 +10,7 @@ tasks.matching { it.name.contains("CMake") || it.name.contains("ExternalNative")
 // OpenCV-mobile version for surveillance module (minimal build, ~3MB vs ~20MB)
 // https://github.com/nihui/opencv-mobile
 val opencvMobileVersion = "4.10.0"
+val opencvMobileSha256 = "ddc9d8479f29a978a732826257671a5c28abeb4639b66b899c13dee39710a643"
 tasks.register("downloadOpenCV") {
     val opencvDir = file("src/main/cpp/opencv")
     
@@ -37,6 +38,16 @@ tasks.register("downloadOpenCV") {
                 ))
                 
                 if (zipFile.exists() && zipFile.length() > 100000) {
+                    val actualSha256 = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(zipFile.readBytes())
+                        .joinToString("") { "%02x".format(it) }
+                    if (!actualSha256.equals(opencvMobileSha256, ignoreCase = true)) {
+                        zipFile.delete()
+                        throw GradleException(
+                            "opencv-mobile SHA-256 mismatch: expected=$opencvMobileSha256 actual=$actualSha256"
+                        )
+                    }
+                    println("✓ opencv-mobile SHA-256 verified ($actualSha256)")
                     println("Extracting opencv-mobile (${zipFile.length() / 1024 / 1024}MB)...")
                     
                     ant.invokeMethod("unzip", mapOf(
@@ -85,7 +96,12 @@ tasks.register("downloadOpenCV") {
                 } else {
                     println("⚠ Download failed or file too small: ${zipFile.length()} bytes")
                 }
+            } catch (e: GradleException) {
+                throw e
             } catch (e: Exception) {
+                if (System.getenv("CI") == "true") {
+                    throw GradleException("opencv-mobile download failed in CI: ${e.message}", e)
+                }
                 println("⚠ opencv-mobile download failed: ${e.message}")
                 e.printStackTrace()
             }
@@ -230,16 +246,19 @@ android {
         // without an uninstall/reinstall cycle.
         val ksPath = System.getenv("KEYSTORE_FILE")
         val ksFile = if (!ksPath.isNullOrBlank()) file(ksPath) else file("release.keystore")
-        val ksPass = System.getenv("KEYSTORE_PASSWORD").takeUnless { it.isNullOrBlank() } ?: "overdrive2026"
-        val kAlias = System.getenv("KEY_ALIAS").takeUnless { it.isNullOrBlank() } ?: "overdrive-release"
-        val kPass  = System.getenv("KEY_PASSWORD").takeUnless { it.isNullOrBlank() } ?: "overdrive2026"
+        val ksPass = System.getenv("KEYSTORE_PASSWORD")?.takeUnless { it.isBlank() }
+        val kAlias = System.getenv("KEY_ALIAS")?.takeUnless { it.isBlank() } ?: "overdrive-release"
+        val kPass  = System.getenv("KEY_PASSWORD")?.takeUnless { it.isBlank() }
 
-        val hasKeystore = ksFile.exists()
-        println(">>> [AGP Signing] ksFile: ${ksFile.absolutePath} (exists=$hasKeystore)")
+        val hasSigningConfig = ksFile.exists() && ksPass != null && kPass != null
+        println(">>> [AGP Signing] ksFile: ${ksFile.absolutePath} (exists=${ksFile.exists()}, configured=$hasSigningConfig)")
+        if (ksFile.exists() && !hasSigningConfig) {
+            println("⚠ [AGP Signing] Keystore found, but KEYSTORE_PASSWORD / KEY_PASSWORD env vars are not set; skipping custom signing config.")
+        }
         println(">>> [AGP Signing] keyAlias: $kAlias")
 
         create("release") {
-            if (hasKeystore) {
+            if (hasSigningConfig) {
                 storeFile     = ksFile
                 storePassword = ksPass
                 keyAlias      = kAlias
@@ -248,7 +267,7 @@ android {
         }
 
         getByName("debug") {
-            if (hasKeystore) {
+            if (hasSigningConfig) {
                 storeFile     = ksFile
                 storePassword = ksPass
                 keyAlias      = kAlias

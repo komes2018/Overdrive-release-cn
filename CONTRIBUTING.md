@@ -41,8 +41,8 @@ By participating in this project, you agree to maintain a respectful and inclusi
 
 ```bash
 # Clone your fork
-git clone https://github.com/yash-srivastava/Overdrive-release.git
-cd overdrive
+git clone https://github.com/komes2018/Overdrive-release-cn.git
+cd Overdrive-release-cn
 
 # Build the project
 ./gradlew assembleDebug

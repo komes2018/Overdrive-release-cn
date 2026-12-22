@@ -7,6 +7,10 @@ on:
 permissions:
   issues: write
 
+concurrency:
+  group: issue-welcome-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
 jobs:
   welcome:
     runs-on: ubuntu-latest
@@ -16,10 +20,16 @@ jobs:
         with:
           issue-number: ${{ github.event.issue.number }}
           body: |
-            👋 Thanks for opening this issue!
+            👋 感谢提交 Issue！
 
-            Just a friendly heads-up — **OverDrive is a free, open-source project** maintained in spare time. There are no deadlines, no paid team, and no guarantees on response times.
+            **OverDrive 中文定制版** 是基于 MIT 协议永久开源、完全免费的社区维护项目（不跟进任何付费或商业化模块），由维护者利用业余时间维护，回复时间不作保证，感谢理解。
 
-            We'll do our best to look into this when we can, but please be patient. If you'd like to speed things up, **pull requests are always welcome!** Check out our [Contributing Guide](../blob/main/CONTRIBUTING.md) to get started.
+            为了更快定位问题，反馈 Bug 时建议补充以下信息：
+            - **车型与 DiLink 版本**（如 DiLink 3.0 / 4.0 / 5.0）
+            - **OverDrive 版本号**（`versionName`，以及是稳定版还是尝鲜版）
+            - **复现步骤、预期现象与实际现象**
+            - **脱敏日志或截图**（请勿直接粘贴车架号/VIN、手机号、Token 等隐私信息）
 
-            Thanks for understanding and for being part of the community 🙏
+            常用资料：[使用指南](../blob/main/docs/USER_GUIDE.md) · [贡献指南](../blob/main/CONTRIBUTING.md)
+
+            欢迎提交 Pull Request 一起完善本项目 🙏

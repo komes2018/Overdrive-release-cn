@@ -1,7 +1,7 @@
 name: i18n check
 
 # Standalone quality gate for the Simplified Chinese packs.
-# Runs next to build-apk.yml and never blocks the APK build.
+# Runs next to ci-checks.yml / build-apk.yml and never blocks the APK build.
 
 on:
   push:
@@ -29,6 +29,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: i18n-check-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   i18n:
