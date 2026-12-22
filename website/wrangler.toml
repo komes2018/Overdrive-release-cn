@@ -1,0 +1,20 @@
+# OverDrive 官网：Cloudflare Workers 静态资源（Pages 已并入 Workers）
+# 静态文件由 Workers Assets 直出（不计请求额度），仅 /api/* 进入 src/worker.js。
+name = "overdrive-site"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+no_bundle = true
+# 宿主机根目录存在空 /tsconfig.json，显式指定避免 esbuild 向上查找时解析失败
+tsconfig = "./tsconfig.json"
+workers_dev = true
+
+# 官网主域名（Workers Custom Domain，自动创建 DNS 记录与证书）
+routes = [
+  { pattern = "komes2018.cloud", custom_domain = true }
+]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "404-page"
+run_worker_first = ["/api/*"]

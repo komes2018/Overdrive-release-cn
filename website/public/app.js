@@ -1,0 +1,55 @@
+(() => {
+  'use strict';
+
+  // ---- Screenshot lightbox ----
+  const box = document.getElementById('lightbox');
+  if (box && typeof box.showModal === 'function') {
+    const img = box.querySelector('img');
+    document.querySelectorAll('.zoom').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const inner = btn.querySelector('img');
+        img.src = btn.dataset.src;
+        img.alt = inner ? inner.alt : '';
+        box.showModal();
+      });
+    });
+    box.addEventListener('click', (e) => {
+      if (e.target === box || e.target === img) box.close();
+    });
+  }
+
+  // ---- Latest release (same-origin Pages Function, falls back to GitHub links) ----
+  const fmtSize = (bytes) => (bytes > 0 ? (bytes / 1048576).toFixed(0) + ' MB' : '');
+  const fmtDate = (iso) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  };
+
+  fetch('/api/latest', { headers: { Accept: 'application/json' } })
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((rel) => {
+      if (!rel || !rel.version) return;
+      if (rel.apkUrl) {
+        document.querySelectorAll('.js-dl').forEach((a) => {
+          a.href = rel.apkUrl;
+          a.setAttribute('download', '');
+        });
+      }
+      document.querySelectorAll('.js-ver').forEach((s) => { s.textContent = ' · ' + rel.version; });
+      const desc = document.querySelector('.js-dl-desc');
+      if (desc) {
+        const parts = ['稳定版 ' + rel.version];
+        const date = fmtDate(rel.publishedAt);
+        if (date) parts.push(date + ' 发布');
+        const size = fmtSize(rel.apkSize);
+        if (size) parts.push(size);
+        parts.push('国内加速下载');
+        desc.textContent = parts.join(' · ');
+      }
+      const note = document.querySelector('.js-dl-note');
+      if (note && rel.title) note.textContent = '本次更新：' + rel.title;
+    })
+    .catch(() => { /* keep static GitHub fallback links */ });
+})();

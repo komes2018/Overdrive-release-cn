@@ -1,0 +1,14 @@
+{
+  "name": "overdrive-website",
+  "private": true,
+  "type": "module",
+  "description": "OverDrive 官网（Cloudflare Workers 静态资源 + /api/latest 最新版本接口）",
+  "scripts": {
+    "dev": "wrangler dev --port 8788",
+    "test": "node --test test/*.test.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.176.2"
+  }
+}

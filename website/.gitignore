@@ -1,0 +1,8 @@
+.tmp/
+.wrangler/
+node_modules/
+.env
+.env.*
+.dev.vars
+# 仓库根 .gitignore 忽略了 *.png，官网图标需要入库
+!*.png

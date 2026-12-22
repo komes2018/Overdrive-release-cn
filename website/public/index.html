@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OverDrive · 比亚迪车机本地哨兵与行车记录仪（免费开源）</title>
+  <meta name="description" content="OverDrive 是专为比亚迪 DiLink 车机打造的免费开源哨兵与行车记录应用：接入原车 8 颗雷达的近距哨兵、四路 360° 环视录像、手机远程看车、企业微信/钉钉/飞书推送，驻车待机约 7W，数据 100% 保存在车机本地。">
+  <meta name="keywords" content="OverDrive,比亚迪,BYD,DiLink,哨兵模式,行车记录仪,360环视,车机,远程看车,企业微信推送">
+  <meta name="theme-color" content="#007A62">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="OverDrive · 比亚迪车机本地哨兵与行车记录仪">
+  <meta property="og:description" content="原车雷达近距哨兵、四路环视录像、手机远程看车、国内直连推送。免费 · MIT 开源 · 数据 100% 本地。">
+  <meta property="og:url" content="https://komes2018.cloud/">
+  <meta property="og:image" content="https://komes2018.cloud/assets/og.jpg">
+  <link rel="canonical" href="https://komes2018.cloud/">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<header class="nav" id="top">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top" aria-label="OverDrive 首页">
+      <img src="/assets/logo.png" width="32" height="32" alt="">
+      <span>OverDrive</span>
+    </a>
+    <nav class="nav-links" aria-label="主导航">
+      <a href="#features">功能</a>
+      <a href="#screens">界面</a>
+      <a href="#power">功耗</a>
+      <a href="#remote">远程</a>
+      <a href="#install">安装</a>
+      <a href="#faq">常见问题</a>
+    </nav>
+    <div class="nav-cta">
+      <a class="link-muted" href="https://github.com/komes2018/Overdrive-release-cn" target="_blank" rel="noopener">GitHub</a>
+      <a class="btn btn-sm btn-primary" href="#download">下载</a>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="wrap hero-inner">
+      <p class="eyebrow">比亚迪 DiLink 车机专属 · 中文优化版</p>
+      <h1>守住爱车，<br class="br-sm">不必再交月费</h1>
+      <p class="lead">
+        OverDrive 把<strong>驻车哨兵、四路行车记录、手机远程看车与整车数据面板</strong>
+        整合进一个跑在车机本地的轻量应用。录像与轨迹只留在你的车里。
+      </p>
+      <ul class="pills" aria-label="核心承诺">
+        <li>完全免费</li>
+        <li>MIT 开源</li>
+        <li>数据 100% 本地</li>
+        <li>无账号 · 无订阅</li>
+      </ul>
+      <div class="hero-cta">
+        <a class="btn btn-primary btn-lg js-dl" href="https://github.com/komes2018/Overdrive-release-cn/releases/latest" rel="noopener">
+          下载最新版<span class="js-ver"></span>
+        </a>
+        <a class="btn btn-ghost btn-lg" href="https://github.com/komes2018/Overdrive-release-cn/blob/main/docs/USER_GUIDE.md" target="_blank" rel="noopener">安装指南</a>
+      </div>
+      <p class="hero-meta js-meta">支持 DiLink 3.0 / 4.0 / 5.0 · Android 10+ · arm64</p>
+      <figure class="hero-shot">
+        <img src="/assets/shots/dashboard.webp" width="1600" height="955" alt="OverDrive Web 控制台仪表盘：电量、续航、门锁、胎压与快捷车控" fetchpriority="high">
+      </figure>
+    </div>
+  </section>
+
+  <!-- Stats -->
+  <section class="stats" aria-label="关键数据">
+    <div class="wrap stats-grid">
+      <div class="stat"><b>≈7<small>W</small></b><span>实车隔夜驻车待机功耗</span></div>
+      <div class="stat"><b>8<small>颗</small></b><span>接入原车倒车雷达</span></div>
+      <div class="stat"><b>4<small>路</small></b><span>360° 环视同步录制</span></div>
+      <div class="stat"><b>0<small>元</small></b><span>月费、订阅与流量包</span></div>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section class="section" id="features">
+    <div class="wrap">
+      <header class="section-head">
+        <h2>原厂没做好的，它补上了</h2>
+        <p>围绕国内比亚迪车主的真实用车场景重新打磨，每一项都在实车上验证过。</p>
+      </header>
+      <div class="cards">
+        <article class="card">
+          <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></div>
+          <h3>雷达近距哨兵</h3>
+          <p>接入原车 8 颗驻车雷达，配合本地 AI 识别行人、车辆与动物。真有人靠近才录像，树叶晃动、光线变化不再误报。</p>
+        </article>
+        <article class="card">
+          <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></div>
+          <h3>四路行车与哨兵录像</h3>
+          <p>H.264 / H.265 硬件编码，同步原厂前视记录仪。可叠加车速、挡位、踏板与转向灯，重要事件一键防覆盖锁存。</p>
+        </article>
+        <article class="card">
+          <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4V5z"/><path d="M8 10h8M8 13h5"/></svg></div>
+          <h3>企业微信 / 钉钉 / 飞书推送</h3>
+          <p>哨兵告警带 4 路现场抓拍拼图直推群机器人，国内网络直连免代理。另有驻车耗电报告与行程日报。</p>
+        </article>
+        <article class="card">
+          <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></div>
+          <h3>手机远程看车</h3>
+          <p>车机内置 Web 控制台，地库也能秒开四路实时画面、回放下载录像、查看胎压门窗并远程控车。</p>
+        </article>
+        <article class="card">
+          <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/><path d="M6 10v4M10 10v4"/></svg></div>
+          <h3>电池健康与能耗分析</h3>
+          <p>追踪动力电池 SOH 估算曲线、充电记录与成本；按天统计里程、电耗、驾驶评分与单次费用。</p>
+        </article>
+        <article class="card">
+          <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg></div>
+          <h3>Home Assistant 联动</h3>
+          <p>内置 MQTT 与自动发现，电量、胎压、车速、门窗作为实体接入，空调、车窗、座椅加热可在家里一键控制。</p>
+        </article>
+        <article class="card">
+          <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></div>
+          <h3>按键映射与自动化</h3>
+          <p>方向盘、中控按键支持单击 / 双击 / 长按宏；内置触发 → 条件 → 动作的本地自动化引擎，不依赖云端。</p>
+        </article>
+        <article class="card">
+          <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg></div>
+          <h3>盲区影像与靠近感知</h3>
+          <p>拨转向灯自动弹出侧后方低延迟画面；蓝牙靠近自动解闭锁，座椅记忆迎宾，桌面微件一眼看清车况。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screens -->
+  <section class="section section-alt" id="screens">
+    <div class="wrap">
+      <header class="section-head">
+        <h2>实车界面</h2>
+        <p>以下均为真实车机运行截图，点击可放大查看。</p>
+      </header>
+      <div class="gallery">
+        <figure class="shot shot-wide">
+          <button type="button" class="zoom" data-src="/assets/shots/live-360.webp"><img src="/assets/shots/live-360.webp" width="1600" height="1060" loading="lazy" alt="360 度四路实时画面"></button>
+          <figcaption><b>360° 实时画面</b>手机远程秒开 4 路高清环视，可随时抓拍</figcaption>
+        </figure>
+        <figure class="shot shot-wide">
+          <button type="button" class="zoom" data-src="/assets/shots/recordings.webp"><img src="/assets/shots/recordings.webp" width="1600" height="1093" loading="lazy" alt="多维录像回放与 AI 目标筛选"></button>
+          <figcaption><b>多维录像回放</b>按行人 / 车辆 / 动物、告警级别、距离精准筛选</figcaption>
+        </figure>
+        <figure class="shot shot-wide">
+          <button type="button" class="zoom" data-src="/assets/shots/battery-soh.webp"><img src="/assets/shots/battery-soh.webp" width="1600" height="888" loading="lazy" alt="动力电池健康度 SOH 与充电统计"></button>
+          <figcaption><b>电池健康度 SOH</b>高压电池健康度、电量曲线与充电成本统计</figcaption>
+        </figure>
+        <figure class="shot shot-tall">
+          <button type="button" class="zoom" data-src="/assets/shots/wecom-push.webp"><img src="/assets/shots/wecom-push.webp" width="885" height="1554" loading="lazy" alt="企业微信哨兵告警推送"></button>
+          <figcaption><b>企业微信直连推送</b>哨兵抓拍拼图、驻车耗电报告与行程日报</figcaption>
+        </figure>
+        <figure class="shot shot-tall">
+          <button type="button" class="zoom" data-src="/assets/shots/trips.webp"><img src="/assets/shots/trips.webp" width="1430" height="1533" loading="lazy" alt="行程能耗与驾驶分析"></button>
+          <figcaption><b>行程能耗分析</b>耗时、里程、电耗、驾驶评分与单次费用</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- Power -->
+  <section class="section" id="power">
+    <div class="wrap split">
+      <div>
+        <header class="section-head left">
+          <h2>开一整夜哨兵，<br>只掉约 1% 电</h2>
+          <p>真实背光断电而不是“亮度调 0”，静止自动降帧，AI 只在画面变化时介入。实车静态隔夜平均约 7W，26 小时仅掉 1% SOC。</p>
+        </header>
+        <ul class="checks">
+          <li><b>原车智能补电：</b>12V 小电瓶电压下降时，整车控制器会自动从动力电池补电，实测隔夜稳守 13.0V ~ 13.8V。</li>
+          <li><b>低电量自动停止：</b>动力电池 SOC 跌破阈值（默认 10%，可调）且未充电时，60 秒确认后自动休眠退出，绝不把车放亏。</li>
+        </ul>
+      </div>
+      <div class="table-card">
+        <table>
+          <caption>整套系统功耗拆解（实车实测）</caption>
+          <thead><tr><th>部件</th><th>状态</th><th class="num">功率</th></tr></thead>
+          <tbody>
+            <tr><td>USB 随身 Wi-Fi</td><td>4G/5G 保活</td><td class="num">1 ~ 1.5W</td></tr>
+            <tr><td>车机主板</td><td>熄屏运行，CPU ≈7.5%</td><td class="num">2.5 ~ 5W</td></tr>
+            <tr><td>4 路环视 + ISP</td><td>驻车低帧率捕获</td><td class="num">2.5 ~ 4W</td></tr>
+            <tr><td>YOLO AI 推理</td><td>画面变化时按需</td><td class="num">0 ~ 2W</td></tr>
+          </tbody>
+          <tfoot><tr><td colspan="2">合计（约 0.2 ~ 0.3 度/天）</td><td class="num">7 ~ 12W</td></tr></tfoot>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Remote -->
+  <section class="section section-alt" id="remote">
+    <div class="wrap">
+      <header class="section-head">
+        <h2>几十元，实现 24 小时远程千里眼</h2>
+        <p>不用破线，不用买原厂流量包，三步搞定全天候看车。</p>
+      </header>
+      <ol class="steps">
+        <li>
+          <span class="step-no">1</span>
+          <h3>开启 USB 驻车常电</h3>
+          <p>在 Web 控制台「哨兵监控」中打开“停车时保持 USB 供电”，锁车后 USB 口仍稳定供电。</p>
+        </li>
+        <li>
+          <span class="step-no">2</span>
+          <h3>插一个随身 Wi-Fi</h3>
+          <p>几十元的免插卡 4G/5G 随身 Wi-Fi，年包通常几十元几百 GB，车机连上即全天在线。</p>
+        </li>
+        <li>
+          <span class="step-no">3</span>
+          <h3>手机随时看车</h3>
+          <p>通过下列任一通道连回车机，实时画面、录像回放、电池与胎压巡检随手可查。</p>
+        </li>
+      </ol>
+      <div class="channels">
+        <span>局域网直连</span><span>Tailscale</span><span>WireGuard / EasyTier</span><span>Zrok</span><span>Cloudflare Tunnel</span>
+      </div>
+      <div class="note-card">
+        <div>
+          <h3>家里有飞牛 fnOS NAS？</h3>
+          <p>安装 OverDrive 飞牛桌面应用，出门用 FN Connect 连回飞牛桌面即可看车，手机不必再挂任何 VPN。纯 Python 零依赖，支持多通道主备自动切换。</p>
+        </div>
+        <a class="btn btn-ghost" href="https://github.com/komes2018/Overdrive-release-cn/blob/main/docs/FNOS_APP_GUIDE.md" target="_blank" rel="noopener">飞牛应用指南</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Compare -->
+  <section class="section" id="compare">
+    <div class="wrap">
+      <header class="section-head">
+        <h2>为什么选 OverDrive</h2>
+      </header>
+      <div class="table-card wide">
+        <table class="compare">
+          <thead><tr><th></th><th class="hl">OverDrive</th><th>常见第三方记录仪 / 车机软件</th></tr></thead>
+          <tbody>
+            <tr><th>驻车待机</th><td class="hl">约 7 ~ 12W，CPU 高负载 &lt;28%</td><td>CPU 70% ~ 90%，发烫掉电快</td></tr>
+            <tr><th>哨兵触发</th><td class="hl">原车 8 颗雷达 + 本地 AI，误报极低</td><td>仅靠画面晃动，误报多</td></tr>
+            <tr><th>电池保护</th><td class="hl">低电量自动停止 + 电压监测</td><td>易过放，缺少保护</td></tr>
+            <tr><th>告警推送</th><td class="hl">企微 / 钉钉 / 飞书带抓拍大图，免费</td><td>需买短信包或按月订阅</td></tr>
+            <tr><th>远程访问</th><td class="hl">5 种通道任选</td><td>仅局域网或付费中转</td></tr>
+            <tr><th>隐私与费用</th><td class="hl">100% 本地存储，免费开源</td><td>强制绑定云端或按月收费</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Install -->
+  <section class="section section-alt" id="install">
+    <div class="wrap split">
+      <div>
+        <header class="section-head left">
+          <h2>四步装上车</h2>
+          <p>首次安装约 15 分钟。完整图文步骤、防黑屏与排障请看保姆级安装指南。</p>
+        </header>
+        <ol class="install">
+          <li><b>下载安装包</b>获取最新版 <code>Overdrive-v*-cn-sec.apk</code>。</li>
+          <li><b>开启 USB 调试并安装</b>车机开发者选项中开启 USB 调试，通过 U 盘或 <code>adb install -r</code> 安装。</li>
+          <li><b>首次授权并硬重启</b>勾选“一律允许”，放行自启动与悬浮窗，停用路况监测服务，长按音量滚轮 5 秒硬重启。</li>
+          <li><b>手机连接与推送</b>复制仪表板上的访问码登录 Web 控制台，选一种远程通道，填入群机器人地址。</li>
+        </ol>
+        <a class="btn btn-ghost" href="https://github.com/komes2018/Overdrive-release-cn/blob/main/docs/USER_GUIDE.md" target="_blank" rel="noopener">阅读保姆级安装指南</a>
+      </div>
+      <div class="spec-card">
+        <h3>兼容性</h3>
+        <dl>
+          <div><dt>车机系统</dt><dd>比亚迪 DiLink 3.0 / 4.0 / 5.0</dd></div>
+          <div><dt>Android</dt><dd>Android 10 及以上（arm64-v8a）</dd></div>
+          <div><dt>视频编码</dt><dd>H.264 / H.265 硬件编码，2 ~ 12 Mbps</dd></div>
+          <div><dt>画面</dt><dd>最高 2560×1920 合成渲染</dd></div>
+          <div><dt>远程延迟</dt><dd>局域网 / Tailscale 直连 &lt;100ms</dd></div>
+          <div><dt>已验证车型</dt><dd>海豹、海豚、元 PLUS、汉、唐、秦 PLUS DM-i、宋 PLUS DM-i 等</dd></div>
+        </dl>
+        <p class="warn">OverDrive 是第三方开源软件，并非比亚迪官方应用。它借助系统 ADB 权限调用摄像头与车控接口，请自行评估后安装。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Download -->
+  <section class="section download" id="download">
+    <div class="wrap">
+      <div class="dl-card">
+        <img src="/assets/logo.png" width="72" height="72" alt="">
+        <h2>下载 OverDrive</h2>
+        <p class="js-dl-desc">稳定版 · 国内加速下载</p>
+        <div class="hero-cta">
+          <a class="btn btn-primary btn-lg js-dl" href="https://github.com/komes2018/Overdrive-release-cn/releases/latest" rel="noopener">下载车机 APK<span class="js-ver"></span></a>
+          <a class="btn btn-ghost btn-lg" href="https://github.com/komes2018/Overdrive-release-cn/releases" target="_blank" rel="noopener">全部版本与更新日志</a>
+        </div>
+        <p class="dl-meta">
+          飞牛 NAS 套件请在版本列表中找 <code>fnos-v*</code> 发布 · 已安装用户可在应用内直接覆盖升级，设置不丢失
+        </p>
+        <p class="dl-meta js-dl-note"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Privacy & FAQ -->
+  <section class="section section-alt" id="faq">
+    <div class="wrap">
+      <header class="section-head">
+        <h2>隐私与常见问题</h2>
+      </header>
+      <div class="faq">
+        <details open>
+          <summary>我的录像和位置会上传吗？</summary>
+          <p>不会。录像、轨迹、车控与配置全部在车机本地完成和保存（内置存储 / SD 卡 / U 盘，可选 S3 / WebDAV / NAS 备份），不依赖任何商业云账号。</p>
+        </details>
+        <details>
+          <summary>应用会联网做什么？</summary>
+          <p>仅两项可审计的轻量服务：一是每天最多 1 次的匿名装车计数（仅含随机 ID、日期、版本、DiLink 代际、车型与 Android 版本，绝不含 VIN、IMEI、位置或 IP），可在设置中随时关闭；二是国内更新清单加速，不可用时自动回落 GitHub。服务端源码完全开源。</p>
+        </details>
+        <details>
+          <summary>真的免费吗？以后会收费吗？</summary>
+          <p>完全免费，基于 MIT 协议永久开源。本版本明确不跟进任何付费与商业化功能，坚持轻量、纯本地运行。</p>
+        </details>
+        <details>
+          <summary>会不会把小电瓶放亏？</summary>
+          <p>整套系统驻车约 7 ~ 12W，原车会自动给 12V 小电瓶补电；同时内置低电量停止门控，动力电池跌破阈值会自动休眠。长期停放建议见安装指南第 7 章。</p>
+        </details>
+        <details>
+          <summary>升级会丢设置吗？</summary>
+          <p>不会。安装包使用固定签名，支持应用内覆盖升级；全车配置持久化保存，远程组网与 ADB 独立常驻，远程升级也不掉线。</p>
+        </details>
+        <details>
+          <summary>遇到问题去哪反馈？</summary>
+          <p>国内定制相关问题（推送、汉化、网络适配等）欢迎在 <a href="https://github.com/komes2018/Overdrive-release-cn/issues" target="_blank" rel="noopener">GitHub Issues</a> 提交。</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- Credits & donate -->
+  <section class="section" id="credits">
+    <div class="wrap split credits">
+      <div>
+        <h2>致谢原作者</h2>
+        <p>本项目的核心创意、整体架构与绝大部分代码，来自优秀的上游开源项目
+          <a href="https://github.com/yash-srivastava/Overdrive-release" target="_blank" rel="noopener">yash-srivastava/Overdrive-release</a>（MIT License）。
+          中文优化版在此基础上做本土化二次开发，功劳首先属于原作者 Yash Srivastava 与所有上游贡献者。如果你觉得好用，请先给上游项目点一个 Star。</p>
+      </div>
+      <div class="donate">
+        <h3>请作者喝杯咖啡</h3>
+        <p>打赏完全自愿，不影响任何功能。</p>
+        <div class="qr">
+          <figure><img src="/assets/alipay.webp" width="140" height="140" loading="lazy" alt="支付宝收款码"><figcaption>支付宝</figcaption></figure>
+          <figure><img src="/assets/wechat.webp" width="140" height="140" loading="lazy" alt="微信收款码"><figcaption>微信支付</figcaption></figure>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="brand">
+      <img src="/assets/logo.png" width="24" height="24" alt="">
+      <span>OverDrive 中文优化版</span>
+    </div>
+    <nav aria-label="页脚链接">
+      <a href="https://github.com/komes2018/Overdrive-release-cn" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/komes2018/Overdrive-release-cn/blob/main/docs/USER_GUIDE.md" target="_blank" rel="noopener">安装指南</a>
+      <a href="https://github.com/komes2018/Overdrive-release-cn/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">第三方声明</a>
+      <a href="https://github.com/komes2018/Overdrive-release-cn/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+    </nav>
+    <p class="fine">非比亚迪官方产品。“比亚迪”“BYD”“DiLink”为其各自权利人的商标。</p>
+  </div>
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-label="截图大图">
+  <form method="dialog"><button class="lb-close" aria-label="关闭">×</button></form>
+  <img alt="">
+</dialog>
+
+<script src="/app.js" defer></script>
+</body>
+</html>
