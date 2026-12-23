@@ -2165,7 +2165,10 @@
                 console.log("[Stream] WebCodecs not supported, using fallback decoder...");
                 const decoderReady = await this.initDecoder();
                 if (!decoderReady) {
-                    if (BYD.utils && BYD.utils.toast) BYD.utils.toast('Decoder init failed', 'error');
+                    if (BYD.utils && BYD.utils.toast) {
+                        var decFail = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('liveview.decoder_init_failed') : null;
+                        BYD.utils.toast((decFail && decFail !== 'liveview.decoder_init_failed') ? decFail : 'Decoder init failed', 'error');
+                    }
                     this.streamStarted = false;
                     return false;
                 }

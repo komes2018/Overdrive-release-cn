@@ -197,8 +197,8 @@
                 session = data.session;
                 setRunning(true);
                 placeholder.textContent = data.activityReady
-                    ? 'Connecting live stream...'
-                    : 'Waiting for Overdrive to render...';
+                    ? t('remote_dev.connecting_live_stream', 'Connecting live stream...')
+                    : t('remote_dev.waiting_render', 'Waiting for OverDrive to render...');
                 setMessage('', false);
                 openFrameStream();
                 try { viewerCard.focus({ preventScroll: true }); }
@@ -235,7 +235,7 @@
     function openFrameStream() {
         if (stopped || !session || document.hidden) return;
         if (typeof WebSocket === 'undefined' || !BYDAuth.getToken()) {
-            startPollingFallback('Live stream is unavailable; using compatibility mode.');
+            startPollingFallback(t('remote_dev.stream_unavailable_compat', 'Live stream is unavailable; using compatibility mode.'));
             return;
         }
 
@@ -250,7 +250,7 @@
             // developer capability travels as a subprotocol, never in the URL.
             socket = new WebSocket(streamUrl(), ['overdrive-dev-view', token]);
         } catch (error) {
-            startPollingFallback('Live stream could not start; using compatibility mode.');
+            startPollingFallback(t('remote_dev.stream_start_failed_compat', 'Live stream could not start; using compatibility mode.'));
             return;
         }
         frameSocket = socket;
@@ -295,7 +295,7 @@
                 reconnectTimer = window.setTimeout(openFrameStream,
                     Math.min(1500, reconnectAttempts * 350));
             } else {
-                startPollingFallback('Live stream disconnected; using compatibility mode.');
+                startPollingFallback(t('remote_dev.stream_disconnected_compat', 'Live stream disconnected; using compatibility mode.'));
             }
         };
     }
@@ -457,8 +457,8 @@
             } else if (error.sessionInvalid) setMessage(error.message + '.', true);
             else {
                 connectionState.textContent = currentObjectUrl
-                    ? 'Connected - holding last frame'
-                    : 'Waiting for a stable frame';
+                    ? t('remote_dev.holding_last_frame', 'Connected - holding last frame')
+                    : t('remote_dev.waiting_stable_frame', 'Waiting for a stable frame');
                 if (!currentObjectUrl) placeholder.textContent = t('remote_dev.waiting_frame_long', 'Waiting for a stable app frame...');
             }
         }).then(function () {

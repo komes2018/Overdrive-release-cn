@@ -359,19 +359,23 @@ const BYD = {
             const statusText = document.getElementById('sentryStatusText');
             const statusDiv = document.getElementById('sentryStatus');
             
+            var _ut = function (k, fb) {
+                var v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(k) : null;
+                return (v && v !== k) ? v : fb;
+            };
             if (statusText && statusDiv) {
                 let text, className;
                 if (s.recording) {
-                    text = '🔴 Recording';
+                    text = _ut('common.surv_status_recording', '🔴 Recording');
                     className = 'recording';
                 } else if (s.active) {
-                    text = '✅ Active (monitoring)';
+                    text = _ut('common.surv_status_active', '✅ Active (monitoring)');
                     className = 'active';
                 } else if (s.enabled) {
-                    text = '⏸️ Enabled (waiting for ACC OFF)';
+                    text = _ut('common.surv_status_waiting_acc', '⏸️ Enabled (waiting for ACC OFF)');
                     className = 'enabled';
                 } else {
-                    text = 'Disabled';
+                    text = _ut('common.surv_status_disabled', 'Disabled');
                     className = 'disabled';
                 }
                 statusText.textContent = text;
@@ -382,7 +386,9 @@ const BYD = {
             if (bufferEl) bufferEl.textContent = Math.round(s.bufferFillPercent * 100) + '%';
 
             const yoloEl = document.getElementById('yoloStatus');
-            if (yoloEl) yoloEl.textContent = s.yoloLoaded ? '✅ Loaded' : '❌ Not Loaded';
+            if (yoloEl) yoloEl.textContent = s.yoloLoaded
+                ? _ut('common.yolo_loaded', '✅ Loaded')
+                : _ut('common.yolo_not_loaded', '❌ Not Loaded');
         },
 
         setSlider(name, value) {

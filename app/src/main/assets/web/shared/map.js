@@ -172,7 +172,8 @@ BYD.map = {
             }
         } else {
             if (lastUpdateEl) {
-                this._setFreshness(lastUpdateEl, 'No GPS', 'is-down');
+                var noGps = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('parking.gps_unknown') : null;
+            this._setFreshness(lastUpdateEl, (noGps && noGps !== 'parking.gps_unknown') ? noGps : 'No GPS', 'is-down');
             }
         }
     },

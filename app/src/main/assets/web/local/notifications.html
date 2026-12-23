@@ -1367,7 +1367,7 @@
         <div class="calendar-panel nl-menu-panel">
             <div class="nl-menu-header">
                 <span class="nl-menu-title" id="nlMenuTitle"></span>
-                <button class="nl-menu-close" onclick="NOTIFLOG.closeFilterMenu()" aria-label="Close">
+                <button class="nl-menu-close" onclick="NOTIFLOG.closeFilterMenu()" aria-label="关闭" data-i18n-attr="aria-label:common.close">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                 </button>
             </div>
@@ -1382,7 +1382,7 @@
         <div class="calendar-panel nl-date-panel">
             <div class="nl-menu-header">
                 <span class="nl-menu-title" data-i18n="notiflog.filter_date">日期</span>
-                <button class="nl-menu-close" onclick="NOTIFLOG.closeDateMenu()" aria-label="Close">
+                <button class="nl-menu-close" onclick="NOTIFLOG.closeDateMenu()" aria-label="关闭" data-i18n-attr="aria-label:common.close">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                 </button>
             </div>
@@ -1490,7 +1490,7 @@
             // showing the English string.
             function tr(k, fb) {
                 var v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(k) : null;
-                return v || fb || k;
+                return (v && v !== k) ? v : (fb || k);
             }
             function toast(msg, kind) {
                 if (window.BYD && BYD.utils && BYD.utils.toast) BYD.utils.toast(msg, kind || 'info');
@@ -1582,7 +1582,7 @@
             function $(id) { return document.getElementById(id); }
             function tr(k, fb) {
                 var v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(k) : null;
-                return v || fb || k;
+                return (v && v !== k) ? v : (fb || k);
             }
             function toast(msg, kind) {
                 if (window.BYD && BYD.utils && BYD.utils.toast) BYD.utils.toast(msg, kind || 'info');
@@ -1783,7 +1783,7 @@
             var userActed = false;
             function tr(k, fb) {
                 var v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(k) : null;
-                return v || fb || k;
+                return (v && v !== k) ? v : (fb || k);
             }
             function toast(msg, kind) {
                 if (window.BYD && BYD.utils && BYD.utils.toast) BYD.utils.toast(msg, kind || 'info');
@@ -1989,7 +1989,7 @@
             // the catalog hasn't loaded.
             function tr(k, fb, vars) {
                 var v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(k, vars) : null;
-                var s = v || fb || k;
+                var s = (v && v !== k) ? v : (fb || k);
                 if (vars) {
                     for (var name in vars) {
                         if (!vars.hasOwnProperty(name)) continue;
@@ -2773,21 +2773,25 @@
         // Keep the wording short and concrete — describes what triggers it
         // (the head unit's detection logic), not what it does (push it).
         function categoryDescription(id) {
+            var _tr = function (k, fb) {
+                var v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(k) : null;
+                return (v && v !== k) ? v : fb;
+            };
             switch (id) {
                 case 'surveillance.motion':
-                    return 'Fires when the surveillance engine detects motion near the parked car. Severity scales with detection confidence.';
+                    return _tr('notif.cat_desc_motion', 'Fires when the surveillance engine detects motion near the parked car. Severity scales with detection confidence.');
                 case 'surveillance.proximity':
-                    return 'Fires when proximity radar detects an object close to the vehicle. RED (<0.5 m) is critical, YELLOW (<0.8 m) is warn.';
+                    return _tr('notif.cat_desc_proximity', 'Fires when proximity radar detects an object close to the vehicle. RED (<0.5 m) is critical, YELLOW (<0.8 m) is warn.');
                 case 'surveillance.recording.finalized':
-                    return 'Fires after a recording is written to disk and is ready to view. Off by default.';
+                    return _tr('notif.cat_desc_recording_finalized', 'Fires after a recording is written to disk and is ready to view. Off by default.');
                 case 'vehicle.health.tyre.pressure':
-                    return 'Fires when the TPMS reports underpressure or overpressure on any wheel.';
+                    return _tr('notif.cat_desc_tyre_pressure', 'Fires when the TPMS reports underpressure or overpressure on any wheel.');
                 case 'vehicle.health.tyre.leak':
-                    return 'Fires when the TPMS detects a slow or fast leak. Fast leaks are pushed as critical.';
+                    return _tr('notif.cat_desc_tyre_leak', 'Fires when the TPMS detects a slow or fast leak. Fast leaks are pushed as critical.');
                 case 'vehicle.security.door.opened':
-                    return 'Fires when a door, hood, or trunk is opened while the car is parked (ACC OFF).';
+                    return _tr('notif.cat_desc_door_opened', 'Fires when a door, hood, or trunk is opened while the car is parked (ACC OFF).');
                 case 'vehicle.security.door.closed':
-                    return 'Fires when a door, hood, or trunk is closed while the car is parked (ACC OFF).';
+                    return _tr('notif.cat_desc_door_closed', 'Fires when a door, hood, or trunk is closed while the car is parked (ACC OFF).');
                 default:
                     return '';
             }

@@ -1158,7 +1158,7 @@ window.KM = (function () {
         }
         var opt = document.createElement('option');
         opt.value = val;
-        opt.textContent = 'Keycode ' + val;
+        opt.textContent = tr('keymap.keycode_label', { code: val });
         sel.appendChild(opt);
     }
 

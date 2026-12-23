@@ -2083,4 +2083,51 @@
     <string name="toast_recording_lock_failed">Could not update lock: %1$s</string>
     <string name="toast_recording_locked_cannot_delete">Unlock this recording before deleting</string>
     <string name="webview_file_chooser_unavailable">No file or gallery picker is installed on this head unit. Upload from your phone browser over LAN instead.</string>
+
+    <!-- ADB console preset commands -->
+    <string name="adb_preset_process_status">Process Status</string>
+    <string name="adb_preset_port_status">Port Status</string>
+    <string name="adb_preset_proxy_logs">Proxy Logs</string>
+    <string name="adb_preset_tunnel_logs">Tunnel Logs</string>
+    <string name="adb_preset_camera_logs">Camera Logs</string>
+    <string name="adb_preset_sentry_logs">Sentry Logs</string>
+    <string name="adb_preset_kill_proxy">Kill Proxy</string>
+    <string name="adb_preset_kill_tunnel">Kill Tunnel</string>
+    <string name="adb_preset_kill_camera">Kill Camera</string>
+    <string name="adb_preset_kill_sentry">Kill Sentry</string>
+    <string name="adb_preset_storage">Storage</string>
+    <string name="adb_preset_battery">Battery</string>
+    <string name="adb_preset_network">Network</string>
+    <string name="adb_preset_ping_test">Ping Test</string>
+    <string name="adb_preset_proxy_settings">Proxy Settings</string>
+    <string name="adb_preset_reset_proxy">Reset Proxy</string>
+    <string name="adb_preset_acc_props">ACC Props</string>
+    <string name="adb_cat_status">Status</string>
+    <string name="adb_cat_logs">Logs</string>
+    <string name="adb_cat_control">Control</string>
+    <string name="adb_cat_system">System</string>
+
+    <!-- Daemon runtime status & error copy -->
+    <string name="daemon_status_singbox_running">Sing-box proxy running on port 8119</string>
+    <string name="daemon_error_paid_token">Paid version requires a token</string>
+    <string name="daemon_error_no_zrok_token">❌ No Zrok token configured. Tap to configure.</string>
+    <string name="daemon_error_prepare_start">Could not prepare daemon start: %1$s</string>
+    <string name="daemon_error_unknown">Unknown</string>
+
+    <!-- Parked impact sensor notification -->
+    <string name="impact_sensor_channel_name">Parked impact watch</string>
+    <string name="impact_sensor_notif_title">Sentry</string>
+    <string name="impact_sensor_notif_text">Watching for impacts while parked</string>
+
+    <!-- Native recording API client errors -->
+    <string name="recording_err_not_indexed">This recording is not indexed yet.</string>
+    <string name="recording_err_pack_create">Could not create evidence pack.</string>
+    <string name="recording_err_pack_invalid_id">The daemon returned an invalid evidence-pack id.</string>
+    <string name="recording_err_pack_storage">Could not prepare evidence-pack storage.</string>
+    <string name="recording_err_pack_download">Could not download evidence pack.</string>
+    <string name="recording_err_pack_invalid">The downloaded evidence pack is invalid.</string>
+    <string name="recording_err_pack_replace">Could not replace the cached evidence pack.</string>
+    <string name="recording_err_pack_finish">Could not finish the evidence-pack download.</string>
+    <string name="recording_err_missing_filename">Missing filename</string>
+    <string name="recording_err_request_failed">Request failed</string>
 </resources>

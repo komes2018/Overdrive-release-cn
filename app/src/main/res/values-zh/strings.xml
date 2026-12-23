@@ -1583,4 +1583,51 @@
     <string name="toast_recording_lock_failed">更新锁定状态失败：%1$s</string>
     <string name="toast_recording_locked_cannot_delete">该录像已锁定，请先取消锁定再删除</string>
     <string name="webview_file_chooser_unavailable">车机未安装可用的文件或图库选择器，请改用手机浏览器打开车机局域网网页端上传。</string>
+
+    <!-- ADB 控制台快捷命令 -->
+    <string name="adb_preset_process_status">进程状态</string>
+    <string name="adb_preset_port_status">端口状态</string>
+    <string name="adb_preset_proxy_logs">代理日志</string>
+    <string name="adb_preset_tunnel_logs">隧道日志</string>
+    <string name="adb_preset_camera_logs">摄像头日志</string>
+    <string name="adb_preset_sentry_logs">哨兵日志</string>
+    <string name="adb_preset_kill_proxy">结束代理</string>
+    <string name="adb_preset_kill_tunnel">结束隧道</string>
+    <string name="adb_preset_kill_camera">结束摄像头</string>
+    <string name="adb_preset_kill_sentry">结束哨兵</string>
+    <string name="adb_preset_storage">存储空间</string>
+    <string name="adb_preset_battery">电池信息</string>
+    <string name="adb_preset_network">网络接口</string>
+    <string name="adb_preset_ping_test">Ping 测试</string>
+    <string name="adb_preset_proxy_settings">代理设置</string>
+    <string name="adb_preset_reset_proxy">重置代理</string>
+    <string name="adb_preset_acc_props">ACC 属性</string>
+    <string name="adb_cat_status">状态</string>
+    <string name="adb_cat_logs">日志</string>
+    <string name="adb_cat_control">控制</string>
+    <string name="adb_cat_system">系统</string>
+
+    <!-- 守护进程运行状态与错误提示 -->
+    <string name="daemon_status_singbox_running">Sing-box 代理运行中（端口 8119）</string>
+    <string name="daemon_error_paid_token">付费版需要配置令牌</string>
+    <string name="daemon_error_no_zrok_token">❌ 未配置 Zrok 令牌，点击前往设置。</string>
+    <string name="daemon_error_prepare_start">无法准备启动守护进程：%1$s</string>
+    <string name="daemon_error_unknown">未知错误</string>
+
+    <!-- 驻车碰撞监测前台通知 -->
+    <string name="impact_sensor_channel_name">驻车碰撞监测</string>
+    <string name="impact_sensor_notif_title">驻车哨兵</string>
+    <string name="impact_sensor_notif_text">驻车期间正在监测车辆碰撞</string>
+
+    <!-- 原生录像库接口错误提示 -->
+    <string name="recording_err_not_indexed">该录像尚未建立索引。</string>
+    <string name="recording_err_pack_create">无法创建取证包。</string>
+    <string name="recording_err_pack_invalid_id">守护进程返回了无效的取证包 ID。</string>
+    <string name="recording_err_pack_storage">无法准备取证包存储目录。</string>
+    <string name="recording_err_pack_download">无法下载取证包。</string>
+    <string name="recording_err_pack_invalid">下载的取证包文件无效。</string>
+    <string name="recording_err_pack_replace">无法替换缓存的取证包。</string>
+    <string name="recording_err_pack_finish">无法完成取证包下载。</string>
+    <string name="recording_err_missing_filename">缺少文件名</string>
+    <string name="recording_err_request_failed">请求失败</string>
 </resources>

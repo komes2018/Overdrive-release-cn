@@ -71,7 +71,8 @@
         "remote_access": "靠近感知",
         "safekeep": "防冲锁存",
         "widgets": "桌面微件",
-        "blindspot": "盲区影像"
+        "blindspot": "盲区影像",
+        "menu": "菜单"
     },
     "road_sense": {
         "page_title": "RoadSense 设置",
@@ -358,7 +359,16 @@
         "surveillance_enabled": "监控已开启",
         "surveillance_disabled": "监控已关闭",
         "surveillance_update_failed": "更新监控状态失败",
-        "unavailable": "不可用"
+        "unavailable": "不可用",
+        "stop": "停止",
+        "testing": "正在发送测试通知...",
+        "network_error": "网络错误",
+        "surv_status_recording": "🔴 正在录像...",
+        "surv_status_active": "✅ 运行中（监控中）",
+        "surv_status_waiting_acc": "⏸️ 已启用（等待熄火下电）",
+        "surv_status_disabled": "已禁用",
+        "yolo_loaded": "✅ 已加载",
+        "yolo_not_loaded": "❌ 未加载"
     },
     "errors": {
         "generic": "发生未知错误。",
@@ -554,7 +564,16 @@
         "data_quota_err_threshold": "请输入 50 到 100 之间的整数百分比。",
         "data_quota_status_wifi": "当前已连接 Wi-Fi（不限流量）· 本月移动数据已用：{used}",
         "data_quota_status_unlimited": "当前为不限流量 · 本月移动数据已用：{used}",
-        "data_quota_status_used": "本月移动数据已用：{used} / {limit} GB（{pct}%）"
+        "data_quota_status_used": "本月移动数据已用：{used} / {limit} GB（{pct}%）",
+        "tyre_unit_saved": "胎压显示单位已保存",
+        "tyre_unit_save_failed": "无法保存胎压显示单位",
+        "cat_desc_motion": "驻车期间监控引擎在车辆附近检测到移动时触发，告警级别随检测置信度自动调整。",
+        "cat_desc_proximity": "近距雷达检测到车辆附近有物体靠近时触发。红色（<0.5 米）为紧急，黄色（<0.8 米）为警告。",
+        "cat_desc_recording_finalized": "录像写入存储并可查看后触发，默认关闭。",
+        "cat_desc_tyre_pressure": "胎压监测系统 (TPMS) 报告任一轮胎胎压过低或过高时触发。",
+        "cat_desc_tyre_leak": "胎压监测系统 (TPMS) 检测到慢漏气或快速漏气时触发，快速漏气将作为紧急告警推送。",
+        "cat_desc_door_opened": "车辆驻车熄火下电期间，任一车门、前机盖或后备箱被打开时触发。",
+        "cat_desc_door_closed": "车辆驻车熄火下电期间，任一车门、前机盖或后备箱关闭时触发。"
     },
     "charge": {
         "title": "充电监控",
@@ -770,7 +789,14 @@
         },
         "tariff_fallback_default": "未匹配计费方案时使用“{label}”。",
         "tariff_fallback_global": "未匹配计费方案时按 {rate}/kWh 计算。",
-        "tariff_auto_hint": "已保存。在距此处 {radius} 米范围内的充电将自动应用此计费方案。"
+        "tariff_auto_hint": "已保存。在距此处 {radius} 米范围内的充电将自动应用此计费方案。",
+        "clear_failed": "无法清除充电历史记录",
+        "tariff_reprice_pending": "电价方案已保存。存储就绪后将自动重新计算历史充电费用。",
+        "tariff_reprice_failed": "电价方案已保存，但未能提交历史充电记录重新计费任务。",
+        "tariff_reprice_unconfirmed": "电价方案已保存，但无法确认历史充电记录是否已重新计费。",
+        "lfp_calibration_badge": "LFP 标定候选",
+        "lfp_calibration_note": "LFP 标定候选充电。",
+        "poisoned_detail_note": "由于本次充电包含无效的历史功率数据，矛盾的功率和充电量信息已隐藏。"
     },
     "trip": {
         "tab_trips": "行程",
@@ -1128,7 +1154,17 @@
         "route_average": "路线历史平均",
         "route_energy_trend": "能耗走势（最早 → 最新）",
         "route_compare_on_map": "🗺️ 地图对比路线",
-        "route_trips_on_this_route": "本路线历史行程 ({count})"
+        "route_trips_on_this_route": "本路线历史行程 ({count})",
+        "no_score_badge_title": "本次行程暂无驾驶评分",
+        "chart_speed_prefix": "车速：",
+        "chart_accel_prefix": "油门：",
+        "chart_brake_prefix": "刹车：",
+        "rel_never": "从未",
+        "rel_just_now": "刚刚",
+        "rel_sec_ago": "{n} 秒前",
+        "rel_min_ago": "{n} 分钟前",
+        "rel_hour_ago": "{n} 小时前",
+        "rel_day_ago": "{n} 天前"
     },
     "automation": {
         "tab_automations": "自动化",
@@ -1633,7 +1669,10 @@
         "telemetry_field_vin": "车架号 (VIN)",
         "telemetry_fields_label": "画面水印叠加字段 (OSD 烧录)",
         "telemetry_fields_desc": "选择在行程记录与手动录像中叠加显示的车况遥测数据字段。",
-        "recording_settings_title": "行车录像"
+        "recording_settings_title": "行车录像",
+        "native_resolution_default": "2560×1920 拼图 · 4 路 1280×960 摄像头",
+        "values_all_rejected": "未应用任何更改——以下参数值被拒绝：{fields}",
+        "values_partial_rejected": "{applied}——以下字段保留原值：{fields}"
     },
     "events": {
         "select_date": "选择日期",
@@ -1770,7 +1809,8 @@
         "toast_unlocked": "已解除防覆盖锁定",
         "toast_lock_quota": "锁定录像已达配额上限（40%），请先解锁部分旧录像",
         "toast_lock_count_limit": "已达到单类别最多锁定 50 条录像上限，请先解锁旧录像",
-        "toast_locked_cannot_delete": "该录像已防覆盖锁定，请先解锁后再删除"
+        "toast_locked_cannot_delete": "该录像已防覆盖锁定，请先解锁后再删除",
+        "seek": "进度拖动"
     },
     "surveillance": {
         "tab_general": "常规",
@@ -2308,7 +2348,9 @@
         "impact_status_waiting": "正在等待传感器状态…",
         "impact_status_unknown": "状态未知",
         "impact_status_samples": "{n} 次采样/15秒",
-        "impact_status_error": "状态不可用 — 传感器服务未上报"
+        "impact_status_error": "状态不可用 — 传感器服务未上报",
+        "theme_sentry_1": "哨兵主题 1",
+        "theme_sentry_2": "哨兵主题 2"
     },
     "mqtt": {
         "tab_connections": "连接列表",
@@ -2587,7 +2629,10 @@
         "app_mode_foreground": "ABRP 在中控前台显示（推荐）",
         "app_mode_running": "ABRP 正在运行 (含后台)",
         "app_grace": "宽限期",
-        "app_status": "ABRP 应用"
+        "app_status": "ABRP 应用",
+        "temp_ext_short": "车外",
+        "temp_batt_short": "电池",
+        "token_title": "ABRP 令牌 (Token)"
     },
     "soh": {
         "fallback_caption": "来自上次充电 · {pct}% · {date}",
@@ -2656,7 +2701,9 @@
         "section_charge_cap": "充电上限",
         "start_charge": "立即开始",
         "section_ac_current": "交流慢充电流",
-        "ac_max": "最大 (MAX)"
+        "ac_max": "最大 (MAX)",
+        "schedule_start": "开始时间",
+        "schedule_end": "结束时间"
     },
     "performance": {
         "tab_battery": "电池",
@@ -2839,7 +2886,12 @@
         "col_pid": "PID",
         "waiting_snapshot": "正在等待进程快照",
         "process_unavailable": "进程数据不可用",
-        "refresh_snapshot": "刷新进程快照"
+        "refresh_snapshot": "刷新进程快照",
+        "gpu_estimated_tooltip": "根据频率比例估算（当前固件无 GPU 负载计数器），并非实测负载。",
+        "data_tooltip_total": "总计：{val}",
+        "data_tooltip_wifi": "Wi-Fi：{val}",
+        "data_tooltip_mobile": "移动数据：{val}",
+        "data_tooltip_other": "其他：{val}"
     },
     "update": {
         "check_for_updates": "检查更新",
@@ -3110,7 +3162,18 @@
         "passenger_seat_cool": "副驾座椅通风",
         "climate_booking_time": "预约出发空调时间",
         "charge_cap_slider": "充电上限百分比",
-        "charge_current_limit": "交流慢充电流限制"
+        "charge_current_limit": "交流慢充电流限制",
+        "cabin_light_on": "车内阅读灯已开启",
+        "cabin_light_off": "车内阅读灯已关闭",
+        "engine_load_failed": "3D 引擎加载失败。",
+        "engine_load_failed_retry": "3D 引擎加载失败，请点击重试重新加载。",
+        "model_load_timeout": "模型加载超时，请点击重试。",
+        "color_aurora_white": "极光白",
+        "color_cosmos_black": "苍穹黑",
+        "color_atlantic_blue": "亚特兰蒂斯蓝",
+        "color_deepsea_green": "深海绿",
+        "color_cherry_red": "赤帝红",
+        "color_storm_grey": "风暴灰"
     },
     "roi": {
         "editing": "编辑",
@@ -3208,7 +3271,8 @@
         "selector": "摄像头选择器",
         "view": "查看",
         "record": "录制",
-        "tap_view_record": "点击查看或录制"
+        "tap_view_record": "点击查看或录制",
+        "decoder_init_failed": "解码器初始化失败"
     },
     "map": {
         "your_vehicle": "车辆位置",
@@ -4146,7 +4210,9 @@
         "qc_need_action": "请选择该按钮执行的动作。",
         "qc_need_label": "请为该按钮输入名称。",
         "qc_save_failed": "保存仪表盘快捷按钮失败",
-        "qc_saved": "快捷按钮已保存"
+        "qc_saved": "快捷按钮已保存",
+        "act_ivi_reboot": "重启车机",
+        "keycode_label": "按键码 {code}"
     },
     "storage": {
         "no_limit": "无限制",
@@ -4256,7 +4322,10 @@
         "unconfirmed_note_unset": "尚未在设置中选择车型。读取与保存完全安全；执行调节前系统会进行二次确认。",
         "unconfirmed_title": "当前车型尚未完全实测验证",
         "unconfirmed_body": "座椅与后视镜位置是通过在比亚迪海豹上验证过的总线地址读取的，你的车型可能使用不同地址。下发的所有数值都是在保存该位置时从本车读回的真实值，且车辆必须处于驻车状态，因此最坏情况也只是座椅以外的部件出现轻微移动。建议先核对数值：保存一个位置，移动座椅，再保存一个，观察数值是否随座椅变化。",
-        "unconfirmed_confirm": "仍然执行调节"
+        "unconfirmed_confirm": "仍然执行调节",
+        "gate_state_unavailable": "无法确认当前挡位或车速，出于安全考虑已禁止移动座椅。保存和重命名仍可正常使用。",
+        "batch_mirrors": "第 1 组 · 后视镜",
+        "batch_seat": "第 2 组 · 座椅"
     },
     "network": {
         "nav": "网络与热点",
@@ -4386,7 +4455,23 @@
         "reason_messages_disabled": "车机端未开启远程弹幕消息功能",
         "guidance_messages_disabled": "请在车机端打开「设置 > 远程通信」，开启「允许接入消息」。",
         "reason_voice_busy": "语音对讲通道正被占用",
-        "guidance_voice_busy": "请等待当前对讲通话挂断后再试。"
+        "guidance_voice_busy": "请等待当前对讲通话挂断后再试。",
+        "car_reachable": "车辆可达",
+        "car_online": "车辆在线",
+        "car_off_unavailable": "车辆已熄火 · 通话不可用",
+        "audio_ready_status": "{car} · 音频就绪",
+        "talk_busy_status": "{car} · 喊话占用中",
+        "setup_required_status": "{car} · 需要配置",
+        "mic_denied": "麦克风权限被拒绝",
+        "mic_unavailable": "麦克风不可用",
+        "transmission_ended": "传输已结束",
+        "cabin_conn_failed": "座舱音频连接失败",
+        "cabin_conn_lost": "座舱音频连接已断开",
+        "cabin_start_failed": "无法启动座舱音频",
+        "cabin_ptt_active": "正在使用对讲喊话",
+        "cabin_unavailable": "座舱音频不可用",
+        "cabin_stopped": "座舱音频已停止",
+        "cabin_playback_failed": "座舱音频播放失败"
     },
     "genai": {
         "page_title": "OverDrive AI 智能助手",
@@ -4649,7 +4734,28 @@
         "incident_delete_confirm_body": "这将从本地移除该 OverDrive 证据包，原始哨兵录像不会被删除。",
         "incident_delete_btn": "删除证据包",
         "incident_deleted_toast": "证据包已删除",
-        "provider_openai_compatible": "OpenAI 兼容接口"
+        "provider_openai_compatible": "OpenAI 兼容接口",
+        "resetting": "正在重置…",
+        "invalid_daemon_response": "守护进程返回了无效响应。",
+        "request_failed_generic": "请求失败。",
+        "continue_prompt": "确定继续吗？",
+        "history_search_failed": "无法检索车辆历史记录：{reason}",
+        "stream_closed_early": "流式连接在完成前已断开。",
+        "request_incomplete": "无法完成该请求：{reason}",
+        "zone_driver": "主驾区",
+        "zone_passenger": "副驾区",
+        "zone_both": "双区",
+        "sunshade_detail": "遮阳帘 · {op}",
+        "history_trip_title": "行程",
+        "history_dc_charging_title": "直流快充记录",
+        "history_charging_title": "充电记录",
+        "history_type_event_title": "{type} 事件",
+        "history_recording_event_title": "录像事件",
+        "history_score": "评分 {score}",
+        "history_peak_power": "峰值 {power} kW",
+        "history_detected_count": "检测到 {count} 个目标",
+        "community_automation_fallback": "社区自动化",
+        "downloads_count": "{count} 次下载"
     },
     "remote_dev": {
         "page_title": "远程开发者视图",
@@ -4685,7 +4791,14 @@
         "session_expired": "开发者视图会话已过期。",
         "unlock_resume": "请在车机屏幕上解锁 OverDrive 界面以继续。",
         "screenshot_failed": "截图失败: {error}",
-        "aria_live": "OverDrive 实时应用窗口"
+        "aria_live": "OverDrive 实时应用窗口",
+        "connecting_live_stream": "正在连接实时画面...",
+        "waiting_render": "正在等待 OverDrive 渲染画面...",
+        "stream_unavailable_compat": "实时画面不可用，已切换至兼容模式。",
+        "stream_start_failed_compat": "无法启动实时画面，已切换至兼容模式。",
+        "stream_disconnected_compat": "实时画面已断开，已切换至兼容模式。",
+        "holding_last_frame": "已连接 - 保持最后一帧",
+        "waiting_stable_frame": "正在等待稳定画面"
     },
     "parking": {
         "page_title": "停车记录",
@@ -5239,7 +5352,11 @@
         "sealion7_walk_away": "断连落锁前需先检测到远离信号",
         "bluetooth_walk_away_desc": "请在高级模式下校准靠近与远离阈值。蓝牙断开后需连续多次检测到弱信号才会计入落锁判定；处于远离状态的时间与断连确认时间会合并计入落锁确认时长。",
         "sealion7_walk_away_lock_detail": "每部活跃手机都必须有新鲜的“远离”信号。仅在检测到远离信号后再断开连接，方确认为离车。",
-        "phone_disconnection_without_away": "手机未检测到连续远离信号即断开，离车自动落锁已暂停。"
+        "phone_disconnection_without_away": "手机未检测到连续远离信号即断开，离车自动落锁已暂停。",
+        "status_enabled": "已开启",
+        "power_closures_checked": "同时会校验车辆电源与车门闭合状态。",
+        "keyfob_source_can": "车辆 CAN · 0x180",
+        "loading_vehicle": "正在加载所选车型…"
     },
     "widgets": {
         "page_title": "桌面微件",
@@ -5773,5 +5890,49 @@
         "heading": "转向盲区影像",
         "subtitle": "打左右转向灯时自动弹出侧后方盲区画面，支持中控屏或仪表盘显示",
         "perf_notice": "性能提示：开启后行车期间将保持 360 环视相机热备，老款车机如感觉发热或卡顿可随时关闭。"
+    },
+    "widgetBuilder": {
+        "sig": {
+            "soc": "电池电量",
+            "ev_range_km": "表显纯电续航",
+            "calibrated_range_km": "标定续航",
+            "fuel_pct": "燃油液位（插混车型）",
+            "is_phev": "插电式混合动力",
+            "is_charging": "正在充电",
+            "charge_power": "充电功率",
+            "charge_limit": "充电上限",
+            "charging_eta_minutes": "剩余充电时间",
+            "is_dcfc": "直流快充",
+            "charge_added_kwh": "本次充入电量",
+            "charge_cost": "本次充电费用",
+            "driving": "行驶中",
+            "reversing": "倒车中",
+            "speed": "车速",
+            "power": "功率（负值为动能回收）",
+            "accel_pct": "加速踏板",
+            "brake_pct": "制动踏板",
+            "motor_front_rpm": "前电机转速",
+            "motor_rear_rpm": "后电机转速",
+            "trip_km": "行程里程",
+            "trip_minutes": "行程时长",
+            "trip_wh_per_km": "行程电耗",
+            "trip_kwh": "行程耗电量",
+            "trip_top_kmh": "行程最高车速",
+            "trip_cost": "行程费用",
+            "tyre_fl": "左前轮胎压",
+            "tyre_fr": "右前轮胎压",
+            "tyre_rl": "左后轮胎压",
+            "tyre_rr": "右后轮胎压",
+            "tyre_low_bar": "低胎压阈值",
+            "tyre_high_bar": "高胎压阈值",
+            "hazard_ahead": "前方路面异常",
+            "hazard_type": "路面异常类型",
+            "hazard_m": "距离路面异常",
+            "hazard_sev": "路面异常严重程度",
+            "hazard_count": "连续异常数量",
+            "altitude_m": "海拔",
+            "grade_pct": "道路坡度",
+            "locked": "已落锁"
+        }
     }
 }

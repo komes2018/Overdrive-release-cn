@@ -275,12 +275,12 @@
                                  behave exactly as before. Parked lets telemetry slow right down to save
                                  data during the ACC-off network blackout; charging can keep stats lively. -->
                             <div class="form-group" style="grid-column: span 2;">
-                                <label><span data-i18n="mqtt.field_parked_interval">驻车心跳间隔 (ACC 熄火)</span>: <span id="formParkedLabel" style="font-family:'JetBrains Mono',monospace;color:var(--text-primary);">Off</span></label>
+                                <label><span data-i18n="mqtt.field_parked_interval">驻车心跳间隔 (ACC 熄火)</span>: <span id="formParkedLabel" style="font-family:'JetBrains Mono',monospace;color:var(--text-primary);" data-i18n="status.off">关</span></label>
                                 <input type="range" class="slider" id="formParkedInterval" min="0" max="3600" step="30" value="0" oninput="MQTT.onSlider()">
                                 <div style="font-size:12px;color:var(--text-muted);margin-top:2px;" data-i18n="mqtt.field_parked_interval_desc">车辆驻车（ACC 熄火）后的心跳发送频率。设为“关闭”时采用最大间隔；数值越大发布次数越少、耗费流量也越少。</div>
                             </div>
                             <div class="form-group" style="grid-column: span 2;">
-                                <label><span data-i18n="mqtt.field_charging_interval">充电心跳间隔</span>: <span id="formChargingLabel" style="font-family:'JetBrains Mono',monospace;color:var(--text-primary);">Off</span></label>
+                                <label><span data-i18n="mqtt.field_charging_interval">充电心跳间隔</span>: <span id="formChargingLabel" style="font-family:'JetBrains Mono',monospace;color:var(--text-primary);" data-i18n="status.off">关</span></label>
                                 <input type="range" class="slider" id="formChargingInterval" min="0" max="3600" step="30" value="0" oninput="MQTT.onSlider()">
                                 <div style="font-size:12px;color:var(--text-muted);margin-top:2px;" data-i18n="mqtt.field_charging_interval_desc">充电时的心跳发送频率。设为“关闭”时采用最大间隔；其优先级高于驻车心跳频率。</div>
                             </div>

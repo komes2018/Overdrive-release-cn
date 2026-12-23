@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "name": "胎压与动能回收",
+  "size": "wide",
+  "about": "内置车辆全景图层（电池、电机、胎压与能量流），搭配文字与电量条。",
+  "layers": [
+    { "type": "text", "name": "标签", "x": 26, "y": 52, "size": 15, "weight": 500,
+      "text": "=is_charging ? '充电中' : power < 0 ? '动能回收中' : '功率'", "color": "text2" },
+    { "type": "text", "name": "功率", "x": 26, "y": 100, "size": 40, "weight": 600,
+      "text": "=is_charging ? fmt(charge_power, 1) : fmt(abs(power))", "unit": "kW",
+      "color": "=!is_charging && power < 0 ? regenText : text" },
+    { "type": "text", "name": "胎压", "x": 26, "y": 130, "size": 15, "weight": 600,
+      "text": "=!known(tyre_fl) ? '胎压：暂无读数' : min(tyre_fl, tyre_fr, tyre_rl, tyre_rr) < tyre_low_bar ? '检查胎压 · 最低 ' + tyre(min(tyre_fl, tyre_fr, tyre_rl, tyre_rr)) + ' ' + tyre_unit : '胎压正常 · 电量 ' + fmt(soc) + '%'",
+      "color": "=known(tyre_fl) && min(tyre_fl, tyre_fr, tyre_rl, tyre_rr) < tyre_low_bar ? warn : text2" },
+    { "type": "bar", "name": "电量条", "x": 26, "y": 150, "w": 210, "h": 6, "value": "=soc / 100",
+      "color": "=ramp(soc, 0, glowDanger, 10, glowDanger, 18, glowWarn, 26, glowWarn, 34, glowAccent)", "track": "etch", "glow": 0.6, "motion": "liquid" },
+    { "type": "car", "name": "车辆", "x": 267, "y": 6, "scale": 1,
+      "power": "=is_charging ? charge_power : power", "soc": "=soc",
+      "phase": "=is_charging ? 'charging' : driving ? 'driving' : 'parked'", "drive": "awd",
+      "fl": "=tyre_fl", "fr": "=tyre_fr", "rl": "=tyre_rl", "rr": "=tyre_rr" }
+  ]
+}

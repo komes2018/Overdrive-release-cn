@@ -125,12 +125,12 @@ var VC = {
     // pixel back at this hex on screen — without that step a saturated red
     // like #C8102E renders pinkish.
     colorPresets: [
-        { name: 'Aurora White', hex: '#E8E8EC' },
-        { name: 'Cosmos Black', hex: '#1A1A1E' },
-        { name: 'Atlantic Blue', hex: '#1E3A5F' },
-        { name: 'Deepsea Green', hex: '#1B4D3E' },
-        { name: 'Cherry Red',   hex: '#C8102E' },
-        { name: 'Storm Grey',   hex: '#5C5C66' }
+        { name: 'Aurora White', i18n: 'vehicle.color_aurora_white', hex: '#E8E8EC' },
+        { name: 'Cosmos Black', i18n: 'vehicle.color_cosmos_black', hex: '#1A1A1E' },
+        { name: 'Atlantic Blue', i18n: 'vehicle.color_atlantic_blue', hex: '#1E3A5F' },
+        { name: 'Deepsea Green', i18n: 'vehicle.color_deepsea_green', hex: '#1B4D3E' },
+        { name: 'Cherry Red', i18n: 'vehicle.color_cherry_red', hex: '#C8102E' },
+        { name: 'Storm Grey', i18n: 'vehicle.color_storm_grey', hex: '#5C5C66' }
     ],
 
     // Active 3D model id — populated from manifest in loadSavedModel().
@@ -871,7 +871,9 @@ var VC = {
         // Sanity check — if Three.js failed to load (e.g. local extraction failed),
         // bail with a clear message instead of throwing in the loader constructor.
         if (typeof THREE === 'undefined' || !THREE.GLTFLoader) {
-            this._showModelError('3D engine failed to load. Tap Retry to reload.');
+            this._showModelError(this.translatedText(
+                'vehicle.engine_load_failed_retry',
+                '3D engine failed to load. Tap Retry to reload.'));
             return;
         }
 
@@ -908,7 +910,9 @@ var VC = {
         if (this._modelLoadTimeout) clearTimeout(this._modelLoadTimeout);
         this._modelLoadTimeout = setTimeout(function() {
             if (!self._modelLoadComplete) {
-                self._showModelError('Model load timed out. Tap Retry.');
+                self._showModelError(self.translatedText(
+                    'vehicle.model_load_timeout',
+                    'Model load timed out. Tap Retry.'));
             }
         }, 60000);  // 60s — generous enough to cover a ~2MB download on slow head-unit LTE
 
@@ -1519,7 +1523,8 @@ var VC = {
                 var swatch = document.createElement('div');
                 swatch.className = 'vc-swatch' + (idx === 0 ? ' active' : '');
                 swatch.style.backgroundColor = preset.hex;
-                swatch.title = preset.name;
+                swatch.title = preset.i18n ? self.translatedText(preset.i18n, preset.name) : preset.name;
+                if (preset.i18n) swatch.setAttribute('data-i18n-attr', 'title:' + preset.i18n);
                 swatch.setAttribute('data-hex', preset.hex);
                 swatch.addEventListener('click', function(e) {
                     e.stopPropagation();
@@ -1574,7 +1579,8 @@ var VC = {
                 cell.type = 'button';
                 cell.className = 'vc-color-cell';
                 cell.style.backgroundColor = preset.hex;
-                cell.title = preset.name;
+                cell.title = preset.i18n ? self.translatedText(preset.i18n, preset.name) : preset.name;
+                if (preset.i18n) cell.setAttribute('data-i18n-attr', 'title:' + preset.i18n);
                 cell.setAttribute('data-hex', preset.hex);
                 cell.addEventListener('click', function(e) {
                     e.stopPropagation();

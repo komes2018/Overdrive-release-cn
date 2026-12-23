@@ -1164,7 +1164,10 @@ BYD.performance = {
             const gpuValueEl = document.getElementById('gpuValue');
             if (gpuValueEl) {
                 if (data.gpu.usageSource === 'freq_ratio_hardcoded') {
-                    gpuValueEl.title = 'Estimated from clock ratio (no GPU busy counter available on this firmware) — not a measured load.';
+                    var gpuTip = (BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('performance.gpu_estimated_tooltip') : null;
+                    gpuValueEl.title = (gpuTip && gpuTip !== 'performance.gpu_estimated_tooltip')
+                        ? gpuTip
+                        : 'Estimated from clock ratio (no GPU busy counter available on this firmware) — not a measured load.';
                     gpuValueEl.classList.add('estimated');
                 } else {
                     gpuValueEl.removeAttribute('title');
@@ -1891,13 +1894,18 @@ BYD.performance = {
             // Faint highlight over the hovered slot.
             ctx.fillStyle = 'rgba(255,255,255,0.06)';
             ctx.fillRect(hcx - slot / 2, padding.top, slot, chartHeight);
+            var _pt = function (k, fb, vars) {
+                var v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(k, vars) : null;
+                if (v && v !== k) return v;
+                return fb;
+            };
             var lines = [
                 (hd.date || ''),
-                'Total: ' + this.formatBytes(hd.total),
-                'WiFi: ' + this.formatBytes(hd.wifi),
-                'Mobile: ' + this.formatBytes(hd.mobile)
+                _pt('performance.data_tooltip_total', 'Total: ' + this.formatBytes(hd.total), { val: this.formatBytes(hd.total) }),
+                _pt('performance.data_tooltip_wifi', 'Wi-Fi: ' + this.formatBytes(hd.wifi), { val: this.formatBytes(hd.wifi) }),
+                _pt('performance.data_tooltip_mobile', 'Mobile: ' + this.formatBytes(hd.mobile), { val: this.formatBytes(hd.mobile) })
             ];
-            if (hd.other > 0) lines.push('Other: ' + this.formatBytes(hd.other));
+            if (hd.other > 0) lines.push(_pt('performance.data_tooltip_other', 'Other: ' + this.formatBytes(hd.other), { val: this.formatBytes(hd.other) }));
             ctx.font = '11px Inter, sans-serif';
             var boxW = 0;
             lines.forEach(function (l) { boxW = Math.max(boxW, ctx.measureText(l).width); });
@@ -3414,7 +3422,10 @@ BYD.performance = {
                     done(data.error || ('HTTP ' + xhr.status));
                 }
             };
-            xhr.onerror = function() { done('Network error'); };
+            xhr.onerror = function() {
+                var ne = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('common.network_error') : null;
+                done((ne && ne !== 'common.network_error') ? ne : 'Network error');
+            };
             xhr.send(JSON.stringify(payload));
         }
 

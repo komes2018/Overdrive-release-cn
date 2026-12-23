@@ -521,14 +521,14 @@
                                 <section class="vc-block">
                                     <div class="vc-block-head">
                                         <span class="vc-block-title" data-i18n="vehicle_control.section_schedule">计划</span>
-                                        <button class="vc-charge-switch" id="btnSmartChargeToggle" title="智能充电" data-i18n-attr="title:vehicle_control.smart_charging" data-requires-cloud="true">On</button>
+                                        <button class="vc-charge-switch" id="btnSmartChargeToggle" title="智能充电" data-i18n="status.on" data-i18n-attr="title:vehicle_control.smart_charging" data-requires-cloud="true">开</button>
                                     </div>
                                     <div class="vc-schedule-grid">
                                         <div class="vc-schedule-bar vc-schedule-window">
                                             <span class="vc-schedule-label" data-i18n="vehicle_control.window">时间段</span>
-                                            <input type="time" id="chargeStartTime" class="vc-time" value="22:00" aria-label="Start" />
+                                            <input type="time" id="chargeStartTime" class="vc-time" value="22:00" aria-label="开始时间" data-i18n-attr="aria-label:vehicle_control.schedule_start" />
                                             <span class="vc-schedule-arrow">–</span>
-                                            <input type="time" id="chargeEndTime" class="vc-time" value="06:00" aria-label="End" />
+                                            <input type="time" id="chargeEndTime" class="vc-time" value="06:00" aria-label="结束时间" data-i18n-attr="aria-label:vehicle_control.schedule_end" />
                                             <button class="vc-pill" id="btnChargeUntilFull" data-i18n="vehicle_control.until_full" title="在时间窗口内充满电" data-i18n-attr="title:vehicle_control.until_full_title">充满为止</button>
                                         </div>
                                         <div class="vc-schedule-bar">
@@ -562,7 +562,7 @@
                                     <div class="vc-block-head">
                                         <span class="vc-block-title" data-i18n="vehicle_control.section_charge_cap">充电上限</span>
                                         <span class="vc-readout" id="chargeCapReadout">—</span>
-                                        <button class="vc-charge-switch" id="btnChargeCapToggle" title="充电上限" data-i18n-attr="title:vehicle_control.section_charge_cap">On</button>
+                                        <button class="vc-charge-switch" id="btnChargeCapToggle" title="充电上限" data-i18n="status.on" data-i18n-attr="title:vehicle_control.section_charge_cap">开</button>
                                     </div>
                                     <input type="range" id="chargeCapSlider" class="vc-soc-slider" min="50" max="100" step="5" value="50" aria-label="充电上限百分比" data-i18n-attr="aria-label:vehicle.charge_cap_slider" />
                                 </section>

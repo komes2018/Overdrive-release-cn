@@ -1,12 +1,17 @@
 package com.overdrive.app.ui.model
 
+import androidx.annotation.StringRes
+import com.overdrive.app.R
+
 /**
  * A preset ADB command for quick execution.
  */
 data class PresetCommand(
     val label: String,
     val command: String,
-    val category: String
+    val category: String,
+    @StringRes val labelRes: Int = 0,
+    @StringRes val categoryRes: Int = 0
 )
 
 /**
@@ -20,14 +25,14 @@ val PRESET_COMMANDS = PresetCommands.ALL
 object PresetCommands {
     val ALL = listOf(
         // Status commands
-        PresetCommand("Process Status", "ps -ef | grep -E 'daemon|proxy|sing-box|cloudflared'", "Status"),
-        PresetCommand("Port Status", "netstat -tlnp | grep -E '8080|8119|8554'", "Status"),
+        PresetCommand("Process Status", "ps -ef | grep -E 'daemon|proxy|sing-box|cloudflared'", "Status", R.string.adb_preset_process_status, R.string.adb_cat_status),
+        PresetCommand("Port Status", "netstat -tlnp | grep -E '8080|8119|8554'", "Status", R.string.adb_preset_port_status, R.string.adb_cat_status),
         
         // Log commands
-        PresetCommand("Proxy Logs", "cat /data/local/tmp/singbox.log | tail -50", "Logs"),
-        PresetCommand("Tunnel Logs", "cat /data/local/tmp/cloudflared.log | tail -50", "Logs"),
-        PresetCommand("Camera Logs", "cat /data/local/tmp/byd_cam_daemon.log | tail -50", "Logs"),
-        PresetCommand("Sentry Logs", "cat /data/local/tmp/sentry_daemon.log | tail -50", "Logs"),
+        PresetCommand("Proxy Logs", "cat /data/local/tmp/singbox.log | tail -50", "Logs", R.string.adb_preset_proxy_logs, R.string.adb_cat_logs),
+        PresetCommand("Tunnel Logs", "cat /data/local/tmp/cloudflared.log | tail -50", "Logs", R.string.adb_preset_tunnel_logs, R.string.adb_cat_logs),
+        PresetCommand("Camera Logs", "cat /data/local/tmp/byd_cam_daemon.log | tail -50", "Logs", R.string.adb_preset_camera_logs, R.string.adb_cat_logs),
+        PresetCommand("Sentry Logs", "cat /data/local/tmp/sentry_daemon.log | tail -50", "Logs", R.string.adb_preset_sentry_logs, R.string.adb_cat_logs),
         
         // Control commands.
         //
@@ -43,14 +48,18 @@ object PresetCommands {
             "MY_PID=\$\$; ps -A -o PID,ARGS | grep -F sing-box | grep -v grep " +
                 "| awk '{print \$1}' | while read pid; do " +
                 "if [ \"\$pid\" != \"\$MY_PID\" ]; then kill -9 \$pid 2>/dev/null; fi; done",
-            "Control"
+            "Control",
+            R.string.adb_preset_kill_proxy,
+            R.string.adb_cat_control
         ),
         PresetCommand(
             "Kill Tunnel",
             "MY_PID=\$\$; ps -A -o PID,ARGS | grep -F cloudflared | grep -v grep " +
                 "| awk '{print \$1}' | while read pid; do " +
                 "if [ \"\$pid\" != \"\$MY_PID\" ]; then kill -9 \$pid 2>/dev/null; fi; done",
-            "Control"
+            "Control",
+            R.string.adb_preset_kill_tunnel,
+            R.string.adb_cat_control
         ),
         PresetCommand(
             "Kill Camera",
@@ -74,7 +83,9 @@ object PresetCommands {
                 "killall -9 byd_cam_daemon 2>/dev/null; " +
                 "rm -f /data/local/tmp/camera_daemon.lock; " +
                 "rm -rf /data/local/tmp/cam_watchdog.lock",
-            "Control"
+            "Control",
+            R.string.adb_preset_kill_camera,
+            R.string.adb_cat_control
         ),
         PresetCommand(
             "Kill Sentry",
@@ -83,17 +94,19 @@ object PresetCommands {
             "MY_PID=\$\$; ps -A -o PID,ARGS | grep -F sentry_daemon | grep -v grep " +
                 "| grep -v acc_sentry | awk '{print \$1}' | while read pid; do " +
                 "if [ \"\$pid\" != \"\$MY_PID\" ]; then kill -9 \$pid 2>/dev/null; fi; done",
-            "Control"
+            "Control",
+            R.string.adb_preset_kill_sentry,
+            R.string.adb_cat_control
         ),
         
         // System commands
-        PresetCommand("Storage", "df -h /data", "System"),
-        PresetCommand("Battery", "dumpsys battery", "System"),
-        PresetCommand("Network", "ip addr", "System"),
-        PresetCommand("Ping Test", "ping -c 3 8.8.8.8", "System"),
-        PresetCommand("Proxy Settings", "settings get global http_proxy", "System"),
-        PresetCommand("Reset Proxy", "settings put global http_proxy :0", "Control"),
-        PresetCommand("ACC Props", "getprop | grep -i acc", "System")
+        PresetCommand("Storage", "df -h /data", "System", R.string.adb_preset_storage, R.string.adb_cat_system),
+        PresetCommand("Battery", "dumpsys battery", "System", R.string.adb_preset_battery, R.string.adb_cat_system),
+        PresetCommand("Network", "ip addr", "System", R.string.adb_preset_network, R.string.adb_cat_system),
+        PresetCommand("Ping Test", "ping -c 3 8.8.8.8", "System", R.string.adb_preset_ping_test, R.string.adb_cat_system),
+        PresetCommand("Proxy Settings", "settings get global http_proxy", "System", R.string.adb_preset_proxy_settings, R.string.adb_cat_system),
+        PresetCommand("Reset Proxy", "settings put global http_proxy :0", "Control", R.string.adb_preset_reset_proxy, R.string.adb_cat_control),
+        PresetCommand("ACC Props", "getprop | grep -i acc", "System", R.string.adb_preset_acc_props, R.string.adb_cat_system)
     )
     
     val CATEGORIES = ALL.map { it.category }.distinct()

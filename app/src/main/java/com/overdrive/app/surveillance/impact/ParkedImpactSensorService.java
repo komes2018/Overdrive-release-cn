@@ -50,9 +50,10 @@ public final class ParkedImpactSensorService extends Service implements SensorEv
     @Override
     public void onCreate() {
         super.onCreate();
+        Context localized = com.overdrive.app.util.AppLocaleContext.INSTANCE.of(this);
         NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
-                "Parked impact watch",
+                localized.getString(R.string.impact_sensor_channel_name),
                 NotificationManager.IMPORTANCE_LOW
         );
         channel.setShowBadge(false);
@@ -67,8 +68,8 @@ public final class ParkedImpactSensorService extends Service implements SensorEv
         } else {
             builder = new Notification.Builder(this);
         }
-        builder.setContentTitle("Sentry")
-                .setContentText("Watching for impacts while parked")
+        builder.setContentTitle(localized.getString(R.string.impact_sensor_notif_title))
+                .setContentText(localized.getString(R.string.impact_sensor_notif_text))
                 .setSmallIcon(R.drawable.ic_sentry)
                 .setOngoing(true)
                 .setGroup("com.overdrive.app.STATUS");

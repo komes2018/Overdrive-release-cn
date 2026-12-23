@@ -582,11 +582,11 @@
                         <div class="info-box">
                             <div class="info-row">
                                 <span class="label" data-i18n="recording.active_estimate">基于当前设置估算</span>
-                                <span class="value" id="activeEstimate">— Mbps · — / hr · ~—</span>
+                                <span class="value" id="activeEstimate">— Mbps · — / 小时 · ~—</span>
                             </div>
                             <div class="info-row" style="font-size: 0.85em; opacity: 0.7;">
                                 <span class="label" data-i18n="recording.native_resolution">原生分辨率</span>
-                                <span class="value" id="nativeResolution">2560×1920 mosaic · 4 × 1280×960 cameras</span>
+                                <span class="value" id="nativeResolution" data-i18n="recording.native_resolution_default">2560×1920 拼图 · 4 路 1280×960 摄像头</span>
                             </div>
                             <div class="info-row" id="fpsClampRow" style="display: none; font-size: 0.85em;">
                                 <span class="label" data-i18n="recording.fps_actual">实测帧率 (FPS)</span>
@@ -623,7 +623,7 @@
                             </div>
                             <div class="setting-control">
                                 <div class="slider-control">
-                                    <span class="slider-value" id="rectifyValue">Off</span>
+                                    <span class="slider-value" id="rectifyValue" data-i18n="status.off">关</span>
                                     <input type="range" class="slider" id="rectifySlider" min="0" max="100" step="1" value="0" oninput="RecSettings.updateRectifyStrength(this.value)">
                                 </div>
                                 <!-- Range labels constrained to the slider track width
@@ -754,7 +754,7 @@
                                 <span class="sd-status-text" id="recSdStatusText" data-i18n="recording.sd_checking">检查中...</span>
                             </div>
                             <div class="sd-space-info" id="recSdSpaceInfo" style="display:none;">
-                                <span id="recSdFree">-- free</span> / <span id="recSdTotal">-- total</span>
+                                <span id="recSdFree">-- 可用</span> / <span id="recSdTotal">-- 总计</span>
                             </div>
                         </div>
                         <!-- USB Drive Status -->
@@ -764,7 +764,7 @@
                                 <span class="sd-status-text" id="recUsbStatusText" data-i18n="recording.usb_checking">检查中...</span>
                             </div>
                             <div class="sd-space-info" id="recUsbSpaceInfo" style="display:none;">
-                                <span id="recUsbFree">-- free</span> / <span id="recUsbTotal">-- total</span>
+                                <span id="recUsbFree">-- 可用</span> / <span id="recUsbTotal">-- 总计</span>
                             </div>
                         </div>
                         <div class="setting-row" style="border-bottom:none;padding-bottom:8px;">
@@ -777,8 +777,8 @@
                             <div class="storage-fill" id="storageFill" style="width: 0%"></div>
                         </div>
                         <div class="storage-info">
-                            <span id="storageUsed">-- used</span>
-                            <span id="storageLimit">-- limit</span>
+                            <span id="storageUsed">-- 已用</span>
+                            <span id="storageLimit">-- 上限</span>
                         </div>
                         <div class="setting-row" style="margin-top:16px;">
                             <div class="setting-info">

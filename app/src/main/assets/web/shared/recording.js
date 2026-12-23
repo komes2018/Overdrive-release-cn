@@ -1797,10 +1797,17 @@ BYD.recording = {
                 const fields = qualityRejectedFields.join(', ');
                 const submittedQualityFieldCount = 4; // recordingQuality, recordingCodec, cameraFps, segmentDurationMinutes
                 if (qualityRejectedFields.length >= submittedQualityFieldCount) {
-                    msg = 'No changes applied — values rejected: ' + fields;
+                    var rejAll = (BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('recording.values_all_rejected', { fields: fields }) : null;
+                    msg = (rejAll && rejAll !== 'recording.values_all_rejected')
+                        ? rejAll
+                        : ('No changes applied — values rejected: ' + fields);
                     severity = 'error';
                 } else {
-                    msg = BYD.i18n.t('recording.settings_applied') + ' — but kept old values for: ' + fields;
+                    var applied = BYD.i18n.t('recording.settings_applied');
+                    var rejPart = (BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('recording.values_partial_rejected', { applied: applied, fields: fields }) : null;
+                    msg = (rejPart && rejPart !== 'recording.values_partial_rejected')
+                        ? rejPart
+                        : (applied + ' — but kept old values for: ' + fields);
                     severity = 'warn';
                 }
             } else {

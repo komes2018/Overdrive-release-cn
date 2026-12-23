@@ -582,11 +582,13 @@ class VideoPlayerFragment : Fragment() {
         val targetIndex = playlistIndex
         lockRequestInFlight = true
         refreshLockButton()
+        val appCtx = context?.applicationContext
         Thread {
             val result = com.overdrive.app.ui.util.RecordingsApiClient.setRecordingLocked(
                 filename = filename,
                 path = diskPath.takeIf { it.isNotEmpty() },
-                lock = targetLock
+                lock = targetLock,
+                context = appCtx
             )
             handler.post {
                 lockRequestInFlight = false

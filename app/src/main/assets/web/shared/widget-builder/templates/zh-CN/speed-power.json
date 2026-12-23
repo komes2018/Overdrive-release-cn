@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "name": "车速与功率",
+  "size": "medium",
+  "about": "展示实时车速与近 1 分钟曲线，动能回收时功率条切换为蓝色。",
+  "layers": [
+    { "type": "text", "name": "标签", "x": 26, "y": 50, "size": 15, "weight": 500, "text": "车速", "color": "text2" },
+    { "type": "text", "name": "挡位", "x": 150, "y": 50, "size": 15, "weight": 700, "align": "right",
+      "text": "=!known(driving) ? '–' : reversing ? 'R' : driving ? 'D' : 'P'", "color": "accent" },
+    { "type": "text", "name": "车速", "x": 26, "y": 104, "size": 48, "weight": 600, "text": "{dist(speed)}", "unit": "=speed_unit", "color": "text", "motion": "number" },
+    { "type": "spark", "name": "车速曲线", "x": 172, "y": 36, "w": 204, "h": 74, "value": "=speed", "window": 60, "color": "glowAccent", "fill": 0.2 },
+    { "type": "bar", "name": "功率条", "x": 26, "y": 126, "w": 350, "h": 9, "value": "=clamp(abs(power) / 150, 0, 1)",
+      "color": "=power < 0 ? regen : glowAccent", "track": "etch", "glow": 0.8, "motion": "liquid" },
+    { "type": "text", "name": "功率", "x": 26, "y": 160, "size": 15, "weight": 600,
+      "text": "=power < 0 ? '动能回收 ' + fmt(-power) + ' kW' : fmt(power) + ' kW'", "color": "=power < 0 ? regenText : text2" },
+    { "type": "text", "name": "曲线说明", "x": 376, "y": 160, "size": 13, "weight": 500, "align": "right", "text": "近 60 秒", "color": "text3" }
+  ]
+}

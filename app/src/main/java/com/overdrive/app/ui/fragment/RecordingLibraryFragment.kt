@@ -1853,12 +1853,13 @@ class RecordingLibraryFragment : Fragment() {
         ) {
             return
         }
-        val cache = File(requireContext().cacheDir, "incident-packs")
+        val appCtx = requireContext().applicationContext
+        val cache = File(appCtx.cacheDir, "incident-packs")
         appToast?.show(
             getString(R.string.toast_evidence_pack_creating), AppToast.Kind.INFO)
         scanExecutor.submit {
             val result = try {
-                RecordingsApiClient.createIncidentPack(recordingId, cache)
+                RecordingsApiClient.createIncidentPack(recordingId, cache, appCtx)
             } finally {
                 incidentPackInProgress.set(false)
             }
@@ -1950,11 +1951,13 @@ class RecordingLibraryFragment : Fragment() {
     private fun toggleRecordingLock(recording: RecordingFile) {
         if (scanExecutor.isShutdown) return
         val targetLock = !recording.isLocked
+        val appCtx = context?.applicationContext
         scanExecutor.submit {
             val result = RecordingsApiClient.setRecordingLocked(
                 filename = recording.name,
                 path = recording.path,
-                lock = targetLock
+                lock = targetLock,
+                context = appCtx
             )
             activity?.runOnUiThread {
                 if (!isAdded || view == null) return@runOnUiThread

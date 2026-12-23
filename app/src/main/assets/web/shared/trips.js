@@ -4844,11 +4844,15 @@ const TRIPS = {
             // Convert: telemetry samples are km/h, and speedLabel() follows the
             // user's unit — printing the raw value under an "mph" label disagreed
             // with the HUD above by ~61% for the same sample.
-            ctx.fillText('Speed: '
+            var _ct = function (k, fb) {
+                var v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(k) : null;
+                return (v && v !== k) ? v : fb;
+            };
+            ctx.fillText(_ct('trip.chart_speed_prefix', 'Speed: ')
                     + Math.round(BYD.units.speedVal(s.s || 0))
                     + ' ' + BYD.units.speedLabel(), tx + 8, ty + 15);
-            ctx.fillText('Accel: ' + (s.a || 0) + '%', tx + 8, ty + 30);
-            ctx.fillText('Brake: ' + (s.b || 0) + '%', tx + 8, ty + 45);
+            ctx.fillText(_ct('trip.chart_accel_prefix', 'Accel: ') + (s.a || 0) + '%', tx + 8, ty + 30);
+            ctx.fillText(_ct('trip.chart_brake_prefix', 'Brake: ') + (s.b || 0) + '%', tx + 8, ty + 45);
             // SoC the car reported at this row
             const socAtPoint = socTrack ? socTrack.at[highlightIdx] : NaN;
             if (isFinite(socAtPoint)) {
@@ -5422,13 +5426,24 @@ const TRIPS = {
     },
 
     _formatCdrRelativeTime(ts) {
-        if (!ts || ts <= 0) return 'Never';
+        var _rt = function (k, fb, vars) {
+            var v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(k, vars) : null;
+            return (v && v !== k) ? v : fb;
+        };
+        if (!ts || ts <= 0) return _rt('trip.rel_never', 'Never');
         const diffSec = Math.floor((Date.now() - ts) / 1000);
-        if (diffSec < 0) return 'Just now';
-        if (diffSec < 60) return diffSec + 's ago';
-        if (diffSec < 3600) return Math.floor(diffSec / 60) + ' min ago';
-        if (diffSec < 86400) return Math.floor(diffSec / 3600) + 'h ago';
-        return Math.floor(diffSec / 86400) + 'd ago';
+        if (diffSec < 0) return _rt('trip.rel_just_now', 'Just now');
+        if (diffSec < 60) return _rt('trip.rel_sec_ago', diffSec + 's ago', { n: diffSec });
+        if (diffSec < 3600) {
+            var mins = Math.floor(diffSec / 60);
+            return _rt('trip.rel_min_ago', mins + ' min ago', { n: mins });
+        }
+        if (diffSec < 86400) {
+            var hrs = Math.floor(diffSec / 3600);
+            return _rt('trip.rel_hour_ago', hrs + 'h ago', { n: hrs });
+        }
+        var days = Math.floor(diffSec / 86400);
+        return _rt('trip.rel_day_ago', days + 'd ago', { n: days });
     },
 
     getAvgScore(trip) {

@@ -71,7 +71,8 @@
         "remote_access": "Proximity",
         "safekeep": "SafeKeep",
         "widgets": "Widgets",
-        "blindspot": "Blind Spot"
+        "blindspot": "Blind Spot",
+        "menu": "Menu"
     },
     "parking": {
         "page_title": "Parking",
@@ -279,7 +280,23 @@
         "reason_messages_disabled": "Remote messages are disabled in the car",
         "guidance_messages_disabled": "In the car app, open Settings > Remote communication, then turn on Allow incoming messages.",
         "reason_voice_busy": "Voice channel is currently in use",
-        "guidance_voice_busy": "Wait for the active remote session to disconnect."
+        "guidance_voice_busy": "Wait for the active remote session to disconnect.",
+        "car_reachable": "Car reachable",
+        "car_online": "Car online",
+        "car_off_unavailable": "Car off • Communication unavailable",
+        "audio_ready_status": "{car} • Audio ready",
+        "talk_busy_status": "{car} • Talk busy",
+        "setup_required_status": "{car} • Setup required",
+        "mic_denied": "Microphone permission was denied",
+        "mic_unavailable": "Microphone is unavailable",
+        "transmission_ended": "Transmission ended",
+        "cabin_conn_failed": "Cabin audio connection failed",
+        "cabin_conn_lost": "Cabin audio connection was lost",
+        "cabin_start_failed": "Could not start cabin audio",
+        "cabin_ptt_active": "Push-to-talk active",
+        "cabin_unavailable": "Cabin audio is unavailable",
+        "cabin_stopped": "Cabin audio stopped",
+        "cabin_playback_failed": "Cabin audio playback failed"
     },
     "remote_dev": {
         "page_title": "Remote Dev View",
@@ -315,7 +332,14 @@
         "session_expired": "Developer-view session expired.",
         "unlock_resume": "Unlock the physical Overdrive UI to resume.",
         "screenshot_failed": "Screenshot failed: {error}",
-        "aria_live": "Live Overdrive app window"
+        "aria_live": "Live Overdrive app window",
+        "connecting_live_stream": "Connecting live stream...",
+        "waiting_render": "Waiting for OverDrive to render...",
+        "stream_unavailable_compat": "Live stream is unavailable; using compatibility mode.",
+        "stream_start_failed_compat": "Live stream could not start; using compatibility mode.",
+        "stream_disconnected_compat": "Live stream disconnected; using compatibility mode.",
+        "holding_last_frame": "Connected - holding last frame",
+        "waiting_stable_frame": "Waiting for a stable frame"
     },
     "road_sense": {
         "page_title": "RoadSense Settings",
@@ -602,7 +626,16 @@
         "access_mode": "Access Mode",
         "saving": "Saving…",
         "copied": "Copied",
-        "unavailable": "Unavailable"
+        "unavailable": "Unavailable",
+        "stop": "Stop",
+        "testing": "Sending test notification...",
+        "network_error": "Network error",
+        "surv_status_recording": "🔴 Recording...",
+        "surv_status_active": "✅ Active (monitoring)",
+        "surv_status_waiting_acc": "⏸️ Enabled (waiting for ACC OFF)",
+        "surv_status_disabled": "Disabled",
+        "yolo_loaded": "✅ Loaded",
+        "yolo_not_loaded": "❌ Not Loaded"
     },
     "errors": {
         "generic": "Something went wrong",
@@ -798,7 +831,16 @@
         "data_quota_err_threshold": "Enter a whole percentage between 50 and 100%.",
         "data_quota_status_wifi": "Connected via Wi-Fi (unlimited) · Mobile used this month: {used}",
         "data_quota_status_unlimited": "Current plan: unlimited · Mobile used this month: {used}",
-        "data_quota_status_used": "Mobile used this month: {used} / {limit} GB ({pct}%)"
+        "data_quota_status_used": "Mobile used this month: {used} / {limit} GB ({pct}%)",
+        "tyre_unit_saved": "Display unit saved",
+        "tyre_unit_save_failed": "Could not save display unit",
+        "cat_desc_motion": "Fires when the surveillance engine detects motion near the parked car. Severity scales with detection confidence.",
+        "cat_desc_proximity": "Fires when proximity radar detects an object close to the vehicle. RED (<0.5 m) is critical, YELLOW (<0.8 m) is warn.",
+        "cat_desc_recording_finalized": "Fires after a recording is written to disk and is ready to view. Off by default.",
+        "cat_desc_tyre_pressure": "Fires when the TPMS reports underpressure or overpressure on any wheel.",
+        "cat_desc_tyre_leak": "Fires when the TPMS detects a slow or fast leak. Fast leaks are pushed as critical.",
+        "cat_desc_door_opened": "Fires when a door, hood, or trunk is opened while the car is parked (ACC OFF).",
+        "cat_desc_door_closed": "Fires when a door, hood, or trunk is closed while the car is parked (ACC OFF)."
     },
     "charge": {
         "title": "Charging",
@@ -1014,7 +1056,14 @@
         "chart_soc": "SOC curve",
         "chart_temp": "Battery temperature",
         "action_failed": "Failed to dispatch command",
-        "delete_session": "Delete this session"
+        "delete_session": "Delete this session",
+        "clear_failed": "Could not clear charging history",
+        "tariff_reprice_pending": "Tariff saved. Past charges will be re-priced automatically when storage is ready.",
+        "tariff_reprice_failed": "Tariff saved, but past-charge repricing could not be queued.",
+        "tariff_reprice_unconfirmed": "Tariff saved, but past-charge repricing could not be confirmed.",
+        "lfp_calibration_badge": "LFP CALIBRATION CANDIDATE",
+        "lfp_calibration_note": "LFP calibration candidate. ",
+        "poisoned_detail_note": "Contradictory power and charging energy are hidden because this session contains invalid legacy power data."
     },
     "trip": {
         "tab_trips": "Trips",
@@ -1372,7 +1421,17 @@
         "route_average": "Route average",
         "route_energy_trend": "Energy trend (oldest → newest)",
         "route_compare_on_map": "🗺️ Compare on Map",
-        "route_trips_on_this_route": "Trips on this route ({count})"
+        "route_trips_on_this_route": "Trips on this route ({count})",
+        "no_score_badge_title": "Driving score unavailable for this trip",
+        "chart_speed_prefix": "Speed: ",
+        "chart_accel_prefix": "Accel: ",
+        "chart_brake_prefix": "Brake: ",
+        "rel_never": "Never",
+        "rel_just_now": "Just now",
+        "rel_sec_ago": "{n}s ago",
+        "rel_min_ago": "{n} min ago",
+        "rel_hour_ago": "{n}h ago",
+        "rel_day_ago": "{n}d ago"
     },
     "automation": {
         "mode_label": "Execution mode",
@@ -1877,7 +1936,10 @@
         "telemetry_field_highBeam": "High beam",
         "telemetry_field_location": "GPS location",
         "telemetry_field_vin": "VIN",
-        "recording_settings_title": "Dashcam"
+        "recording_settings_title": "Dashcam",
+        "native_resolution_default": "2560×1920 mosaic · 4 × 1280×960 cameras",
+        "values_all_rejected": "No changes applied — values rejected: {fields}",
+        "values_partial_rejected": "{applied} — but kept old values for: {fields}"
     },
     "events": {
         "select_date": "Select Date",
@@ -2014,7 +2076,8 @@
         "toast_unlocked": "Overwrite lock removed",
         "toast_lock_quota": "Locked clips reached the 40% quota cap — unlock older clips first",
         "toast_lock_count_limit": "Reached max 50 locked clips per category — unlock older clips first",
-        "toast_locked_cannot_delete": "This clip is locked against overwrite — unlock it before deleting"
+        "toast_locked_cannot_delete": "This clip is locked against overwrite — unlock it before deleting",
+        "seek": "Seek"
     },
     "surveillance": {
         "tab_general": "General",
@@ -2552,7 +2615,9 @@
         "impact_status_waiting": "Waiting for sensor status…",
         "impact_status_unknown": "Status unknown",
         "impact_status_samples": "{n} samples/15s",
-        "impact_status_error": "Status unavailable — the sensor service is not reporting"
+        "impact_status_error": "Status unavailable — the sensor service is not reporting",
+        "theme_sentry_1": "Sentry 1",
+        "theme_sentry_2": "Sentry 2"
     },
     "mqtt": {
         "tab_connections": "Connections",
@@ -2831,7 +2896,10 @@
         "app_mode_foreground": "ABRP is on screen (recommended)",
         "app_mode_running": "ABRP is running (incl. background)",
         "app_grace": "Grace period",
-        "app_status": "ABRP app"
+        "app_status": "ABRP app",
+        "temp_ext_short": "ext",
+        "temp_batt_short": "battery",
+        "token_title": "ABRP Token"
     },
     "soh": {
         "fallback_caption": "From last charge · {pct}% · {date}",
@@ -2900,7 +2968,9 @@
         "section_charge_cap": "Charge limit",
         "start_charge": "Start now",
         "section_ac_current": "AC charging current",
-        "ac_max": "Max"
+        "ac_max": "Max",
+        "schedule_start": "Start",
+        "schedule_end": "End"
     },
     "performance": {
         "tab_battery": "Battery",
@@ -3083,7 +3153,12 @@
         "soc_will_appear": "SOC history will appear once data is collected",
         "soc_current_label": "Current Battery Level",
         "soc_history_will_build": "History will build over time",
-        "page_header_short": "Performance"
+        "page_header_short": "Performance",
+        "gpu_estimated_tooltip": "Estimated from clock ratio (no GPU busy counter available on this firmware) — not a measured load.",
+        "data_tooltip_total": "Total: {val}",
+        "data_tooltip_wifi": "Wi-Fi: {val}",
+        "data_tooltip_mobile": "Mobile: {val}",
+        "data_tooltip_other": "Other: {val}"
     },
     "update": {
         "check_for_updates": "Check for Updates",
@@ -3354,7 +3429,18 @@
         "passenger_seat_cool": "Passenger Seat Ventilation",
         "climate_booking_time": "Preconditioning time",
         "charge_cap_slider": "Charge limit",
-        "charge_current_limit": "AC charging current limit"
+        "charge_current_limit": "AC charging current limit",
+        "cabin_light_on": "Cabin light on",
+        "cabin_light_off": "Cabin light off",
+        "engine_load_failed": "3D engine failed to load.",
+        "engine_load_failed_retry": "3D engine failed to load. Tap Retry to reload.",
+        "model_load_timeout": "Model load timed out. Tap Retry.",
+        "color_aurora_white": "Aurora White",
+        "color_cosmos_black": "Cosmos Black",
+        "color_atlantic_blue": "Atlantic Blue",
+        "color_deepsea_green": "Deepsea Green",
+        "color_cherry_red": "Cherry Red",
+        "color_storm_grey": "Storm Grey"
     },
     "roi": {
         "editing": "EDITING",
@@ -3452,7 +3538,8 @@
         "selector": "Camera selector",
         "view": "View",
         "record": "Record",
-        "tap_view_record": "Tap View or Record"
+        "tap_view_record": "Tap View or Record",
+        "decoder_init_failed": "Decoder init failed"
     },
     "map": {
         "your_vehicle": "Your Vehicle",
@@ -4099,7 +4186,10 @@
         "unconfirmed_note_unset": "No model is selected in Settings. Reading and saving are safe; apply will ask first.",
         "unconfirmed_title": "Not confirmed for this car",
         "unconfirmed_body": "Seat and mirror positions are read using addresses confirmed on a BYD Seal, and your car may use different ones. Every value being sent was read back from this same car when the position was captured, and the car must be parked, so the likely worst case is that something other than the seat moves slightly. Worth checking the numbers first: capture a position, move the seat, capture another, and see whether the values follow the seat.",
-        "unconfirmed_confirm": "Apply anyway"
+        "unconfirmed_confirm": "Apply anyway",
+        "gate_state_unavailable": "The current gear or speed could not be confirmed, so seat movement is blocked for safety. Saving and renaming still work.",
+        "batch_mirrors": "batch 1 · mirrors",
+        "batch_seat": "batch 2 · seat"
     },
     "keymap": {
         "page_title": "Key Mapping",
@@ -4476,7 +4566,9 @@
         "step_warmer": "Raise 1°C",
         "step_cooler": "Lower 1°C",
         "mapping_title": "Button mapping",
-        "confirm_reset": "Reset all physical button mappings to default?"
+        "confirm_reset": "Reset all physical button mappings to default?",
+        "act_ivi_reboot": "Reboot Head Unit",
+        "keycode_label": "Keycode {code}"
     },
     "network": {
         "nav": "Network",
@@ -4790,7 +4882,28 @@
         "incident_delete_confirm_body": "This removes the local OverDrive evidence pack. The source recording is not deleted.",
         "incident_delete_btn": "Delete pack",
         "incident_deleted_toast": "Evidence pack deleted",
-        "provider_openai_compatible": "OpenAI-compatible"
+        "provider_openai_compatible": "OpenAI-compatible",
+        "resetting": "Resetting…",
+        "invalid_daemon_response": "The daemon returned an invalid response.",
+        "request_failed_generic": "The request failed.",
+        "continue_prompt": "Continue?",
+        "history_search_failed": "I could not search vehicle history: {reason}",
+        "stream_closed_early": "The streaming connection closed before completion.",
+        "request_incomplete": "I could not complete that request: {reason}",
+        "zone_driver": "driver zone",
+        "zone_passenger": "passenger zone",
+        "zone_both": "both zones",
+        "sunshade_detail": "Sunshade · {op}",
+        "history_trip_title": "Trip",
+        "history_dc_charging_title": "DC charging session",
+        "history_charging_title": "Charging session",
+        "history_type_event_title": "{type} event",
+        "history_recording_event_title": "Recording event",
+        "history_score": "Score {score}",
+        "history_peak_power": "{power} kW peak",
+        "history_detected_count": "{count} detected",
+        "community_automation_fallback": "Community automation",
+        "downloads_count": "{count} downloads"
     },
     "storage": {
         "no_limit": "No Limit",
@@ -5239,7 +5352,11 @@
         "sealion7_walk_away": "Require Away signal before locking on disconnect",
         "bluetooth_walk_away_desc": "Calibrate Near and Away in Advanced mode. A disconnection only counts toward locking after repeated weak readings. Time spent Away and confirming the disconnect both count toward lock confirmation.",
         "sealion7_walk_away_lock_detail": "Every active phone must be freshly Away. A disconnection can confirm departure only after an Away signal.",
-        "phone_disconnection_without_away": "Phone disconnected without repeated Away readings. Walk-away locking is paused."
+        "phone_disconnection_without_away": "Phone disconnected without repeated Away readings. Walk-away locking is paused.",
+        "status_enabled": "Enabled",
+        "power_closures_checked": "Power and closures are checked.",
+        "keyfob_source_can": "Vehicle CAN · 0x180",
+        "loading_vehicle": "Loading your selected vehicle…"
     },
     "widgets": {
         "page_title": "Widgets",
@@ -5773,5 +5890,49 @@
         "heading": "Turn-Signal Blind Spot",
         "subtitle": "Automatically display rear-side camera overlay when signaling turns on the head unit or instrument cluster",
         "perf_notice": "Performance tip: Enabling this keeps 360° surround cameras warm while driving. Turn it off anytime on older head units if you notice heat or UI lag."
+    },
+    "widgetBuilder": {
+        "sig": {
+            "soc": "Battery level",
+            "ev_range_km": "Range (car's figure)",
+            "calibrated_range_km": "Calibrated range",
+            "fuel_pct": "Fuel level (plug-in hybrid)",
+            "is_phev": "Plug-in hybrid",
+            "is_charging": "Charging",
+            "charge_power": "Charging power",
+            "charge_limit": "Charge limit",
+            "charging_eta_minutes": "Charging time left",
+            "is_dcfc": "DC fast charging",
+            "charge_added_kwh": "Energy added this session",
+            "charge_cost": "Cost of this charging session",
+            "driving": "Driving",
+            "reversing": "Reversing",
+            "speed": "Speed",
+            "power": "Power (negative is regen)",
+            "accel_pct": "Accelerator pedal",
+            "brake_pct": "Brake pedal",
+            "motor_front_rpm": "Front motor speed",
+            "motor_rear_rpm": "Rear motor speed",
+            "trip_km": "Trip distance",
+            "trip_minutes": "Trip time",
+            "trip_wh_per_km": "Trip consumption",
+            "trip_kwh": "Trip energy",
+            "trip_top_kmh": "Trip top speed",
+            "trip_cost": "Trip cost",
+            "tyre_fl": "Front-left tyre",
+            "tyre_fr": "Front-right tyre",
+            "tyre_rl": "Rear-left tyre",
+            "tyre_rr": "Rear-right tyre",
+            "tyre_low_bar": "Low tyre warning",
+            "tyre_high_bar": "High tyre warning",
+            "hazard_ahead": "Hazard ahead",
+            "hazard_type": "Hazard type",
+            "hazard_m": "Distance to hazard",
+            "hazard_sev": "Hazard severity",
+            "hazard_count": "Hazards in a row",
+            "altitude_m": "Altitude",
+            "grade_pct": "Road grade",
+            "locked": "Locked"
+        }
     }
 }

@@ -1854,11 +1854,19 @@ class GlassWidgetsOverlayService : Service() {
                 Log.w(TAG, "ready-made widgets unavailable: ${t.message}")
             }
         }
+        val useZh = try {
+            val locales = com.overdrive.app.util.AppLocaleContext.of(this).resources.configuration.locales
+            val loc = if (locales.isEmpty) null else locales[0]
+            loc != null && loc.language.equals("zh", ignoreCase = true)
+        } catch (_: Throwable) { false }
         for (stem in stems) {
             val id = GlassWidgets.BUNDLED + stem
             // the id's pattern keeps the name to a plain file in the templates folder
             if (!Settings.CUSTOM_ID.matches(id)) continue
-            val text = try { assets.open("$TEMPLATES/$stem.json").bufferedReader().use { it.readText() } } catch (_: Throwable) { continue }
+            val text = (if (useZh) {
+                try { assets.open("$TEMPLATES/zh-CN/$stem.json").bufferedReader().use { it.readText() } } catch (_: Throwable) { null }
+            } else null)
+                ?: try { assets.open("$TEMPLATES/$stem.json").bufferedReader().use { it.readText() } } catch (_: Throwable) { continue }
             parseDoc(id, text)?.let { out[id] = it }
         }
     }

@@ -96,7 +96,10 @@ class ZrokController(
         // First ensure token is loaded
         ensureTokenLoaded { hasToken ->
             if (!hasToken) {
-                callback.onError("❌ No Zrok token configured. Tap to configure.")
+                callback.onError(
+                    com.overdrive.app.util.AppLocaleContext.of(context)
+                        .getString(com.overdrive.app.R.string.daemon_error_no_zrok_token)
+                )
                 return@ensureTokenLoaded
             }
 

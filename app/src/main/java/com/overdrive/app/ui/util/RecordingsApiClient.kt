@@ -520,12 +520,28 @@ object RecordingsApiClient {
      * Create and download the same incident pack used by events.html.
      * The ZIP is streamed to disk because it can contain the source video.
      */
+    private fun localizedErr(
+        context: android.content.Context?,
+        @androidx.annotation.StringRes resId: Int,
+        fallback: String
+    ): String {
+        if (context == null) return fallback
+        return try {
+            com.overdrive.app.util.AppLocaleContext.of(context).getString(resId)
+        } catch (_: Throwable) {
+            fallback
+        }
+    }
+
     fun createIncidentPack(
         recordingId: String,
-        destinationDir: File
+        destinationDir: File,
+        context: android.content.Context? = null
     ): IncidentPackDownload {
         if (!RECORDING_ID.matches(recordingId)) {
-            return IncidentPackDownload(error = "This recording is not indexed yet.")
+            return IncidentPackDownload(
+                error = localizedErr(context, com.overdrive.app.R.string.recording_err_not_indexed, "This recording is not indexed yet.")
+            )
         }
 
         var create: java.net.HttpURLConnection? = null
@@ -549,20 +565,25 @@ object RecordingsApiClient {
             val createBody = responseText(connection, createCode)
             if (createCode !in 200..299) {
                 return IncidentPackDownload(
-                    error = apiError(createBody, "Could not create evidence pack.")
+                    error = apiError(
+                        createBody,
+                        localizedErr(context, com.overdrive.app.R.string.recording_err_pack_create, "Could not create evidence pack.")
+                    )
                 )
             }
 
             val packId = JSONObject(createBody).optString("id")
             if (!PACK_ID.matches(packId)) {
                 return IncidentPackDownload(
-                    error = "The daemon returned an invalid evidence-pack id."
+                    error = localizedErr(context, com.overdrive.app.R.string.recording_err_pack_invalid_id, "The daemon returned an invalid evidence-pack id.")
                 )
             }
-            downloadIncidentPack(packId, destinationDir)
+            downloadIncidentPack(packId, destinationDir, context)
         } catch (t: Throwable) {
             Log.w(TAG, "createIncidentPack failed: ${t.message}")
-            IncidentPackDownload(error = t.message ?: "Could not create evidence pack.")
+            IncidentPackDownload(
+                error = t.message ?: localizedErr(context, com.overdrive.app.R.string.recording_err_pack_create, "Could not create evidence pack.")
+            )
         } finally {
             create?.disconnect()
         }
@@ -570,12 +591,15 @@ object RecordingsApiClient {
 
     private fun downloadIncidentPack(
         packId: String,
-        destinationDir: File
+        destinationDir: File,
+        context: android.content.Context? = null
     ): IncidentPackDownload {
         if ((!destinationDir.isDirectory && !destinationDir.mkdirs()) ||
             !destinationDir.canWrite()
         ) {
-            return IncidentPackDownload(error = "Could not prepare evidence-pack storage.")
+            return IncidentPackDownload(
+                error = localizedErr(context, com.overdrive.app.R.string.recording_err_pack_storage, "Could not prepare evidence-pack storage.")
+            )
         }
 
         val target = File(destinationDir, "OverDrive-Incident-$packId.zip")
@@ -594,7 +618,7 @@ object RecordingsApiClient {
                 return IncidentPackDownload(
                     error = apiError(
                         responseText(connection, code),
-                        "Could not download evidence pack."
+                        localizedErr(context, com.overdrive.app.R.string.recording_err_pack_download, "Could not download evidence pack.")
                     )
                 )
             }
@@ -612,18 +636,26 @@ object RecordingsApiClient {
                 }
             }
             if (!isZip(partial)) {
-                return IncidentPackDownload(error = "The downloaded evidence pack is invalid.")
+                return IncidentPackDownload(
+                    error = localizedErr(context, com.overdrive.app.R.string.recording_err_pack_invalid, "The downloaded evidence pack is invalid.")
+                )
             }
             if (target.exists() && !target.delete()) {
-                return IncidentPackDownload(error = "Could not replace the cached evidence pack.")
+                return IncidentPackDownload(
+                    error = localizedErr(context, com.overdrive.app.R.string.recording_err_pack_replace, "Could not replace the cached evidence pack.")
+                )
             }
             if (!partial.renameTo(target)) {
-                return IncidentPackDownload(error = "Could not finish the evidence-pack download.")
+                return IncidentPackDownload(
+                    error = localizedErr(context, com.overdrive.app.R.string.recording_err_pack_finish, "Could not finish the evidence-pack download.")
+                )
             }
             IncidentPackDownload(file = target)
         } catch (t: Throwable) {
             Log.w(TAG, "downloadIncidentPack failed: ${t.message}")
-            IncidentPackDownload(error = t.message ?: "Could not download evidence pack.")
+            IncidentPackDownload(
+                error = t.message ?: localizedErr(context, com.overdrive.app.R.string.recording_err_pack_download, "Could not download evidence pack.")
+            )
         } finally {
             partial.delete()
             download?.disconnect()
@@ -637,10 +669,15 @@ object RecordingsApiClient {
     fun setRecordingLocked(
         filename: String,
         path: String?,
-        lock: Boolean
+        lock: Boolean,
+        context: android.content.Context? = null
     ): LockToggleResult {
         if (filename.isBlank()) {
-            return LockToggleResult(success = false, locked = !lock, error = "Missing filename")
+            return LockToggleResult(
+                success = false,
+                locked = !lock,
+                error = localizedErr(context, com.overdrive.app.R.string.recording_err_missing_filename, "Missing filename")
+            )
         }
         var connection: java.net.HttpURLConnection? = null
         return try {
@@ -685,7 +722,7 @@ object RecordingsApiClient {
             LockToggleResult(
                 success = false,
                 locked = !lock,
-                error = t.message ?: "Request failed"
+                error = t.message ?: localizedErr(context, com.overdrive.app.R.string.recording_err_request_failed, "Request failed")
             )
         } finally {
             connection?.disconnect()

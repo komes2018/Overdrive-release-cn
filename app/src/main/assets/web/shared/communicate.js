@@ -10,10 +10,18 @@ var CommunicatePage = {
     MAX_CAPTURE_AGE_MS: 250,
     WORKLET_MODULE_URL: '/shared/communicate-worklet.js?v=1',
 
-    tt: function (key, fallback) {
-        var v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(key) : null;
+    tt: function (key, fallback, vars) {
+        var v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(key, vars) : null;
         if (v && v !== key) return v;
-        return fallback || key;
+        var s = fallback || key;
+        if (vars && typeof s === 'string') {
+            for (var name in vars) {
+                if (Object.prototype.hasOwnProperty.call(vars, name)) {
+                    s = s.split('{' + name + '}').join(String(vars[name]));
+                }
+            }
+        }
+        return s;
     },
 
     status: null,
@@ -557,18 +565,20 @@ var CommunicatePage = {
         var unreachable = carState === 'unreachable';
         var ready = !carOff && !unreachable && !!status.audioReady;
         var warning = !carOff && !unreachable && !ready;
-        var carLabel = carState === 'unknown' ? 'Car reachable' : 'Car online';
+        var carLabel = carState === 'unknown'
+            ? this.tt('communicate.car_reachable', 'Car reachable')
+            : this.tt('communicate.car_online', 'Car online');
         var text;
         if (carOff) {
-            text = 'Car off \u2022 Communication unavailable';
+            text = this.tt('communicate.car_off_unavailable', 'Car off \u2022 Communication unavailable');
         } else if (unreachable) {
-            text = 'Car unreachable';
+            text = this.tt('communicate.car_unreachable', 'Car unreachable');
         } else if (ready) {
-            text = carLabel + ' \u2022 Audio ready';
+            text = this.tt('communicate.audio_ready_status', '{car} \u2022 Audio ready', { car: carLabel });
         } else if (status.audioState === 'busy') {
-            text = carLabel + ' \u2022 Talk busy';
+            text = this.tt('communicate.talk_busy_status', '{car} \u2022 Talk busy', { car: carLabel });
         } else {
-            text = carLabel + ' \u2022 Setup required';
+            text = this.tt('communicate.setup_required_status', carLabel + ' \u2022 Setup required', { car: carLabel });
         }
         if (availability) {
             availability.classList.toggle('is-ready', ready);
@@ -705,8 +715,8 @@ var CommunicatePage = {
         }).catch(function (error) {
             if (!self.isPressCurrent(generation)) return;
             var reason = error && error.name === 'NotAllowedError'
-                ? 'Microphone permission was denied'
-                : 'Microphone is unavailable';
+                ? self.tt('communicate.mic_denied', 'Microphone permission was denied')
+                : self.tt('communicate.mic_unavailable', 'Microphone is unavailable');
             self.failTalk(reason);
         });
     },
@@ -806,7 +816,7 @@ var CommunicatePage = {
             } else if (message.type === 'failed') {
                 self.failTalk(message.reason || self.tt('communicate.audio_receiver_failed', 'The car audio receiver failed'));
             } else if (message.type === 'stopped') {
-                self.stopTalk(message.reason || 'Transmission ended');
+                self.stopTalk(message.reason || self.tt('communicate.transmission_ended', 'Transmission ended'));
             }
         };
         socket.onerror = function () {

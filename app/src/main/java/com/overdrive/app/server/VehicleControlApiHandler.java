@@ -3522,7 +3522,7 @@ public class VehicleControlApiHandler {
                         ? status.supported.booleanValue() : JSONObject.NULL);
                 response.put("available", false);
                 response.put("configState", status.configState);
-                response.put("error", Messages.get("vehicle_data_unavailable"));
+                response.put("error", Messages.get("errors.vehicle_data_unavailable"));
                 HttpResponse.sendJson(out, response.toString());
                 return;
             }

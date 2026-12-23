@@ -1043,14 +1043,14 @@
                                         <div style="display: flex; gap: 12px; flex-wrap: wrap;">
                                             <!-- Theme 1 -->
                                             <div style="border:1px solid var(--card-border); border-radius:8px; padding:8px; background:var(--bg-base); width: 140px; text-align: center;">
-                                                <div style="font-size:12px; font-weight:600; margin-bottom:8px;">Sentry 1</div>
+                                                <div style="font-size:12px; font-weight:600; margin-bottom:8px;" data-i18n="surveillance.theme_sentry_1">哨兵主题 1</div>
                                                 <button type="button" class="btn btn-primary" style="width:100%; font-size:12px; padding:6px 0;" onclick="SurvSettings.downloadAndSetTheme('https://komes2018.cloud/assets/themes/sentry1.gif', 'sentry1.gif', this, 'https://raw.githubusercontent.com/komes2018/Overdrive-release-cn/main/themes/sentry1.gif')">
                                                     <span data-i18n="surveillance.download_set">下载并应用</span>
                                                 </button>
                                             </div>
                                             <!-- Theme 2 -->
                                             <div style="border:1px solid var(--card-border); border-radius:8px; padding:8px; background:var(--bg-base); width: 140px; text-align: center;">
-                                                <div style="font-size:12px; font-weight:600; margin-bottom:8px;">Sentry 2</div>
+                                                <div style="font-size:12px; font-weight:600; margin-bottom:8px;" data-i18n="surveillance.theme_sentry_2">哨兵主题 2</div>
                                                 <button type="button" class="btn btn-primary" style="width:100%; font-size:12px; padding:6px 0;" onclick="SurvSettings.downloadAndSetTheme('https://komes2018.cloud/assets/themes/sentry2.gif', 'sentry2.gif', this, 'https://raw.githubusercontent.com/komes2018/Overdrive-release-cn/main/themes/sentry2.gif')">
                                                     <span data-i18n="surveillance.download_set">下载并应用</span>
                                                 </button>
@@ -1337,11 +1337,11 @@
                         <div class="info-box">
                             <div class="info-row">
                                 <span class="label" data-i18n="recording.active_estimate">基于当前设置估算</span>
-                                <span class="value" id="survActiveEstimate">— Mbps · — / hr · ~—</span>
+                                <span class="value" id="survActiveEstimate">— Mbps · — / 小时 · ~—</span>
                             </div>
                             <div class="info-row" style="font-size: 0.85em; opacity: 0.7;">
                                 <span class="label" data-i18n="recording.native_resolution">原生分辨率</span>
-                                <span class="value">2560×1920 mosaic · 4 × 1280×960 cameras</span>
+                                <span class="value" data-i18n="recording.native_resolution_default">2560×1920 拼图 · 4 路 1280×960 摄像头</span>
                             </div>
                             <div class="info-row" id="survFpsClampRow" style="display: none; font-size: 0.85em;">
                                 <span class="label" data-i18n="recording.fps_actual">实测帧率 (FPS)</span>
@@ -1473,7 +1473,7 @@
                             </div>
                             <div class="setting-control">
                                 <div class="slider-control">
-                                    <span class="slider-value" id="survRectifyValue">Off</span>
+                                    <span class="slider-value" id="survRectifyValue" data-i18n="status.off">关</span>
                                     <input type="range" class="slider" id="survRectifySlider" min="0" max="100" step="1" value="0" oninput="SurvSettings.updateRectifyStrength(this.value)">
                                 </div>
                                 <!-- Range labels constrained to the 120px slider track
@@ -1730,7 +1730,7 @@
                                 <span class="sd-status-text" id="survSdStatusText" data-i18n="recording.sd_checking">检查中...</span>
                             </div>
                             <div class="sd-space-info" id="survSdSpaceInfo" style="display:none;">
-                                <span id="survSdFree">-- free</span> / <span id="survSdTotal">-- total</span>
+                                <span id="survSdFree">-- 可用</span> / <span id="survSdTotal">-- 总计</span>
                             </div>
                         </div>
                         <!-- USB Drive Status -->
@@ -1740,7 +1740,7 @@
                                 <span class="sd-status-text" id="survUsbStatusText" data-i18n="recording.usb_checking">检查中...</span>
                             </div>
                             <div class="sd-space-info" id="survUsbSpaceInfo" style="display:none;">
-                                <span id="survUsbFree">-- free</span> / <span id="survUsbTotal">-- total</span>
+                                <span id="survUsbFree">-- 可用</span> / <span id="survUsbTotal">-- 总计</span>
                             </div>
                         </div>
                         <div class="setting-row" style="border-bottom:none;padding-bottom:8px;">

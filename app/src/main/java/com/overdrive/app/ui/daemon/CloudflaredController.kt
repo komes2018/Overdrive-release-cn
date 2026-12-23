@@ -39,7 +39,10 @@ class CloudflaredController(
                     com.overdrive.app.config.UnifiedConfigManager.setCloudflared(resetConfig)
                 }.start()
             }
-            callback.onError("Paid version requires a token")
+            callback.onError(
+                com.overdrive.app.util.AppLocaleContext.of(context)
+                    .getString(com.overdrive.app.R.string.daemon_error_paid_token)
+            )
             return
         }
         callback.onStatusChanged(DaemonStatus.STARTING, "Starting cloudflared tunnel...")

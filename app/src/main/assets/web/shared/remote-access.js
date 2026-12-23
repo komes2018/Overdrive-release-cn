@@ -644,7 +644,8 @@ var RemoteAccess = (function () {
                 tr('keyfob_return_hint', '车钥匙：需先确认远离，再次检测到钥匙靠近时才触发解锁。'));
             if (unlock && fobOnly) label = (el('raUnlockTrigger').value === 'near' ?
                 tr('keyfob_near_hint', '车钥匙：检测到钥匙即解锁；不需要前置远离事件。') :
-                tr('keyfob_return_hint', '车钥匙：需先确认远离，再次检测到钥匙靠近时才触发解锁。')) + ' Power and closures are checked.';
+                tr('keyfob_return_hint', '车钥匙：需先确认远离，再次检测到钥匙靠近时才触发解锁。')) + ' ' +
+                tr('power_closures_checked', '同时会校验车辆电源与车门闭合状态。');
             if (lock) label += (label ? ' ' : '') + lockRuleDetail(
                 state.phones.some(function (phone) { return phone.enabled; }),
                 fobEnabled && supports('keyFobLock') && el('raKeyFobLockEnabled').checked);
@@ -819,7 +820,7 @@ var RemoteAccess = (function () {
         text('raKeyFobMask', finite(view.fob.lastMask) && view.fob.lastMask >= 0 && Math.floor(view.fob.lastMask) === view.fob.lastMask ?
             '0x' + view.fob.lastMask.toString(16).toUpperCase() : '—');
         text('raKeyFobAge', eventAgeText(view.age));
-        text('raKeyFobSource', view.active ? 'Vehicle CAN · 0x180' : view.fob.sourceStatus ?
+        text('raKeyFobSource', view.active ? tr('keyfob_source_can', '车辆 CAN · 0x180') : view.fob.sourceStatus ?
             String(view.fob.sourceStatus).replace(/_/g, ' ') : '—');
         var lockDraft = el('raKeyFobEnabled').checked && el('raKeyFobLockEnabled').checked;
         el('raKeyFobDepartureRow').hidden = !lockDraft;
@@ -1271,7 +1272,7 @@ var RemoteAccess = (function () {
                 if (generation !== state.modelGeneration) return;
                 el('raVehicleCanvas').hidden = true;
                 if (!el('raVehiclePoster').src) {
-                    text('raVehiclePlaceholder', 'Loading your selected vehicle…');
+                    text('raVehiclePlaceholder', tr('loading_vehicle', '正在加载所选车型…'));
                     el('raVehiclePlaceholder').hidden = false;
                 }
                 disposeVehiclePreview();

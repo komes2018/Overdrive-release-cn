@@ -190,10 +190,10 @@
             }
             return fetch(url, options || {}).then(function (response) {
                 return response.json().catch(function () {
-                    return { success: false, error: 'The daemon returned an invalid response.' };
+                    return { success: false, error: t('genai.invalid_daemon_response') };
                 }).then(function (data) {
                     if (!response.ok || data.success === false) {
-                        var error = new Error(data.error || ('Request failed (' + response.status + ')'));
+                        var error = new Error(data.error || t('genai.request_failed', { status: response.status }));
                         error.code = data.code || '';
                         throw error;
                     }
@@ -209,7 +209,7 @@
             }
             return Promise.resolve(window.confirm(
                 (options.title ? options.title + '\n\n' : '')
-                    + (options.body || 'Continue?')));
+                    + (options.body || t('genai.continue_prompt'))));
         },
 
         requestViaBridge: function (url, options) {
@@ -249,13 +249,13 @@
             var data;
             try { data = JSON.parse(raw || '{}'); }
             catch (error) {
-                pending.reject(new Error('The daemon returned an invalid response.'));
+                pending.reject(new Error(t('genai.invalid_daemon_response')));
                 return;
             }
             var status = Number(data._status || 200);
             delete data._status;
             if (status < 200 || status >= 300 || data.success === false) {
-                var failure = new Error(data.error || ('Request failed (' + status + ')'));
+                var failure = new Error(data.error || t('genai.request_failed', { status: status }));
                 failure.code = data.code || '';
                 pending.reject(failure);
                 return;
@@ -1715,8 +1715,7 @@
                 self.selectedMode = 'vehicle_history';
                 self.messages.push({
                     role: 'assistant',
-                    content: 'I could not search vehicle history: '
-                        + error.message
+                    content: t('genai.history_search_failed', { reason: error.message })
                 });
             }).then(function () {
                 self.busy = false;
@@ -1817,7 +1816,7 @@
                 } else if (message.type === 'error') {
                     completed = true;
                     self.finishChatFailure(
-                        message.error || 'The request failed.',
+                        message.error || t('genai.request_failed_generic'),
                         generation);
                 }
             };
@@ -1832,7 +1831,7 @@
                         messages, mode, requestId, generation);
                 } else {
                     self.finishChatFailure(
-                        'The streaming connection closed before completion.',
+                        t('genai.stream_closed_early'),
                         generation);
                 }
             };
@@ -1898,7 +1897,7 @@
                 reply.pending = false;
                 if (!reply.content) {
                     reply.content =
-                        'I could not complete that request: ' + reason;
+                        t('genai.request_incomplete', { reason: reason });
                 }
             }
             this.streamMessage = null;
@@ -2168,13 +2167,13 @@
             if (type === 'climate_temperature') {
                 var zone = Number(proposal.zone);
                 var zoneName = zone === 1
-                    ? 'driver zone' : (zone === 2
-                        ? 'passenger zone' : 'both zones');
+                    ? t('genai.zone_driver') : (zone === 2
+                        ? t('genai.zone_passenger') : t('genai.zone_both'));
                 detail.textContent = Number(proposal.temperatureC)
                     + ' °C · ' + zoneName;
             } else if (type === 'sunshade') {
                 detail.textContent =
-                    'Sunshade · ' + String(proposal.operation || '');
+                    t('genai.sunshade_detail', { op: String(proposal.operation || '') });
             } else {
                 detail.textContent =
                     proposal.automationName || t('genai.saved_automation');
@@ -2425,13 +2424,14 @@
 
                 var title = document.createElement('strong');
                 if (kind === 'trip') {
-                    title.textContent = 'Trip';
+                    title.textContent = t('genai.history_trip_title');
                 } else if (kind === 'charging') {
-                    title.textContent = item.isDc ? 'DC charging session'
-                        : 'Charging session';
+                    title.textContent = item.isDc ? t('genai.history_dc_charging_title')
+                        : t('genai.history_charging_title');
                 } else {
                     title.textContent = item.type
-                        ? String(item.type) + ' event' : 'Recording event';
+                        ? t('genai.history_type_event_title', { type: String(item.type) })
+                        : t('genai.history_recording_event_title');
                 }
                 card.appendChild(title);
 
@@ -2453,7 +2453,7 @@
                     if (item.overallScore != null) {
                         var score = Number(item.overallScore);
                         if (isFinite(score)) {
-                            detailParts.push('Score ' + Math.round(score));
+                            detailParts.push(t('genai.history_score', { score: Math.round(score) }));
                         }
                     }
                 } else if (kind === 'charging') {
@@ -2468,7 +2468,7 @@
                         var peakPower = Number(item.peakPower);
                         if (isFinite(peakPower)) {
                             detailParts.push(
-                                peakPower.toFixed(1) + ' kW peak');
+                                t('genai.history_peak_power', { power: peakPower.toFixed(1) }));
                         }
                     }
                     if (item.startSoc != null && item.endSoc != null) {
@@ -2491,7 +2491,7 @@
                         + Number(item.vehicleCount || 0)
                         + Number(item.bikeCount || 0)
                         + Number(item.animalCount || 0);
-                    if (actors > 0) detailParts.push(actors + ' detected');
+                    if (actors > 0) detailParts.push(t('genai.history_detected_count', { count: actors }));
                 }
                 if (detailParts.length) {
                     var detail = document.createElement('div');
@@ -2577,7 +2577,7 @@
                     var card = document.createElement('div');
                     card.className = 'ai-result-card';
                     var title = document.createElement('strong');
-                    title.textContent = item.name || 'Community automation';
+                    title.textContent = item.name || t('genai.community_automation_fallback');
                     card.appendChild(title);
                     if (item.description) {
                         var description = document.createElement('div');
@@ -2590,7 +2590,7 @@
                     var rating = Number(item.ratingAvg || 0);
                     meta.textContent = (isFinite(rating) && rating > 0
                         ? rating.toFixed(1) + '★ · ' : '')
-                        + (item.downloadCount || 0) + ' downloads';
+                        + t('genai.downloads_count', { count: (item.downloadCount || 0) });
                     card.appendChild(meta);
                     var controls = document.createElement('div');
                     controls.className = 'ai-result-actions';

@@ -33,7 +33,8 @@
         var btn = document.createElement('button');
         btn.className = 'lang-chip';
         btn.type = 'button';
-        btn.setAttribute('aria-label', 'Select language');
+        btn.setAttribute('aria-label', BYD.i18n.t('common.select_language') || 'Select language');
+        btn.setAttribute('data-i18n-attr', 'aria-label:common.select_language');
         btn.innerHTML =
             '<svg class="lang-chip-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
                 '<circle cx="12" cy="12" r="10"/>' +

@@ -327,7 +327,7 @@ class DaemonsViewModel(app: Application) : AndroidViewModel(app) {
                     LogManager.getInstance().warn("Daemons",
                         "Failed to clear start blockers for ${type.displayName}: $error")
                     updateState(type, DaemonStatus.ERROR,
-                        "Could not prepare daemon start: $error")
+                        appStr(R.string.daemon_error_prepare_start, error))
                 }
             }
         )
@@ -583,7 +583,8 @@ class DaemonsViewModel(app: Application) : AndroidViewModel(app) {
             "connecting", "reloading" -> appStr(R.string.daemon_status_wireguard_connecting, endpoint)
             "error" -> appStr(
                 R.string.daemon_status_wireguard_error,
-                status?.optString("error", "")?.ifEmpty { "unknown" } ?: "unknown"
+                status?.optString("error", "")?.ifEmpty { appStr(R.string.daemon_error_unknown) }
+                    ?: appStr(R.string.daemon_error_unknown)
             )
             else -> appStr(R.string.daemon_status_running)
         }

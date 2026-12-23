@@ -63,7 +63,10 @@ class DaemonAdapter(
                 state.needsConfiguration -> state.configurationMessage
                     ?: ctx.getString(R.string.daemon_status_needs_config)
                 state.status == DaemonStatus.RUNNING -> {
-                    val extra = state.statusText
+                    val rawExtra = state.statusText
+                    val extra = if (rawExtra == "Sing-box proxy running on port 8119") {
+                        ctx.getString(R.string.daemon_status_singbox_running)
+                    } else rawExtra
                     val uptimeStr = state.uptime
                     when {
                         isEndpointStatus(extra) && !uptimeStr.isNullOrEmpty() ->
@@ -239,7 +242,7 @@ class DaemonAdapter(
         private fun isEndpointStatus(text: String): Boolean {
             if (text.isBlank()) return false
             if (text.contains("://")) return true
-            if (text.contains("Proxy", ignoreCase = true)) return true
+            if (text.contains("Proxy", ignoreCase = true) || text.contains("代理")) return true
             return IPV4.containsMatchIn(text)
         }
     }
