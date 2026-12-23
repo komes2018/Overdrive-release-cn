@@ -27,6 +27,8 @@ streamSandbox.BYD = streamSandbox.window.BYD;
 vm.runInNewContext(streamJs, streamSandbox);
 const stream = streamSandbox.BYD.stream;
 assert.strictEqual(stream.BROADWAY_MAX_INFLIGHT, 6);
+assert.strictEqual(stream.BROADWAY_MAX_IDR_INFLIGHT, 12);
+assert(streamJs.includes('video.buffered.end(video.buffered.length - 1)'), 'latency monitor must read newest buffered range');
 
 const sps = new Uint8Array([0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f]);
 const pps = new Uint8Array([0, 0, 0, 1, 0x68, 0xce, 0x38, 0x80]);
@@ -49,7 +51,9 @@ assert.strictEqual(stream._broadwayDroppingUntilIdr, true);
 assert.strictEqual(stream._shouldDecodeBroadwayPacket(pFrame, 0), false, 'must stay dropping until IDR');
 assert.strictEqual(stream._shouldDecodeBroadwayPacket(sps, 10), true, 'must keep SPS/PPS config packets');
 assert.strictEqual(stream._shouldDecodeBroadwayPacket(pps, 10), true, 'must keep PPS config packets');
-assert.strictEqual(stream._shouldDecodeBroadwayPacket(idr, 10), true, 'IDR must pass and clear latch');
+assert.strictEqual(stream._shouldDecodeBroadwayPacket(idr, 12), false, 'must drop IDR when backlog hits IDR cap');
+assert.strictEqual(stream._broadwayDroppingUntilIdr, true);
+assert.strictEqual(stream._shouldDecodeBroadwayPacket(idr, 10), true, 'IDR must pass below IDR cap and clear latch');
 assert.strictEqual(stream._broadwayDroppingUntilIdr, false);
 assert.strictEqual(stream._shouldDecodeBroadwayPacket(pFrame, 2), true, 'P-frame resumes after IDR');
 

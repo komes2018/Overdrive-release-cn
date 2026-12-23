@@ -43,7 +43,7 @@ public class LiveViewConnectionStateAssetTest {
         assertTrue(liveView.contains("Decoder.js?v=pool2"));
         assertTrue(liveView.contains("Player.js?v=4"));
         assertTrue(stream.contains("this.isDiLink5 = data.dilink5 === true"));
-        assertTrue(liveView.contains("stream.js?v=index7"));
+        assertTrue(liveView.contains("stream.js?v=index8"));
     }
 
     @Test

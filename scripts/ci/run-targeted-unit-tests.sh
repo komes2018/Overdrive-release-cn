@@ -181,6 +181,8 @@ TESTS=(
   --tests "com.overdrive.app.battery.BatteryChartHoverGeometryTest"
   --tests "com.overdrive.app.ui.RecordingIdentityClientContractTest"
   --tests "com.overdrive.app.power.StealthPanelLockPolicyTest"
+  --tests "com.overdrive.app.recording.DiLinkAccOffPreservesRecordingModeTest"
+  --tests "com.overdrive.app.camera.Di4ZeroFrameRecoveryPolicyTest"
   --tests "com.overdrive.app.ui.WebViewFileChooserPolicyTest"
   --tests "com.overdrive.app.ui.ScreenshotPrivacyModeAssetTest"
   --tests "com.overdrive.app.surveillance.ScreenDeterrentPreviewSafetyContractTest"

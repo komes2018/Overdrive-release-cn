@@ -7,6 +7,8 @@ package com.overdrive.app.power;
  */
 final class StealthPanelLockPolicy {
 
+    static final long DARKEN_FAILURE_COOLDOWN_MS = 120_000L;
+
     enum AcquireResult {
         SUCCEEDED,
         FAILED_NOT_APPLIED,
@@ -31,6 +33,20 @@ final class StealthPanelLockPolicy {
     }
 
     private StealthPanelLockPolicy() {}
+
+    static boolean isInDarkenFailureCooldown(
+            long lastFailureElapsedMs, long nowElapsedMs, long cooldownMs) {
+        if (lastFailureElapsedMs <= 0L || cooldownMs <= 0L) {
+            return false;
+        }
+        return nowElapsedMs >= lastFailureElapsedMs
+                && (nowElapsedMs - lastFailureElapsedMs) < cooldownMs;
+    }
+
+    static boolean shouldAttemptNullTokenFallback(
+            boolean want, boolean screenStillOn, boolean tokenWasNull) {
+        return !want && screenStillOn && !tokenWasNull;
+    }
 
     static Outcome acquireOffLock(
             boolean currentlyHeld,

@@ -141,6 +141,8 @@ public class AvcHalWarmup {
      * possible while preventing churn against a structural flake.
      */
     private static final long FORCE_RESTART_COOLDOWN_MS = 5L * 60_000L;
+    private static final long DILINK4_ZERO_FRAME_FALLBACK_COOLDOWN_MS = 120_000L;
+    private static volatile long lastDilink4ZeroFrameFallbackMs = 0L;
 
     /** Last forceRestartAvc time (instance scope). 0 = never. */
     private long lastForceRestartMs = 0L;
@@ -1104,6 +1106,36 @@ public class AvcHalWarmup {
      *
      * @return true only when a legacy AVC launch was issued
      */
+    public static boolean warmupDilink4ZeroFrameFallback() {
+        if (isDiLink5Selected() || !isDilink4Mode()) return false;
+        synchronized (AVC_PROCESS_LANE) {
+            if (isDiLink5Selected() || !isDilink4Mode()) return false;
+            long nowElapsed = android.os.SystemClock.elapsedRealtime();
+            if (lastDilink4ZeroFrameFallbackMs > 0L
+                    && nowElapsed >= lastDilink4ZeroFrameFallbackMs
+                    && (nowElapsed - lastDilink4ZeroFrameFallbackMs)
+                        < DILINK4_ZERO_FRAME_FALLBACK_COOLDOWN_MS) {
+                return false;
+            }
+            AvcProbeResult probe = probeAvcProcess();
+            if (probe.state == AvcProbeState.RUNNING) {
+                logger.info("dilink4 zero-frame fallback: com.byd.avc already running");
+                return false;
+            }
+            logger.info("dilink4 zero-frame fallback: launching com.byd.avc for HAL recovery");
+            boolean launched = COLD_OPEN_WARMUP.launchAvc();
+            if (launched) {
+                lastDilink4ZeroFrameFallbackMs = android.os.SystemClock.elapsedRealtime();
+                try {
+                    Thread.sleep(2000L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return launched;
+        }
+    }
+
     public static boolean ensureAvcAlive() {
         if (isDiLink5Selected()) return false;
         synchronized (AVC_PROCESS_LANE) {

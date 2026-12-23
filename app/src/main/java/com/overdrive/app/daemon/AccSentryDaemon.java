@@ -5041,10 +5041,19 @@ public class AccSentryDaemon {
                 if (!isPanelRequestCurrent(generation, false)) {
                     return true;
                 }
+                if (com.overdrive.app.power.StealthPanel
+                        .isDarkenFailureCooldownActive()) {
+                    return configCommitted;
+                }
                 boolean darkened =
                         com.overdrive.app.power.StealthPanel
                                 .turnOff(appContext);
                 if (!darkened) {
+                    if (com.overdrive.app.power.StealthPanel
+                            .isDarkenFailureCooldownActive()) {
+                        log("WARN: parked panel did not darken after all tiers — entering 120s cooldown");
+                        return configCommitted;
+                    }
                     log("WARN: parked panel did not darken after both tiers");
                 }
                 return darkened && configCommitted;

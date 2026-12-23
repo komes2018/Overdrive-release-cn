@@ -342,6 +342,15 @@ BYD.recording = {
         await this.loadOemDashcam();
         await this.loadRecordingLayout();
 
+        // Refresh parked-sentry-only preset status so external/preset toggles stay in sync.
+        try {
+            const sResp = await fetch('/api/surveillance/config');
+            const sData = await sResp.json();
+            if (sData && sData.success && sData.config && sData.config.parkedSentryOnlyPreset) {
+                this._ecoPreset = sData.config.parkedSentryOnlyPreset;
+            }
+        } catch (e) {}
+
         // Update UI with all reloaded settings.
         //
         // Re-check hasUnsavedChanges: reloadConfig() is async with several

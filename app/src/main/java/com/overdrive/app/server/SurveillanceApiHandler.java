@@ -2694,7 +2694,7 @@ public class SurveillanceApiHandler {
         JSONObject bsCfg = ucmRoot != null ? ucmRoot.optJSONObject("blindspot") : null;
         String cameraMode = camCfg != null ? camCfg.optString("cameraMode", "default") : "default";
         String operatingMode = survConfig != null ? survConfig.optString("operatingMode", "onAndOff") : "onAndOff";
-        boolean survEnabled = survConfig != null && survConfig.optBoolean("enabled", false);
+        boolean survEnabled = survConfig != null && survConfig.optBoolean("surveillanceEnabled", false);
         String recordingMode = recCfg != null ? recCfg.optString("mode", "NONE") : CameraDaemon.getRecordingMode();
         String oemRecordingMode = com.overdrive.app.config.UnifiedConfigManager.getOemRecordingMode();
         boolean blindSpotEnabled = bsCfg != null && bsCfg.optBoolean("enabled", false);
@@ -2710,7 +2710,7 @@ public class SurveillanceApiHandler {
      * <p>Currently supports {@code "parked_sentry_only"}:
      * turns OFF ACC-ON panoramic recording (NONE), OEM forward driving recording (off),
      * and turn-signal blind-spot keep-warm (false), while enabling parked surveillance
-     * (operatingMode=onAndOff, surveillance.enabled=true) and parked low-power idle
+     * (operatingMode=onAndOff, surveillance.surveillanceEnabled=true) and parked low-power idle
      * throttling. Never runs force-stop or forced camera teardown on DiLink 4/5.
      */
     private static void handleApplyPreset(OutputStream out, String body) throws Exception {
@@ -2722,11 +2722,11 @@ public class SurveillanceApiHandler {
                 return;
             }
 
-            // 1. Ensure parked surveillance can arm when ACC OFF (onAndOff + enabled=true).
+            // 1. Ensure parked surveillance can arm when ACC OFF (onAndOff + surveillanceEnabled=true).
             JSONObject survUpdates = new JSONObject();
             survUpdates.put("operatingMode", "onAndOff");
             survUpdates.put("operatingModeSetByUser", true);
-            survUpdates.put("enabled", true);
+            survUpdates.put("surveillanceEnabled", true);
             if (!com.overdrive.app.config.UnifiedConfigManager.updateSection("surveillance", survUpdates)) {
                 HttpResponse.sendJsonError(out, "Failed to persist surveillance preset settings");
                 return;

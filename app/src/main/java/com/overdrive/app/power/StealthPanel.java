@@ -182,6 +182,7 @@ public final class StealthPanel {
      */
     public static boolean turnOn(Context ctx) {
         if (ctx == null) return false;
+        lastDarkenFailureElapsedMs = 0L;
         // REGRESSION GUARD (DiLink 3): turnOn is intentionally reachable on every
         // unit, but it must not introduce a panel write that legacy never made —
         // a legacy unit must never newly invoke TurnBacklightOnWithLock on an
@@ -229,6 +230,9 @@ public final class StealthPanel {
      */
     private static boolean apply(Context ctx, boolean want, boolean allowTier2) {
         final int target = want ? SCREEN_STATUS_ON : SCREEN_STATUS_OFF;
+        if (!want && isDarkenFailureCooldownActive()) {
+            return false;
+        }
         int status = screenStatus(ctx);
 
         // A WAKE on a platform that ever takes the tier-2 lock must not trust the
@@ -335,6 +339,14 @@ public final class StealthPanel {
             // the other daemon — and an unreleased OFF lock is the unrecoverable
             // outcome. Releasing a lock nobody holds is a no-op or a caught throw.
             setBacklightWithLock(ctx, true, false);
+            if (tier3BydSettingOffUsed || forceWakeRelease) {
+                setBacklightViaBydSettingDevice(ctx, true);
+                tier3BydSettingOffUsed = false;
+            }
+            status = screenStatus(ctx);
+        } else if (want && tier3BydSettingOffUsed) {
+            setBacklightViaBydSettingDevice(ctx, true);
+            tier3BydSettingOffUsed = false;
             status = screenStatus(ctx);
         } else if (allowTier2 && status != target && isPlausibleStatus(status)
                 && status != SCREEN_STATUS_UNKNOWN) {
@@ -351,6 +363,31 @@ public final class StealthPanel {
             // it is still needed.)
             setBacklightWithLock(ctx, want, !want);
             status = screenStatus(ctx);
+            if (!want && status == SCREEN_STATUS_ON
+                    && StealthPanelLockPolicy.shouldAttemptNullTokenFallback(
+                        false, true, tier2TokenWasNull)) {
+                if (tryTier2NullTokenFallback(ctx)) {
+                    status = screenStatus(ctx);
+                    if (status == SCREEN_STATUS_OFF) {
+                        preferNullTier2Token = true;
+                    }
+                }
+            }
+            if (!want && status == SCREEN_STATUS_ON) {
+                if (setBacklightViaBydSettingDevice(ctx, false)) {
+                    tier3BydSettingOffUsed = true;
+                    status = screenStatus(ctx);
+                }
+            }
+        }
+
+        if (!want) {
+            if (status == SCREEN_STATUS_OFF) {
+                lastDarkenFailureElapsedMs = 0L;
+            } else if (status == SCREEN_STATUS_ON) {
+                lastDarkenFailureElapsedMs = SystemClock.elapsedRealtime();
+                dumpBacklightCapabilitiesOnce(ctx);
+            }
         }
 
         boolean ok = (status == target) || !isPlausibleStatus(status)
@@ -483,6 +520,7 @@ public final class StealthPanel {
      * consulted and {@code apply()} reads the truth directly.
      */
     public static void notePanelStateChangedExternally() {
+        lastDarkenFailureElapsedMs = 0L;
         try {
             // Already cleared → skip the write. This is a full-file config
             // read-modify-write that bumps the mtime and therefore invalidates the
@@ -799,8 +837,42 @@ public final class StealthPanel {
         return released;
     }
 
+    public static boolean isDarkenFailureCooldownActive() {
+        return StealthPanelLockPolicy.isInDarkenFailureCooldown(
+            lastDarkenFailureElapsedMs,
+            SystemClock.elapsedRealtime(),
+            StealthPanelLockPolicy.DARKEN_FAILURE_COOLDOWN_MS);
+    }
+
     private static StealthPanelLockPolicy.AcquireResult acquireTier2Lock(
             Object service, Method offMethod) {
+        if (preferNullTier2Token) {
+            try {
+                offMethod.invoke(service, (Object) null);
+                tier2TokenWasNull = true;
+                return StealthPanelLockPolicy.AcquireResult.SUCCEEDED;
+            } catch (Throwable nullFirst) {
+                if (!isArgumentRejection(nullFirst)) {
+                    logger.debug("backlight tier2 preferred-null off failed after possible apply ("
+                        + nullFirst + ") — not retrying to avoid stacking locks");
+                    return StealthPanelLockPolicy.AcquireResult.FAILED_MAY_HAVE_APPLIED;
+                }
+                logger.debug("backlight tier2 preferred-null rejected — retrying with binder token");
+                try {
+                    offMethod.invoke(service, LOCK_TOKEN);
+                    tier2TokenWasNull = false;
+                    return StealthPanelLockPolicy.AcquireResult.SUCCEEDED;
+                } catch (Throwable binderFail) {
+                    if (!isArgumentRejection(binderFail)) {
+                        logger.debug("backlight tier2 binder-token off failed after possible apply ("
+                            + binderFail + ")");
+                        return StealthPanelLockPolicy.AcquireResult.FAILED_MAY_HAVE_APPLIED;
+                    }
+                    logger.debug("backlight tier2 binder-token rejected: " + binderFail.getMessage());
+                    return StealthPanelLockPolicy.AcquireResult.FAILED_NOT_APPLIED;
+                }
+            }
+        }
         try {
             offMethod.invoke(service, LOCK_TOKEN);
             tier2TokenWasNull = false;
@@ -826,6 +898,124 @@ public final class StealthPanel {
                 return StealthPanelLockPolicy.AcquireResult.FAILED_NOT_APPLIED;
             }
         }
+    }
+
+    private static boolean tryTier2NullTokenFallback(Context ctx) {
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm == null) return false;
+            Object service = powerManagerService(pm);
+            if (service == null) return false;
+            Method onMethod = service.getClass().getMethod(
+                "TurnBacklightOnWithLock", IBinder.class, String.class);
+            Method offMethod = service.getClass().getMethod(
+                "TurnBacklightOffWithLock", IBinder.class);
+            if (!releaseTier2Lock(service, onMethod)) {
+                logger.debug("backlight tier2b: refusing null-token fallback because release failed");
+                return false;
+            }
+            offMethod.invoke(service, (Object) null);
+            tier2TokenWasNull = true;
+            tier2LockHeld = true;
+            logger.info("backlight tier2b: TurnBacklightOffWithLock(null) fallback invoked");
+            return true;
+        } catch (Throwable t) {
+            logger.debug("backlight tier2b (null-token) failed: " + t.getMessage());
+            return false;
+        }
+    }
+
+    private static boolean setBacklightViaBydSettingDevice(Context ctx, boolean on) {
+        try {
+            if (!bydSettingResolved) {
+                synchronized (StealthPanel.class) {
+                    if (!bydSettingResolved) {
+                        try {
+                            Class<?> cls = Class.forName(
+                                "android.hardware.bydauto.setting.BYDAutoSettingDevice");
+                            bydSettingClass = cls;
+                            bydSettingGetInstance = cls.getMethod("getInstance", Context.class);
+                            try { bydSettingTurnOn = cls.getMethod("turnBacklightOn"); }
+                            catch (NoSuchMethodException ignored) {}
+                            try { bydSettingTurnOff = cls.getMethod("turnBacklightOff"); }
+                            catch (NoSuchMethodException ignored) {}
+                        } catch (Throwable t) {
+                            logger.debug("backlight tier3: BYDAutoSettingDevice unavailable: "
+                                + t.getMessage());
+                        } finally {
+                            bydSettingResolved = true;
+                        }
+                    }
+                }
+            }
+            Method getInst = bydSettingGetInstance;
+            Method action = on ? bydSettingTurnOn : bydSettingTurnOff;
+            if (getInst == null || action == null) return false;
+            Object device = getInst.invoke(null, ctx);
+            if (device == null) return false;
+            action.invoke(device);
+            logger.info("backlight tier3: BYDAutoSettingDevice."
+                + (on ? "turnBacklightOn" : "turnBacklightOff") + " invoked");
+            return true;
+        } catch (Throwable t) {
+            logger.debug("backlight tier3 (BYDAutoSettingDevice) failed: " + t.getMessage());
+            return false;
+        }
+    }
+
+    private static void dumpBacklightCapabilitiesOnce(Context ctx) {
+        if (!diagDumped.compareAndSet(false, true)) return;
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            logger.info("backlight diag: PowerManager=["
+                + collectBacklightMethodSignatures(PowerManager.class) + "]");
+            if (pm != null) {
+                Object svc = powerManagerService(pm);
+                if (svc != null) {
+                    logger.info("backlight diag: IPowerManager=["
+                        + collectBacklightMethodSignatures(svc.getClass()) + "]");
+                }
+            }
+            Class<?> settingCls = bydSettingClass;
+            if (settingCls == null) {
+                try {
+                    settingCls = Class.forName(
+                        "android.hardware.bydauto.setting.BYDAutoSettingDevice");
+                } catch (Throwable ignored) {}
+            }
+            if (settingCls != null) {
+                logger.info("backlight diag: BYDAutoSettingDevice=["
+                    + collectBacklightMethodSignatures(settingCls) + "]");
+            }
+        } catch (Throwable t) {
+            logger.debug("backlight diag failed: " + t.getMessage());
+        }
+    }
+
+    private static String collectBacklightMethodSignatures(Class<?> cls) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            for (Method m : cls.getMethods()) {
+                String n = m.getName().toLowerCase(java.util.Locale.US);
+                if (!(n.contains("backlight") || n.contains("screen")
+                        || n.contains("display") || n.contains("sleep"))) {
+                    continue;
+                }
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(m.getName()).append('(');
+                Class<?>[] params = m.getParameterTypes();
+                for (int i = 0; i < params.length; i++) {
+                    if (i > 0) sb.append(',');
+                    sb.append(params[i].getSimpleName());
+                }
+                sb.append(')');
+                if (sb.length() > 1400) {
+                    sb.append(", ...");
+                    break;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return sb.toString();
     }
 
     /**
@@ -891,6 +1081,16 @@ public final class StealthPanel {
      * (or vice versa), and an unreleased OFF lock means a permanently dark panel.
      */
     private static volatile boolean tier2TokenWasNull;
+    private static volatile boolean preferNullTier2Token;
+    private static volatile boolean tier3BydSettingOffUsed;
+    private static volatile long lastDarkenFailureElapsedMs;
+    private static final java.util.concurrent.atomic.AtomicBoolean diagDumped =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static volatile boolean bydSettingResolved;
+    private static volatile Class<?> bydSettingClass;
+    private static volatile Method bydSettingGetInstance;
+    private static volatile Method bydSettingTurnOn;
+    private static volatile Method bydSettingTurnOff;
 
     /**
      * True when a reflective invoke failed in a way that proves the vendor call

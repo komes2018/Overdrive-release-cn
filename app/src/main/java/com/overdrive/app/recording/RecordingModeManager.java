@@ -2024,11 +2024,13 @@ public class RecordingModeManager {
                     // will start it; we just record state.
                     logger.info("ACC OFF (dilink4) — pipeline not running, deferring to CameraDaemon");
                 }
-                // Mark mode=NONE so the manager state machine matches
-                // "no active recording mode". Pipeline keeps running.
+                // Mark modeActive=false while preserving currentMode (persisted user intent),
+                // matching the legacy ACC-OFF teardown invariant so returning to ACC ON
+                // resumes CONTINUOUS/DRIVE_MODE/PROXIMITY_GUARD automatically.
                 synchronized (this) {
-                    currentMode = Mode.NONE;
+                    modeActive = false;
                 }
+                reconcileCameraProfile();
                 return;
             }
 

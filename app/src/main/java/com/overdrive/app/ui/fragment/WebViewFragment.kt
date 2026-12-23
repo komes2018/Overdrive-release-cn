@@ -1549,11 +1549,14 @@ class WebViewFragment : Fragment() {
                 val isGenAiApi = url.path.startsWith("/api/genai/")
                 val isScreenDeterrentUpload =
                     url.path == "/api/surveillance/screen-deterrent/image" && method == "POST"
+                val isPresetApply =
+                    url.path == "/api/surveillance/preset" && method == "POST"
                 conn.connectTimeout = if (isBydCloudApi) 10000 else 8000
                 conn.readTimeout = when {
                     isGenAiApi -> 130000
                     isBydCloudApi -> 60000
                     isScreenDeterrentUpload -> 30000
+                    isPresetApply -> 30000
                     else -> 10000
                 }
                 conn.instanceFollowRedirects = false

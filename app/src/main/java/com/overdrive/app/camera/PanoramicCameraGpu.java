@@ -2565,6 +2565,7 @@ public class PanoramicCameraGpu {
             // buffer" signal on this path. Publish it before notifying the GL
             // waiter so updateTexImage cannot run ahead of freshness tracking.
             stFrameArrivalSeq.incrementAndGet();
+            dilink4EverReceivedFrame = true;
             stFramePending = true;
             synchronized (frameSync) {
                 frameSync.notify();
@@ -2676,12 +2677,68 @@ public class PanoramicCameraGpu {
         // us to texture-first startup. The callback stays armed until that frame
         // arrives or this camera is torn down; startup itself does not block.
         boolean di4PreviewBootstrapped = di4CallbackReady;
+        Di4ZeroFrameRecoveryPolicy.BootstrapStrategy di4Strategy =
+            shouldUseDi4PreviewBootstrap()
+                ? currentDi4BootstrapStrategy()
+                : Di4ZeroFrameRecoveryPolicy.BootstrapStrategy.TEXTURE_FIRST;
         if (shouldUseDi4PreviewBootstrap()
-                && !di4CallbackReady) {
+                && !di4CallbackReady
+                && di4Strategy == Di4ZeroFrameRecoveryPolicy.BootstrapStrategy.CALLBACK_FIRST) {
             if (bootstrapDi4PreviewBeforeTexture(
                     avmClass, cameraId, previewIndex, attachedCamera)) {
                 firstFrameDimsLogged = false;
                 return;
+            }
+        }
+        if (shouldUseDi4PreviewBootstrap()
+                && !di4CallbackReady
+                && di4Strategy == Di4ZeroFrameRecoveryPolicy.BootstrapStrategy.TEXTURE_FIRST) {
+            logger.info("DiLink 4 zero-frame fallback (stage 1): bypassing callback-first"
+                + " — attaching SurfaceTexture before startPreview");
+        }
+        if (shouldUseDi4PreviewBootstrap()
+                && !di4CallbackReady
+                && di4Strategy == Di4ZeroFrameRecoveryPolicy.BootstrapStrategy.PREVIEW_SURFACE_WITH_AVC) {
+            logger.info("DiLink 4 zero-frame fallback (stage 2): trying"
+                + " addPreviewSurface(Surface(SurfaceTexture), idx=" + previewIndex
+                + ") + startPreview");
+            Surface fallbackSurface = null;
+            try {
+                fallbackSurface = new Surface(cameraSurfaceTexture);
+                synchronized (cameraTextureLock) {
+                    if (cameraSurface != null) {
+                        try { cameraSurface.release(); } catch (Throwable ignored) {}
+                    }
+                    cameraSurface = fallbackSurface;
+                }
+                Method mAddSurface = avmClass.getDeclaredMethod(
+                    "addPreviewSurface", Surface.class, int.class);
+                mAddSurface.setAccessible(true);
+                mAddSurface.invoke(attachedCamera, fallbackSurface, previewIndex);
+
+                Method mStartFallback = avmClass.getDeclaredMethod("startPreview");
+                mStartFallback.setAccessible(true);
+                Object startResult = mStartFallback.invoke(attachedCamera);
+                logger.info("DiLink 4 zero-frame fallback (stage 2): addPreviewSurface"
+                    + " + startPreview → " + startResult
+                    + " (cameraId=" + cameraId + ", idx=" + previewIndex + ")");
+                if (!halDeclaredDimsKnown) {
+                    armPreviewCallbackKick(avmClass, previewIndex, false, null);
+                }
+                firstFrameDimsLogged = false;
+                return;
+            } catch (Throwable fallbackErr) {
+                if (fallbackSurface != null) {
+                    synchronized (cameraTextureLock) {
+                        if (cameraSurface == fallbackSurface) {
+                            cameraSurface = null;
+                        }
+                    }
+                    try { fallbackSurface.release(); } catch (Throwable ignored) {}
+                }
+                logger.warn("DiLink 4 zero-frame fallback (stage 2) addPreviewSurface"
+                    + " failed: " + fallbackErr.getMessage()
+                    + " — falling back to addTexture+setTexture");
             }
         }
 
@@ -2782,6 +2839,11 @@ public class PanoramicCameraGpu {
     private boolean shouldUseDi4PreviewBootstrap() {
         return USE_DILINK4_AVM_PATH
             && android.os.Build.VERSION.SDK_INT < 32;
+    }
+
+    private Di4ZeroFrameRecoveryPolicy.BootstrapStrategy currentDi4BootstrapStrategy() {
+        return Di4ZeroFrameRecoveryPolicy.selectStrategy(
+            dilink4EverReceivedFrame, consecutiveZeroFrameRestarts);
     }
 
     /**
@@ -3564,6 +3626,10 @@ public class PanoramicCameraGpu {
 
             detachSurfaceTextureFromCamera(expectedCamera, retiredSurface);
             synchronized (cameraTextureLock) {
+                if (cameraSurface != null) {
+                    try { cameraSurface.release(); } catch (Throwable ignored) {}
+                    cameraSurface = null;
+                }
                 if (retiredSurface != null) {
                     try { retiredSurface.setOnFrameAvailableListener(null); }
                     catch (Throwable ignored) {}
@@ -3921,6 +3987,7 @@ public class PanoramicCameraGpu {
     }
 
     private volatile boolean previewKickFirstByteLogged = false;
+    private volatile boolean dilink4EverReceivedFrame = false;
 
     /** The AVMCamera instance the byte-callback kick was armed ON. Disarm must
      *  target this object, not a fresh read of {@code cameraObj}, so a watcher
@@ -5081,6 +5148,10 @@ public class PanoramicCameraGpu {
         Class<?> avmClass = Class.forName("android.hardware.AVMCamera");
 
         if (shouldUseDi4PreviewBootstrap()) {
+            if (currentDi4BootstrapStrategy()
+                    == Di4ZeroFrameRecoveryPolicy.BootstrapStrategy.PREVIEW_SURFACE_WITH_AVC) {
+                AvcHalWarmup.warmupDilink4ZeroFrameFallback();
+            }
             // Old-Di4 pano uses the framework factory before constructor fallback.
             // Unlike a reverse-gear yield, this leaves the recorder running.
             cameraObj = null;

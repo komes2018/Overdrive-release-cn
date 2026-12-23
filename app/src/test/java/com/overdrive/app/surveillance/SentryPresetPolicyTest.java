@@ -113,14 +113,33 @@ public class SentryPresetPolicyTest {
         assertTrue(api.contains("reconcileOperatingModeForCurrentAccState()"));
         assertTrue(api.contains("OemDashcamApiHandler.scheduleLifecycleRecalc()"));
 
+        int statusStart = api.indexOf("private static JSONObject buildParkedSentryOnlyStatus(");
+        int statusEnd = api.indexOf("private static void handleApplyPreset(", statusStart);
+        assertTrue(statusStart > 0 && statusEnd > statusStart);
+        String statusBody = api.substring(statusStart, statusEnd);
+        assertTrue("Preset status must read surveillanceEnabled",
+                statusBody.contains("optBoolean(\"surveillanceEnabled\", false)"));
+        assertFalse("Preset status must not read legacy enabled key",
+                statusBody.contains("optBoolean(\"enabled\", false)"));
+
         // Safety red line: preset handler must NEVER execute force-stop or shell kill.
         int presetStart = api.indexOf("private static void handleApplyPreset(");
         int presetEnd = api.indexOf("private static void handleDisable(", presetStart);
         assertTrue(presetStart > 0 && presetEnd > presetStart);
         String presetBody = api.substring(presetStart, presetEnd);
+        assertTrue("Preset handler must persist surveillanceEnabled=true",
+                presetBody.contains("survUpdates.put(\"surveillanceEnabled\", true)"));
+        assertFalse("Preset handler must not write legacy surveillance enabled key",
+                presetBody.contains("survUpdates.put(\"enabled\", true)"));
         assertFalse("Preset handler must never invoke am force-stop", presetBody.contains("am force-stop"));
         assertFalse("Preset handler must never spawn shell processes", presetBody.contains("Runtime.getRuntime()"));
         assertFalse("Preset handler must never use ProcessBuilder", presetBody.contains("ProcessBuilder"));
+
+        String webView = readRepoFile("app/src/main/java/com/overdrive/app/ui/fragment/WebViewFragment.kt");
+        assertTrue("WebView bridge must allow 30s read timeout for /api/surveillance/preset",
+                webView.contains("url.path == \"/api/surveillance/preset\" && method == \"POST\""));
+        assertTrue("WebView bridge must map isPresetApply to 30000ms",
+                webView.contains("isPresetApply -> 30000"));
     }
 
     @Test
@@ -141,6 +160,14 @@ public class SentryPresetPolicyTest {
         assertTrue(recHtml.contains("id=\"btnRecApplyEcoPreset\""));
         assertTrue(recJs.contains("applyParkedSentryOnlyPreset"));
         assertTrue(recJs.contains("/api/surveillance/preset"));
+
+        int reloadStart = recJs.indexOf("async reloadConfig()");
+        int reloadEnd = recJs.indexOf("async loadConfig()", reloadStart);
+        assertTrue(reloadStart > 0 && reloadEnd > reloadStart);
+        String reloadBody = recJs.substring(reloadStart, reloadEnd);
+        assertTrue("recording.js reloadConfig must refresh _ecoPreset from /api/surveillance/config",
+                reloadBody.contains("/api/surveillance/config")
+                        && reloadBody.contains("this._ecoPreset = sData.config.parkedSentryOnlyPreset"));
 
         // Verify i18n keys exist in both zh-CN and en packs
         String[] survKeys = {

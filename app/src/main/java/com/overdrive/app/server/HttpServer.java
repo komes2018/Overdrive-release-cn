@@ -2378,9 +2378,10 @@ public class HttpServer {
             // backlog turns into extra end-to-end latency the policy cannot
             // trim. The loopback agent (cloudflared/zrok/tailscaled) buffers
             // beyond this anyway. LAN/in-car sockets keep the original sizes.
-            client.setSendBufferSize(tunnelRelayed ? 64 * 1024 : 256 * 1024);
+            final int sendBufSize = (tunnelRelayed || broadwayDecoder) ? 64 * 1024 : 128 * 1024;
+            client.setSendBufferSize(sendBufSize);
             final OutputStream out = new java.io.BufferedOutputStream(
-                client.getOutputStream(), tunnelRelayed ? 32 * 1024 : 128 * 1024);
+                client.getOutputStream(), 32 * 1024);
             
             com.overdrive.app.surveillance.GpuSurveillancePipeline pipeline = CameraDaemon.getGpuPipeline();
             if (pipeline == null) {

@@ -22,6 +22,7 @@ BYD.stream = {
     jmuxer: null,          // JMuxer fallback
     broadwayPlayer: null,  // Broadway fallback
     BROADWAY_MAX_INFLIGHT: 6,
+    BROADWAY_MAX_IDR_INFLIGHT: 12,
     _broadwayDroppingUntilIdr: false,
     ws: null,
     isFullscreen: false,
@@ -612,7 +613,7 @@ BYD.stream = {
         
         this.latencyCheckInterval = setInterval(() => {
             if (video && !video.paused && video.buffered.length > 0) {
-                const end = video.buffered.end(0);
+                const end = video.buffered.end(video.buffered.length - 1);
                 const latency = end - video.currentTime;
                 if (latency > 1.5) {
                     console.log('[Stream] High latency - jumping to live');
@@ -712,6 +713,10 @@ BYD.stream = {
     _shouldDecodeBroadwayPacket(data, pendingCount) {
         var flags = this._inspectAnnexBNalFlags(data);
         if (flags.hasIdr) {
+            if (pendingCount >= this.BROADWAY_MAX_IDR_INFLIGHT) {
+                this._broadwayDroppingUntilIdr = true;
+                return false;
+            }
             this._broadwayDroppingUntilIdr = false;
             return true;
         }

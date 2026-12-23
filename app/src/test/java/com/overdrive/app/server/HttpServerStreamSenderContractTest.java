@@ -102,8 +102,9 @@ public class HttpServerStreamSenderContractTest {
     @Test
     public void tunnelRelayedViewersGetSmallerSendBuffers() throws Exception {
         String source = readRepositoryFile(SERVER);
-        assertTrue(source.contains("client.setSendBufferSize(tunnelRelayed ? 64 * 1024 : 256 * 1024);"));
-        assertTrue(source.contains("client.getOutputStream(), tunnelRelayed ? 32 * 1024 : 128 * 1024);"));
+        assertTrue(source.contains("final int sendBufSize = (tunnelRelayed || broadwayDecoder) ? 64 * 1024 : 128 * 1024;"));
+        assertTrue(source.contains("client.setSendBufferSize(sendBufSize);"));
+        assertTrue(source.contains("client.getOutputStream(), 32 * 1024);"));
         // Detection reuses the existing reverse-proxy fingerprinting.
         int upgrade = source.indexOf("handleWebSocketUpgrade(\n                            client,");
         assertTrue(upgrade >= 0);

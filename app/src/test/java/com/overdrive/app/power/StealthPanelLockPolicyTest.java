@@ -122,6 +122,20 @@ public class StealthPanelLockPolicyTest {
     }
 
     @Test
+    public void cooldownAndNullTokenFallbackPolicyBehaveConservatively() {
+        assertFalse(StealthPanelLockPolicy.isInDarkenFailureCooldown(0L, 5_000L, 120_000L));
+        assertTrue(StealthPanelLockPolicy.isInDarkenFailureCooldown(1_000L, 1_000L, 120_000L));
+        assertTrue(StealthPanelLockPolicy.isInDarkenFailureCooldown(1_000L, 120_999L, 120_000L));
+        assertFalse(StealthPanelLockPolicy.isInDarkenFailureCooldown(1_000L, 121_000L, 120_000L));
+        assertFalse(StealthPanelLockPolicy.isInDarkenFailureCooldown(5_000L, 4_000L, 120_000L));
+
+        assertTrue(StealthPanelLockPolicy.shouldAttemptNullTokenFallback(false, true, false));
+        assertFalse(StealthPanelLockPolicy.shouldAttemptNullTokenFallback(true, true, false));
+        assertFalse(StealthPanelLockPolicy.shouldAttemptNullTokenFallback(false, false, false));
+        assertFalse(StealthPanelLockPolicy.shouldAttemptNullTokenFallback(false, true, true));
+    }
+
+    @Test
     public void stealthPanelAndScreenDeterrentWirePolicySafely() throws IOException {
         String stealth = readRepositoryFile(
                 "app/src/main/java/com/overdrive/app/power/StealthPanel.java");
@@ -129,6 +143,21 @@ public class StealthPanelLockPolicyTest {
         assertTrue(stealth.contains("setBacklightWithLock(ctx, want, !want)"));
         assertTrue(stealth.contains("private static boolean releaseTier2Lock("));
         assertTrue(stealth.contains("private static StealthPanelLockPolicy.AcquireResult acquireTier2Lock("));
+        assertTrue(stealth.contains("tryTier2NullTokenFallback(ctx)"));
+        assertTrue(stealth.contains("setBacklightViaBydSettingDevice(ctx, false)"));
+        assertTrue(stealth.contains("isDarkenFailureCooldownActive()"));
+        assertTrue(stealth.contains("dumpBacklightCapabilitiesOnce(ctx)"));
+        // Safety red lines: never bypass PowerManagerService or overwrite driver brightness slider.
+        assertFalse(stealth.contains("SurfaceControl"));
+        assertFalse(stealth.contains("setDisplayPowerMode"));
+        assertFalse(stealth.contains("screen_brightness"));
+        assertFalse(stealth.contains("SCREEN_BRIGHTNESS"));
+
+        String accSentry = readRepositoryFile(
+                "app/src/main/java/com/overdrive/app/daemon/AccSentryDaemon.java");
+        assertTrue(accSentry.contains("StealthPanel\n                                .isDarkenFailureCooldownActive()")
+                || accSentry.contains("isDarkenFailureCooldownActive()"));
+        assertTrue(accSentry.contains("entering 120s cooldown"));
 
         String deterrent = readRepositoryFile(
                 "app/src/main/java/com/overdrive/app/surveillance/ScreenDeterrent.java");
