@@ -2752,6 +2752,8 @@
         "tlm_ac_cycle": "A/C Air Recirculation",
         "tlm_ac_wind": "A/C Wind Mode",
         "tlm_ac_fan": "A/C Fan Level",
+        "tlm_climate_setpoint": "Driver A/C Setpoint",
+        "tlm_climate_setpoint_passenger": "Passenger A/C Setpoint",
         "tlm_temp_unit": "Temperature Unit",
         "tlm_steering_wheel_heat": "Steering Wheel Heating",
         "tlm_door_lock": "Door Locks",

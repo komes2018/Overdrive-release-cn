@@ -2508,6 +2508,8 @@
         "tlm_ac_cycle": "空调内外循环",
         "tlm_ac_wind": "空调出风模式",
         "tlm_ac_fan": "空调风量挡位",
+        "tlm_climate_setpoint": "主驾空调设置温度",
+        "tlm_climate_setpoint_passenger": "副驾空调设置温度",
         "tlm_temp_unit": "温度显示单位",
         "tlm_steering_wheel_heat": "方向盘加热状态",
         "tlm_door_lock": "车门锁状态",

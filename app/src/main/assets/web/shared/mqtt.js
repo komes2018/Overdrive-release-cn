@@ -447,6 +447,7 @@ const MQTT = {
 
             // Temperatures
             case 'ext_temp': case 'batt_temp': case 'cabin_temp': case 'inside_temp':
+            case 'climate_setpoint': case 'climate_setpoint_passenger':
             case 'cell_t_max': case 'cell_t_min': case 'cell_t_avg': case 'cell_t_delta':
             case 'coolant_temp': case 'bodywork_batt_temp':
             case 'tyre_t_fl': case 'tyre_t_fr': case 'tyre_t_rl': case 'tyre_t_rr':
@@ -553,7 +554,8 @@ const MQTT = {
         'light_low_beam', 'light_high_beam', 'light_rear_fog',
         'light_front_fog', 'light_hazard', 'light_drl',
         // Climate
-        'ac_on', 'ac_cycle', 'ac_wind', 'ac_fan', 'temp_unit',
+        'ac_on', 'ac_cycle', 'ac_wind', 'ac_fan',
+        'climate_setpoint', 'climate_setpoint_passenger', 'temp_unit',
         // Seats
         'seatbelt', 'seat_heat', 'seat_cool',
         // Bodywork
