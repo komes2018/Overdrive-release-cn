@@ -129,6 +129,12 @@ public class StealthPanelLockPolicyTest {
         assertFalse(StealthPanelLockPolicy.isInDarkenFailureCooldown(1_000L, 121_000L, 120_000L));
         assertFalse(StealthPanelLockPolicy.isInDarkenFailureCooldown(5_000L, 4_000L, 120_000L));
 
+        assertEquals(0L, StealthPanelLockPolicy.darkenFailureCooldownMs(0));
+        assertEquals(5_000L, StealthPanelLockPolicy.darkenFailureCooldownMs(1));
+        assertEquals(15_000L, StealthPanelLockPolicy.darkenFailureCooldownMs(2));
+        assertEquals(120_000L, StealthPanelLockPolicy.darkenFailureCooldownMs(3));
+        assertEquals(120_000L, StealthPanelLockPolicy.darkenFailureCooldownMs(10));
+
         assertTrue(StealthPanelLockPolicy.shouldAttemptNullTokenFallback(false, true, false));
         assertFalse(StealthPanelLockPolicy.shouldAttemptNullTokenFallback(true, true, false));
         assertFalse(StealthPanelLockPolicy.shouldAttemptNullTokenFallback(false, false, false));
@@ -146,6 +152,8 @@ public class StealthPanelLockPolicyTest {
         assertTrue(stealth.contains("tryTier2NullTokenFallback(ctx)"));
         assertTrue(stealth.contains("setBacklightViaBydSettingDevice(ctx, false)"));
         assertTrue(stealth.contains("isDarkenFailureCooldownActive()"));
+        assertTrue(stealth.contains("getCurrentDarkenCooldownMs()"));
+        assertTrue(stealth.contains("public static void noteAccOffObserved()"));
         assertTrue(stealth.contains("dumpBacklightCapabilitiesOnce(ctx)"));
         String stealthCode = stealth
                 .replaceAll("(?s)/\\*.*?\\*/", "")
@@ -158,9 +166,10 @@ public class StealthPanelLockPolicyTest {
 
         String accSentry = readRepositoryFile(
                 "app/src/main/java/com/overdrive/app/daemon/AccSentryDaemon.java");
+        assertTrue(accSentry.contains("noteAccOffObserved()"));
         assertTrue(accSentry.contains("StealthPanel\n                                .isDarkenFailureCooldownActive()")
                 || accSentry.contains("isDarkenFailureCooldownActive()"));
-        assertTrue(accSentry.contains("entering 120s cooldown"));
+        assertTrue(accSentry.contains("entering \"") && accSentry.contains("+ cooldownSec + \"s cooldown\""));
 
         String deterrent = readRepositoryFile(
                 "app/src/main/java/com/overdrive/app/surveillance/ScreenDeterrent.java");

@@ -2565,7 +2565,16 @@ public class PanoramicCameraGpu {
             // buffer" signal on this path. Publish it before notifying the GL
             // waiter so updateTexImage cannot run ahead of freshness tracking.
             stFrameArrivalSeq.incrementAndGet();
-            dilink4EverReceivedFrame = true;
+            Di4ZeroFrameRecoveryPolicy.BootstrapStrategy activeStrategy = lastDi4BootstrapStrategy;
+            if (isVehicleAccOffForDi4Policy()) {
+                if (activeStrategy == Di4ZeroFrameRecoveryPolicy.BootstrapStrategy.CALLBACK_FIRST) {
+                    dilink4EverReceivedAccOffFrame = true;
+                } else if (activeStrategy != null) {
+                    dilink4WorkingAccOffFallback = activeStrategy;
+                }
+            } else if (activeStrategy == Di4ZeroFrameRecoveryPolicy.BootstrapStrategy.CALLBACK_FIRST) {
+                dilink4EverReceivedAccOnFrame = true;
+            }
             stFramePending = true;
             synchronized (frameSync) {
                 frameSync.notify();
@@ -2681,6 +2690,9 @@ public class PanoramicCameraGpu {
             shouldUseDi4PreviewBootstrap()
                 ? currentDi4BootstrapStrategy()
                 : Di4ZeroFrameRecoveryPolicy.BootstrapStrategy.TEXTURE_FIRST;
+        if (shouldUseDi4PreviewBootstrap()) {
+            lastDi4BootstrapStrategy = di4Strategy;
+        }
         if (shouldUseDi4PreviewBootstrap()
                 && !di4CallbackReady
                 && di4Strategy == Di4ZeroFrameRecoveryPolicy.BootstrapStrategy.CALLBACK_FIRST) {
@@ -2841,9 +2853,22 @@ public class PanoramicCameraGpu {
             && android.os.Build.VERSION.SDK_INT < 32;
     }
 
+    private static boolean isVehicleAccOffForDi4Policy() {
+        try {
+            return !com.overdrive.app.monitor.AccMonitor.isAccOn();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private Di4ZeroFrameRecoveryPolicy.BootstrapStrategy currentDi4BootstrapStrategy() {
+        int zeroFrameAttempts = Math.max(consecutiveZeroFrameRestarts, dilink4StallRestartAttempts);
         return Di4ZeroFrameRecoveryPolicy.selectStrategy(
-            dilink4EverReceivedFrame, consecutiveZeroFrameRestarts);
+            isVehicleAccOffForDi4Policy(),
+            dilink4EverReceivedAccOnFrame,
+            dilink4EverReceivedAccOffFrame,
+            dilink4WorkingAccOffFallback,
+            zeroFrameAttempts);
     }
 
     /**
@@ -3987,7 +4012,11 @@ public class PanoramicCameraGpu {
     }
 
     private volatile boolean previewKickFirstByteLogged = false;
-    private volatile boolean dilink4EverReceivedFrame = false;
+    private volatile boolean dilink4EverReceivedAccOnFrame = false;
+    private volatile boolean dilink4EverReceivedAccOffFrame = false;
+    private volatile Di4ZeroFrameRecoveryPolicy.BootstrapStrategy lastDi4BootstrapStrategy =
+        Di4ZeroFrameRecoveryPolicy.BootstrapStrategy.CALLBACK_FIRST;
+    private volatile Di4ZeroFrameRecoveryPolicy.BootstrapStrategy dilink4WorkingAccOffFallback = null;
 
     /** The AVMCamera instance the byte-callback kick was armed ON. Disarm must
      *  target this object, not a fresh read of {@code cameraObj}, so a watcher

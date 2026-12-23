@@ -183,6 +183,7 @@ public final class StealthPanel {
     public static boolean turnOn(Context ctx) {
         if (ctx == null) return false;
         lastDarkenFailureElapsedMs = 0L;
+        consecutiveDarkenFailures = 0;
         // REGRESSION GUARD (DiLink 3): turnOn is intentionally reachable on every
         // unit, but it must not introduce a panel write that legacy never made —
         // a legacy unit must never newly invoke TurnBacklightOnWithLock on an
@@ -384,7 +385,9 @@ public final class StealthPanel {
         if (!want) {
             if (status == SCREEN_STATUS_OFF) {
                 lastDarkenFailureElapsedMs = 0L;
+                consecutiveDarkenFailures = 0;
             } else if (status == SCREEN_STATUS_ON) {
+                consecutiveDarkenFailures = Math.min(consecutiveDarkenFailures + 1, 100);
                 lastDarkenFailureElapsedMs = SystemClock.elapsedRealtime();
                 dumpBacklightCapabilitiesOnce(ctx);
             }
@@ -443,6 +446,17 @@ public final class StealthPanel {
      */
     public static void noteAccOnObserved() {
         accOnObservedAtMs = System.currentTimeMillis();
+    }
+
+    /**
+     * Clear the ACC-ON suppression stamp once this process observes a genuine
+     * ACC-OFF transition so a quick ON→OFF cycle within 120s can darken
+     * immediately instead of waiting out the stale ACC-ON trust window.
+     */
+    public static void noteAccOffObserved() {
+        accOnObservedAtMs = 0L;
+        lastDarkenFailureElapsedMs = 0L;
+        consecutiveDarkenFailures = 0;
     }
 
     private static volatile long accOnObservedAtMs;
@@ -521,6 +535,7 @@ public final class StealthPanel {
      */
     public static void notePanelStateChangedExternally() {
         lastDarkenFailureElapsedMs = 0L;
+        consecutiveDarkenFailures = 0;
         try {
             // Already cleared → skip the write. This is a full-file config
             // read-modify-write that bumps the mtime and therefore invalidates the
@@ -837,11 +852,15 @@ public final class StealthPanel {
         return released;
     }
 
+    public static long getCurrentDarkenCooldownMs() {
+        return StealthPanelLockPolicy.darkenFailureCooldownMs(consecutiveDarkenFailures);
+    }
+
     public static boolean isDarkenFailureCooldownActive() {
         return StealthPanelLockPolicy.isInDarkenFailureCooldown(
             lastDarkenFailureElapsedMs,
             SystemClock.elapsedRealtime(),
-            StealthPanelLockPolicy.DARKEN_FAILURE_COOLDOWN_MS);
+            getCurrentDarkenCooldownMs());
     }
 
     private static StealthPanelLockPolicy.AcquireResult acquireTier2Lock(
@@ -1084,6 +1103,7 @@ public final class StealthPanel {
     private static volatile boolean preferNullTier2Token;
     private static volatile boolean tier3BydSettingOffUsed;
     private static volatile long lastDarkenFailureElapsedMs;
+    private static volatile int consecutiveDarkenFailures;
     private static final java.util.concurrent.atomic.AtomicBoolean diagDumped =
         new java.util.concurrent.atomic.AtomicBoolean(false);
     private static volatile boolean bydSettingResolved;

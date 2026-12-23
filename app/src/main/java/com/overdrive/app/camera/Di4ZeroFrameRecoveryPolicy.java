@@ -29,4 +29,19 @@ final class Di4ZeroFrameRecoveryPolicy {
         }
         return BootstrapStrategy.PREVIEW_SURFACE_WITH_AVC;
     }
+
+    static BootstrapStrategy selectStrategy(
+            boolean accOff,
+            boolean everReceivedCallbackFirstAccOn,
+            boolean everReceivedCallbackFirstAccOff,
+            BootstrapStrategy workingAccOffFallback,
+            int zeroFrameAttempts) {
+        if (accOff && !everReceivedCallbackFirstAccOff && workingAccOffFallback != null) {
+            return workingAccOffFallback;
+        }
+        boolean everReceivedInCurrentAccState = accOff
+                ? everReceivedCallbackFirstAccOff
+                : everReceivedCallbackFirstAccOn;
+        return selectStrategy(everReceivedInCurrentAccState, zeroFrameAttempts);
+    }
 }

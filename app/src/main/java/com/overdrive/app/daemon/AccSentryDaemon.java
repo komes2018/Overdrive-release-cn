@@ -4233,6 +4233,9 @@ public class AccSentryDaemon {
         }
 
         log("=== ENTERING SENTRY MODE ===");
+        try {
+            com.overdrive.app.power.StealthPanel.noteAccOffObserved();
+        } catch (Throwable ignored) {}
         SentryTransitionState transition = latestSentryTransition;
         requestTransitionReconciliation(transition);
 
@@ -5051,7 +5054,11 @@ public class AccSentryDaemon {
                 if (!darkened) {
                     if (com.overdrive.app.power.StealthPanel
                             .isDarkenFailureCooldownActive()) {
-                        log("WARN: parked panel did not darken after all tiers — entering 120s cooldown");
+                        long cooldownSec = Math.max(1L,
+                                com.overdrive.app.power.StealthPanel
+                                        .getCurrentDarkenCooldownMs() / 1000L);
+                        log("WARN: parked panel did not darken after all tiers — entering "
+                                + cooldownSec + "s cooldown");
                         return configCommitted;
                     }
                     log("WARN: parked panel did not darken after both tiers");

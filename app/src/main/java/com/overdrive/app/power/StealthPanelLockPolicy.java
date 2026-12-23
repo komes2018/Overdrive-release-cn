@@ -8,6 +8,8 @@ package com.overdrive.app.power;
 final class StealthPanelLockPolicy {
 
     static final long DARKEN_FAILURE_COOLDOWN_MS = 120_000L;
+    static final long DARKEN_FAILURE_RETRY_1_MS = 5_000L;
+    static final long DARKEN_FAILURE_RETRY_2_MS = 15_000L;
 
     enum AcquireResult {
         SUCCEEDED,
@@ -33,6 +35,19 @@ final class StealthPanelLockPolicy {
     }
 
     private StealthPanelLockPolicy() {}
+
+    static long darkenFailureCooldownMs(int consecutiveFailures) {
+        if (consecutiveFailures <= 0) {
+            return 0L;
+        }
+        if (consecutiveFailures == 1) {
+            return DARKEN_FAILURE_RETRY_1_MS;
+        }
+        if (consecutiveFailures == 2) {
+            return DARKEN_FAILURE_RETRY_2_MS;
+        }
+        return DARKEN_FAILURE_COOLDOWN_MS;
+    }
 
     static boolean isInDarkenFailureCooldown(
             long lastFailureElapsedMs, long nowElapsedMs, long cooldownMs) {

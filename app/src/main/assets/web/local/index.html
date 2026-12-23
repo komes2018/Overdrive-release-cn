@@ -3116,9 +3116,20 @@
             });
         };
 
+        function deferMapInitUntilWindowLoad() {
+            const startMap = () => setTimeout(() => {
+                if (BYD.map) BYD.map.init();
+            }, 0);
+            if (document.readyState === 'complete') {
+                startMap();
+            } else {
+                window.addEventListener('load', startMap, { once: true });
+            }
+        }
+
         BYD.i18n.init().then(function() {
             BYD.core.init();
-            if (BYD.map) BYD.map.init();
+            deferMapInitUntilWindowLoad();
             BYD.dashboard.initVehicleStatePolling();
             BYD.dashboard.initAiInsight();
             BYD.dashboard.initParkingDrain();

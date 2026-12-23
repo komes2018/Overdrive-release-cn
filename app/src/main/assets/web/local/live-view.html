@@ -2358,6 +2358,17 @@
             }
         }
 
+        function deferMapInitUntilWindowLoad() {
+            const startMap = () => setTimeout(() => {
+                if (BYD.map) BYD.map.init();
+            }, 0);
+            if (document.readyState === 'complete') {
+                startMap();
+            } else {
+                window.addEventListener('load', startMap, { once: true });
+            }
+        }
+
         // i18n must load before first paint. Once the shared modules and the
         // saved quality are ready, start the useful view immediately instead
         // of presenting an empty "select camera" state.
@@ -2365,7 +2376,7 @@
             BYD.core.init();
             BYD.cabinListener.init();
             BYD.stream.init();
-            BYD.map.init();
+            deferMapInitUntilWindowLoad();
             SurvSettings.initHeatmapOnly();
             await loadSavedStreamQuality();
             BYD.qualityMenu.init();

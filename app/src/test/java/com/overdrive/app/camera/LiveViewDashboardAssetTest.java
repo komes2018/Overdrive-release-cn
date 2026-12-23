@@ -79,6 +79,17 @@ public class LiveViewDashboardAssetTest {
                 "bottom: calc(16px + var(--safe-bottom, 0px));"));
     }
 
+    @Test
+    public void mapTileInitializationIsDeferredUntilAfterWindowLoad() throws Exception {
+        String liveView = readWebAsset("local/live-view.html");
+
+        assertTrue(liveView.contains("function deferMapInitUntilWindowLoad()"));
+        assertTrue(liveView.contains("window.addEventListener('load', startMap, { once: true });"));
+        assertTrue(liveView.contains("deferMapInitUntilWindowLoad();"));
+        assertFalse(liveView.contains("BYD.stream.init();\n            BYD.map.init();"));
+        assertFalse(liveView.contains("BYD.stream.init();\r\n            BYD.map.init();"));
+    }
+
     private static String readWebAsset(String relativePath) throws Exception {
         Path current = Paths.get("").toAbsolutePath();
         Path fromModule = current.resolve("src/main/assets/web").resolve(relativePath);
