@@ -9,7 +9,7 @@
  */
 @import url("design-tokens.css");
 @import url("app-shell.css");
-@import url("app-tabs.css?v=4");
+@import url("app-tabs.css?v=5");
 @import url("app-collapse.css");
 
 :root {

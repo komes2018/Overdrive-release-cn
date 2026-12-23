@@ -89,6 +89,13 @@ html[data-android-embed="1"] .bottom-tabs,
 html[data-app-shell="1"] .bottom-tabs {
     left: 0;
     right: 0;
+    background: var(--surface-container-low);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .bottom-tabs {
+        background: var(--surface-container-low);
+    }
 }
 
 .bottom-tabs::before {

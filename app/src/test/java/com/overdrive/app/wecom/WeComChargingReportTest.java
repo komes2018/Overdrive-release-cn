@@ -123,6 +123,33 @@ public class WeComChargingReportTest {
         assertTrue("Completion report must dispatch after resetLiveChargingState(true)", notifyIdx > commitIdx);
     }
 
+    @Test
+    public void dingTalkPayloadPrependsOverDriveKeywordWhenMissing() throws Exception {
+        String dingUrl = "https://oapi.dingtalk.com/robot/send?access_token=abc";
+        JSONObject formal = new JSONObject(
+                WeComSink.buildTextPayload(dingUrl, "⚡【充电完成报告】"));
+        assertEquals("[OverDrive] ⚡【充电完成报告】",
+                formal.getJSONObject("text").getString("content"));
+
+        JSONObject testMsg = new JSONObject(
+                WeComSink.buildTextPayload(dingUrl, "【OverDrive 测试通知】"));
+        String testContent = testMsg.getJSONObject("text").getString("content");
+        assertEquals("【OverDrive 测试通知】", testContent);
+        assertFalse(testContent.startsWith("[OverDrive] "));
+
+        String wecomUrl = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=abc";
+        JSONObject wecomPayload = new JSONObject(
+                WeComSink.buildTextPayload(wecomUrl, "⚡【充电完成报告】"));
+        assertEquals("⚡【充电完成报告】",
+                wecomPayload.getJSONObject("text").getString("content"));
+
+        String feishuUrl = "https://open.feishu.cn/open-apis/bot/v2/hook/abc";
+        JSONObject feishuPayload = new JSONObject(
+                WeComSink.buildTextPayload(feishuUrl, "⚡【充电完成报告】"));
+        assertEquals("⚡【充电完成报告】",
+                feishuPayload.getJSONObject("content").getString("text"));
+    }
+
     private static String readRepoFile(String relativePath) throws Exception {
         Path current = Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize();
         while (current != null) {

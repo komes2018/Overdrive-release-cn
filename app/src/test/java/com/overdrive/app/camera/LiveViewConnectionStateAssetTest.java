@@ -56,6 +56,22 @@ public class LiveViewConnectionStateAssetTest {
         assertTrue(liveView.contains("BYD.stream.activeFps = preset.fps"));
     }
 
+    @Test
+    public void jmuxerIsBundledLocallyWithoutCdn() throws Exception {
+        String bundled = readAsset("shared/jmuxer.min.js");
+        assertTrue("Bundled jmuxer.min.js must not be empty", bundled.length() > 1000);
+        for (String page : new String[]{
+                "local/live-view.html",
+                "local/recording.html",
+                "local/surveillance.html"}) {
+            String html = readAsset(page);
+            assertTrue(page + " must load local jmuxer.min.js",
+                    html.contains("../shared/jmuxer.min.js?v=2.0.4"));
+            assertFalse(page + " must not depend on jsdelivr jmuxer CDN",
+                    html.contains("cdn.jsdelivr.net/npm/jmuxer"));
+        }
+    }
+
     /**
      * The indicator carries no text, so its state reaches assistive tech
      * through aria-label. Clearing the stage on 'live' must not depend on the

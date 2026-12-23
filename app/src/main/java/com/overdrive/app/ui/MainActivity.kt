@@ -2725,7 +2725,7 @@ open class MainActivity : AppCompatActivity() {
         var conn: java.net.HttpURLConnection? = null
         return try {
             conn = com.overdrive.app.util.DaemonHttpClient.open(
-                "/api/surveillance/config", "GET", 3000, 4000)
+                "/api/surveillance/config", "GET", 3000, 12000)
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val config = org.json.JSONObject(body).optJSONObject("config") ?: return null
 
@@ -2968,7 +2968,7 @@ open class MainActivity : AppCompatActivity() {
                 // the BYD head unit).
                 var bitmap: android.graphics.Bitmap? = null
                 try {
-                    // 4 s read budget — daemon does AVMCamera open + ≤800 ms
+                    // 8 s read budget — daemon does AVMCamera open + ≤800 ms
                     // frame-wait + teardown for direct kind, ~50 ms volatile
                     // read + JPEG decode/crop for slice/virtual kinds. Both
                     // are well inside this window.
@@ -2976,7 +2976,7 @@ open class MainActivity : AppCompatActivity() {
                         previewPath,
                         "GET",
                         2500,
-                        4000
+                        8000
                     )
                     val bytes = if (conn.responseCode == 200) {
                         conn.inputStream.use { it.readBytes() }
@@ -3761,7 +3761,7 @@ open class MainActivity : AppCompatActivity() {
                 var bitmap: android.graphics.Bitmap? = null
                 try {
                     val conn = com.overdrive.app.util.DaemonHttpClient.open(
-                        path, "GET", 2500, 4000)
+                        path, "GET", 2500, 8000)
                     val bytes = if (conn.responseCode == 200) {
                         conn.inputStream.use { it.readBytes() }
                     } else null
@@ -4157,7 +4157,7 @@ open class MainActivity : AppCompatActivity() {
             var conn: java.net.HttpURLConnection? = null
             try {
                 conn = com.overdrive.app.util.DaemonHttpClient.open(
-                    "/api/surveillance/config", "POST", 3000, 4000)
+                    "/api/surveillance/config", "POST", 3000, 12000)
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 conn.doOutput = true
                 conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }

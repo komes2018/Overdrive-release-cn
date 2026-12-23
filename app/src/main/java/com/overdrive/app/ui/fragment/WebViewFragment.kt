@@ -123,7 +123,7 @@ class WebViewFragment : Fragment() {
         private const val EMBED_CHROME =
             """<script>document.documentElement.setAttribute('data-android-embed','1');""" +
                 FETCH_BRIDGE_JS +
-                """</script><style>[data-android-embed="1"] .sidebar,[data-android-embed="1"] .sidebar-overlay,[data-android-embed="1"] .mobile-header,[data-android-embed="1"] .page-header{display:none !important;}[data-android-embed="1"]{--sidebar-width:0px !important;}[data-android-embed="1"] .main-content{margin-left:0 !important;padding-top:0 !important;}[data-android-embed="1"] .bottom-tabs{left:0 !important;right:0 !important;}</style>"""
+                """</script><style>[data-android-embed="1"] .sidebar,[data-android-embed="1"] .sidebar-overlay,[data-android-embed="1"] .mobile-header,[data-android-embed="1"] .page-header{display:none !important;}[data-android-embed="1"]{--sidebar-width:0px !important;}[data-android-embed="1"] .main-content{margin-left:0 !important;padding-top:0 !important;}[data-android-embed="1"] .bottom-tabs{left:0 !important;right:0 !important;background:var(--surface-container-low) !important;}</style>"""
 
         /** Splice [EMBED_CHROME] into a page's `<head>`, falling back to
          *  `<html>` and then the document start. */
@@ -242,7 +242,7 @@ class WebViewFragment : Fragment() {
         // and only fills half the viewport in landscape.
         ':root { --sidebar-width: 0px !important; --safe-bottom: 0px !important; }',
         '.main-content { margin-left: 0 !important; padding-top: 0 !important; }',
-        '.bottom-tabs { left: 0 !important; right: 0 !important; }',
+        '.bottom-tabs { left: 0 !important; right: 0 !important; background: var(--surface-container-low) !important; }',
         '.pip-container, .pip-toggle-btn, #pipToggleBtn, #pipContainer { display: none !important; }',
         '.toast-container { z-index: 20000 !important; bottom: 24px !important; }',
         'body.ot-tabs-on .toast-container { bottom: calc(96px + var(--safe-bottom, 0px)) !important; }',

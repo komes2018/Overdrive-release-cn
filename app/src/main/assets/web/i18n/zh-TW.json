@@ -352,6 +352,7 @@
         "privacy": "您的資料仍存於您的裝置上."
     },
     "notif": {
+        "wecom_url_hint": "支援企業微信群機器人（支援抓拍圖）、釘釘機器人（安全設定選「自訂關鍵詞」填 OverDrive，僅純文字）、飛書自訂機器人或通用 JSON 接收端。",
         "page_title": "通知",
         "wecom_trips": "行程結束報告",
         "wecom_trips_desc": "每次行程結束且車輛熄火後，自動向群機器人推送本次行駛里程、耗時、能耗與駕駛評分摘要。",
@@ -1593,9 +1594,9 @@
         "screen_deterrent_image_desc": "顯示屏幕的容量可達 8 MB.",
         "themes_title": "喬瓦尼米魯拉的題材",
         "download_set": "下載 & 設定",
-        "downloading": "接下來,我們會看到",
-        "applied": "這樣就能做到!",
-        "failed": "沒有成功",
+        "downloading": "下載中…",
+        "applied": "已套用！",
+        "failed": "失敗",
         "test_on_screen": "關於 屏幕測試",
         "screen_deterrent_upload": "起的負荷",
         "screen_deterrent_replace": "取代圖片",

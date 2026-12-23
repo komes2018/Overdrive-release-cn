@@ -89,6 +89,7 @@ class ProjectionFragment : Fragment() {
     @Volatile private var surfaceGeneration = 0L
 
     private val appPackages = ArrayList<String>()
+    private var appsLoading = false
 
     @Volatile private var casting = false
     @Volatile private var diLink5ModeRequired = false
@@ -287,6 +288,7 @@ class ProjectionFragment : Fragment() {
 
     override fun onDestroyView() {
         alive = false
+        appsLoading = false
         mirrorRequested = false
         mirrorRequestGeneration++
         cancelPendingMirrorRestart()
@@ -848,11 +850,20 @@ class ProjectionFragment : Fragment() {
 
     // ── App list + cast ─────────────────────────────────────────────────────────────
 
-    private fun loadApps() {
-        setBusy(true)
-        submitIo {
-            val (labels, pkgs) = fetchApps()
+    private fun loadApps(showBusy: Boolean = true) {
+        if (appsLoading) return
+        appsLoading = true
+        if (showBusy) setBusy(true)
+        val queued = submitIo {
+            val fetched = fetchApps()
             postMain {
+                appsLoading = false
+                if (showBusy) setBusy(false)
+                if (!ProjectionAppListPolicy.shouldReplaceAppList(appPackages, fetched?.second)) {
+                    updateButtons()
+                    return@postMain
+                }
+                val (labels, pkgs) = fetched!!
                 appPackages.clear(); appPackages.addAll(pkgs)
                 val ctx = context ?: return@postMain
                 val adapter = ArrayAdapter(ctx, R.layout.item_projection_spinner, labels)
@@ -872,8 +883,12 @@ class ProjectionFragment : Fragment() {
                 // box is ALREADY bound to and would therefore never follow the settled selection.
                 val cast = castPackage
                 restoreWindowFor(if (casting && cast.isNotEmpty()) cast else selectedPackage())
-                setBusy(false); updateButtons()
+                updateButtons()
             }
+        }
+        if (!queued) {
+            appsLoading = false
+            if (showBusy) setBusy(false)
         }
     }
 
@@ -974,6 +989,7 @@ class ProjectionFragment : Fragment() {
             postMain {
                 setBusy(false); updateButtons(); applyBoundsMode()
                 setStatus(getString(R.string.projection_status_idle))
+                if (appPackages.isEmpty() && !appsLoading) loadApps(showBusy = false)
             }
         }
     }
@@ -1036,6 +1052,7 @@ class ProjectionFragment : Fragment() {
         }
 
         updateButtons()
+        if (appPackages.isEmpty() && !appsLoading) loadApps(showBusy = false)
         if (!st.casting) {
             cancelPendingMirrorRestart()
             if (wasCasting || mirrorMode != MODE_STOPPED) detachMirror()
@@ -1359,19 +1376,22 @@ class ProjectionFragment : Fragment() {
 
     // ── Daemon HTTP (all off-main-thread) ───────────────────────────────────────────
 
-    private fun fetchApps(): Pair<List<String>, List<String>> {
+    private fun fetchApps(): Pair<List<String>, List<String>>? {
         val labels = ArrayList<String>(); val pkgs = ArrayList<String>()
-        try {
-            val body = httpGet("/api/vehicle/cluster-apps") ?: return Pair(labels, pkgs)
-            val arr = JSONObject(body).optJSONArray("apps") ?: return Pair(labels, pkgs)
+        return try {
+            val body = httpGet("/api/vehicle/cluster-apps", CLUSTER_APPS_READ_TIMEOUT_MS)
+                ?: return null
+            val arr = JSONObject(body).optJSONArray("apps") ?: return null
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val pkg = o.optString("package", "")
                 if (pkg.isEmpty()) continue
                 pkgs.add(pkg); labels.add(o.optString("label", pkg))
             }
-        } catch (_: Throwable) {}
-        return Pair(labels, pkgs)
+            Pair(labels, pkgs)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private class Status(
@@ -1468,10 +1488,10 @@ class ProjectionFragment : Fragment() {
             .put("sx", a[0]).put("sy", a[1]).put("sx2", b[0]).put("sy2", b[1]).put("ms", ms))
     }
 
-    private fun httpGet(path: String): String? {
+    private fun httpGet(path: String, readTimeoutMs: Int = 4000): String? {
         var conn: java.net.HttpURLConnection? = null
         return try {
-            conn = DaemonHttpClient.open(path, "GET", 2000, 4000)
+            conn = DaemonHttpClient.open(path, "GET", 2000, readTimeoutMs)
             if (conn.responseCode != 200) return null
             conn.inputStream.bufferedReader().use { it.readText() }
         } catch (_: Throwable) { null } finally { conn?.disconnect() }
@@ -1505,6 +1525,7 @@ class ProjectionFragment : Fragment() {
         private const val SCALE_ZOOM = 2
 
         private const val STATUS_POLL_MS = 1500L
+        private const val CLUSTER_APPS_READ_TIMEOUT_MS = 10_000
         private const val MIRROR_DETACH_TIMEOUT_MS = 1000L
         private const val MIRROR_RESTART_DELAY_MS = 250L
 

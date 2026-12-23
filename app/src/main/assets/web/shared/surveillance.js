@@ -5036,21 +5036,37 @@ BYD.surveillance = {
         }
     },
 
-    downloadAndSetTheme: function(url, filename, btn) {
+    downloadAndSetTheme: function(url, filename, btn, fallbackUrl) {
         var origText = btn.innerHTML;
-        btn.disabled = true;
-        btn.innerHTML = '<span data-i18n="surveillance.downloading">Downloading...</span>';
-
-        var self = this;
-        fetch(url)
-            .then(function(res) {
+        var tLabel = function(key, fallback) {
+            if (window.BYD && BYD.i18n && typeof BYD.i18n.t === 'function') {
+                var v = BYD.i18n.t(key);
+                if (v && v !== key) return v;
+            }
+            return fallback;
+        };
+        var fetchBlob = function(targetUrl) {
+            return fetch(targetUrl).then(function(res) {
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 return res.blob();
+            });
+        };
+        btn.disabled = true;
+        btn.textContent = tLabel('surveillance.downloading', 'Downloading...');
+
+        var self = this;
+        fetchBlob(url)
+            .catch(function(primaryErr) {
+                if (fallbackUrl && fallbackUrl !== url) {
+                    console.warn('[deterrent] primary theme download failed, trying fallback:', primaryErr);
+                    return fetchBlob(fallbackUrl);
+                }
+                throw primaryErr;
             })
             .then(function(blob) {
                 var file = new File([blob], filename, { type: blob.type || 'image/gif' });
                 self.uploadScreenDeterrentImage(file);
-                btn.innerHTML = '<span data-i18n="surveillance.applied">Applied!</span>';
+                btn.textContent = tLabel('surveillance.applied', 'Applied!');
                 setTimeout(function() {
                     btn.innerHTML = origText;
                     btn.disabled = false;
@@ -5058,15 +5074,13 @@ BYD.surveillance = {
             })
             .catch(function(err) {
                 console.error('[deterrent] theme download failed:', err);
-                btn.innerHTML = '<span data-i18n="surveillance.failed">Failed</span>';
+                btn.textContent = tLabel('surveillance.failed', 'Failed');
                 setTimeout(function() {
                     btn.innerHTML = origText;
                     btn.disabled = false;
                 }, 2000);
                 if (BYD.utils && BYD.utils.toast) {
-                    var localized = BYD.i18n && BYD.i18n.t
-                        ? BYD.i18n.t('surveillance.theme_download_failed') : null;
-                    BYD.utils.toast(localized || 'Failed to download theme', 'error');
+                    BYD.utils.toast(tLabel('surveillance.theme_download_failed', 'Failed to download theme'), 'error');
                 }
             });
     },

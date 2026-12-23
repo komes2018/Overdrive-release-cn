@@ -29,6 +29,12 @@ own license — those licenses, not MIT, govern those components.
 | OpenH264 | https://github.com/cisco/openh264 | BSD-2-Clause |
 | LiteRT (formerly TensorFlow Lite) | https://github.com/google-ai-edge/LiteRT | Apache-2.0 |
 
+## Bundled web assets (`app/src/main/assets/web/shared/`)
+
+| Component | Upstream | Version | License |
+|-----------|----------|---------|---------|
+| jMuxer (`jmuxer.min.js`) | https://github.com/samirkumardas/jmuxer | 2.0.4 | MIT |
+
 ## Modifications (Apache-2.0 §4(b) notice of changes)
 
 The following components were modified from their upstream sources:

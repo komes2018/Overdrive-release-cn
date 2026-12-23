@@ -205,6 +205,16 @@ public class ProjectionLayoutAssetTest {
         assertTrue(stage >= 0 && cast > stage);
     }
 
+    @Test
+    public void appListFetchPreservesPickerOnTimeout() throws IOException {
+        String fragment = readRepositoryFile(
+                "app/src/main/java/com/overdrive/app/ui/fragment/ProjectionFragment.kt");
+        assertTrue(fragment.contains("CLUSTER_APPS_READ_TIMEOUT_MS"));
+        assertTrue(fragment.contains("ProjectionAppListPolicy.shouldReplaceAppList"));
+        assertTrue(fragment.contains(
+                "httpGet(\"/api/vehicle/cluster-apps\", CLUSTER_APPS_READ_TIMEOUT_MS)"));
+    }
+
     private static String readRepositoryFile(String relativePath) throws IOException {
         Path current = Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize();
         while (current != null) {

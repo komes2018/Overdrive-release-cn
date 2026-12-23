@@ -464,7 +464,7 @@
         "wecom_enable_label": "启用 Webhook 推送",
         "wecom_enable_desc": "允许 OverDrive 将事件通知实时推送到配置的 Webhook 端点。",
         "wecom_url_label": "Webhook 端点地址",
-        "wecom_url_hint": "支持企业微信群机器人、钉钉机器人、飞书自定义机器人 Webhook 或通用 JSON 接收端。",
+        "wecom_url_hint": "支持企业微信群机器人（支持抓拍图）、钉钉机器人（安全设置选「自定义关键词」填 OverDrive，仅纯文字）、飞书自定义机器人或通用 JSON 接收端。",
         "wecom_test_btn": "发送测试通知",
         "wecom_tiers_desc": "选择触发 Webhook 推送的事件级别。",
         "wecom_categories_desc": "细化配置通过 Webhook 推送的具体事件分类。",

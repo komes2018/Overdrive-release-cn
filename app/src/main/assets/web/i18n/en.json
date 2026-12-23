@@ -711,7 +711,7 @@
         "wecom_enable_label": "Enable Webhook Delivery",
         "wecom_enable_desc": "Allow OverDrive to push event notifications to the configured Webhook endpoint.",
         "wecom_url_label": "Webhook Endpoint URL",
-        "wecom_url_hint": "Supports Enterprise WeChat, DingTalk, Feishu group bot webhooks, or generic JSON receivers.",
+        "wecom_url_hint": "Supports Enterprise WeChat (text + snapshots), DingTalk (set custom keyword to OverDrive; text only), Feishu bots, or generic JSON receivers.",
         "wecom_test_btn": "Send Test",
         "wecom_tiers_desc": "Pick which event severities trigger Webhook notifications.",
         "wecom_categories_desc": "Fine-tune specific notification categories pushed via Webhook.",

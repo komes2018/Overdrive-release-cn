@@ -468,6 +468,17 @@ public final class WeComSink implements NotificationBus.Sink {
     }
 
     /**
+     * 确保钉钉机器人正文包含 OverDrive 关键词，避免用户按测试通知填写关键词后正式推送被拦截。
+     */
+    public static String formatDingTalkText(String text) {
+        String safeText = text == null ? "" : text;
+        if (safeText.toLowerCase(java.util.Locale.ROOT).contains("overdrive")) {
+            return safeText;
+        }
+        return "[OverDrive] " + safeText;
+    }
+
+    /**
      * 智能根据 URL 协议自适应多平台 Webhook 文本格式
      */
     public static String buildTextPayload(String webhookUrl, String text) throws Exception {
@@ -482,7 +493,7 @@ public final class WeComSink implements NotificationBus.Sink {
             // 钉钉机器人格式
             payload.put("msgtype", "text");
             JSONObject textObj = new JSONObject();
-            textObj.put("content", text);
+            textObj.put("content", formatDingTalkText(text));
             payload.put("text", textObj);
         } else {
             // 企业微信群机器人格式 (qyapi.weixin.qq.com) / 兼容通用格式

@@ -131,4 +131,97 @@ assert(previewIdx > 0 && testRowIdx > previewIdx && testBtnIdx > testRowIdx, 'Pr
 assert(survJs.includes('_compressStaticDeterrentImage: function(file, maxDim, callback)'));
 assert(survJs.includes('BYD.stream._stagePhase && BYD.stream._stagePhase !== \'live\''));
 
-console.log('live_view_error_and_deterrent_harness: ALL CHECKS PASSED');
+// Theme GIFs must load from self-hosted komes2018.cloud with CORS headers (not upstream raw GitHub).
+assert(survHtml.includes('https://komes2018.cloud/assets/themes/sentry1.gif'), 'Missing self-hosted sentry1.gif URL');
+assert(survHtml.includes('https://komes2018.cloud/assets/themes/sentry2.gif'), 'Missing self-hosted sentry2.gif URL');
+assert(!survHtml.includes('yash-srivastava/Overdrive-release'), 'Must not point deterrent themes at upstream GitHub');
+const websiteHeaders = fs.readFileSync(path.join(repoRoot, 'website/public/_headers'), 'utf8');
+const themesHeaderBlock = websiteHeaders.slice(websiteHeaders.indexOf('/assets/themes/*'));
+assert(websiteHeaders.includes('/assets/themes/*') && themesHeaderBlock.includes('Access-Control-Allow-Origin: *'), 'Missing CORS header for /assets/themes/*');
+assert(fs.existsSync(path.join(repoRoot, 'website/public/assets/themes/sentry1.gif')), 'Missing hosted sentry1.gif');
+assert(fs.existsSync(path.join(repoRoot, 'website/public/assets/themes/sentry2.gif')), 'Missing hosted sentry2.gif');
+
+// jmuxer must be bundled locally on all three streaming pages.
+const recHtml = fs.readFileSync(path.join(repoRoot, 'app/src/main/assets/web/local/recording.html'), 'utf8');
+for (const [name, html] of [['live-view.html', liveViewHtml], ['recording.html', recHtml], ['surveillance.html', survHtml]]) {
+  assert(html.includes('../shared/jmuxer.min.js?v=2.0.4'), name + ' missing local jmuxer');
+  assert(!html.includes('cdn.jsdelivr.net/npm/jmuxer'), name + ' still references jsdelivr jmuxer');
+}
+
+// Verify downloadAndSetTheme localization, fallback URL, and failure button text.
+const dlStart = survJs.indexOf('downloadAndSetTheme: function(');
+const dlEnd = survJs.indexOf('testScreenDeterrent: function(', dlStart);
+assert(dlStart > 0 && dlEnd > dlStart, 'Missing downloadAndSetTheme');
+const dlBody = survJs.slice(dlStart, dlEnd).replace(/,\s*$/, '');
+const zhDict = {
+  'surveillance.downloading': '下载中…',
+  'surveillance.applied': '已应用！',
+  'surveillance.failed': '失败',
+  'surveillance.theme_download_failed': '下载主题失败',
+};
+
+function makeThemeSandbox(fetchImpl) {
+  const toasts = [];
+  const uploaded = [];
+  const box = {
+    console: { warn: () => {}, error: () => {} },
+    setTimeout: () => 0,
+    File: function File(parts, name, opts) { this.parts = parts; this.name = name; this.type = opts && opts.type; },
+    fetch: fetchImpl,
+    BYD: {
+      i18n: { t: (k) => zhDict[k] || k },
+      utils: { toast: (msg, type) => toasts.push({ msg, type }) },
+    },
+    _toasts: toasts,
+    _uploaded: uploaded,
+  };
+  box.window = box;
+  vm.runInNewContext(
+    'var obj = { uploadScreenDeterrentImage: function(f) { _uploaded.push(f.name); }, ' + dlBody + ' };',
+    box
+  );
+  return box;
+}
+
+const flush = () => new Promise((resolve) => setImmediate(() => setImmediate(resolve)));
+
+(async () => {
+  // Case 1: primary succeeds -> localized downloading -> applied.
+  let btn1 = { innerHTML: '<span>下载并应用</span>', textContent: '', disabled: false };
+  const s1 = makeThemeSandbox(async (u) => ({ ok: true, status: 200, blob: async () => ({ type: 'image/gif' }) }));
+  s1.obj.downloadAndSetTheme('https://primary/s1.gif', 'sentry1.gif', btn1, 'https://fallback/s1.gif');
+  assert.strictEqual(btn1.textContent, '下载中…');
+  await flush();
+  assert.strictEqual(btn1.textContent, '已应用！');
+  assert.deepStrictEqual(s1._uploaded, ['sentry1.gif']);
+
+  // Case 2: primary fails -> falls back to fallbackUrl and succeeds.
+  const calls2 = [];
+  let btn2 = { innerHTML: '<span>下载并应用</span>', textContent: '', disabled: false };
+  const s2 = makeThemeSandbox(async (u) => {
+    calls2.push(u);
+    if (u.includes('primary')) return { ok: false, status: 502 };
+    return { ok: true, status: 200, blob: async () => ({ type: 'image/gif' }) };
+  });
+  s2.obj.downloadAndSetTheme('https://primary/s2.gif', 'sentry2.gif', btn2, 'https://fallback/s2.gif');
+  await flush();
+  await flush();
+  assert.deepStrictEqual(calls2, ['https://primary/s2.gif', 'https://fallback/s2.gif']);
+  assert.strictEqual(btn2.textContent, '已应用！');
+  assert.deepStrictEqual(s2._uploaded, ['sentry2.gif']);
+
+  // Case 3: both fail -> localized '失败' (not English 'Failed') and toast shown.
+  let btn3 = { innerHTML: '<span>下载并应用</span>', textContent: '', disabled: false };
+  const s3 = makeThemeSandbox(async () => { throw new Error('network down'); });
+  s3.obj.downloadAndSetTheme('https://primary/s1.gif', 'sentry1.gif', btn3, 'https://fallback/s1.gif');
+  await flush();
+  await flush();
+  assert.strictEqual(btn3.textContent, '失败');
+  assert.strictEqual(s3._toasts.length, 1);
+  assert.strictEqual(s3._toasts[0].msg, '下载主题失败');
+
+  console.log('live_view_error_and_deterrent_harness: ALL CHECKS PASSED');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

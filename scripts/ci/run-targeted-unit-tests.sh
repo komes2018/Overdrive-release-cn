@@ -186,6 +186,7 @@ TESTS=(
   --tests "com.overdrive.app.surveillance.ScreenDeterrentPreviewSafetyContractTest"
   --tests "com.overdrive.app.ui.WebViewEmbedChromeAssetTest"
   --tests "com.overdrive.app.ui.dashboard.DashboardStatusParserTest"
+  --tests "com.overdrive.app.ui.ProjectionAppListPolicyTest"
 )
 
 if [ "$#" -eq 0 ]; then

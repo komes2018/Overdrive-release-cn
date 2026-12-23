@@ -95,6 +95,8 @@ public class DesignSystemAssetTest {
         assertTrue(tabs.contains("height: 48px"));
         assertTrue(tabs.contains("html[data-android-embed=\"1\"] .bottom-tabs"));
         assertTrue(tabs.contains("html[data-app-shell=\"1\"] .bottom-tabs"));
+        assertTrue(tabs.contains("background: var(--surface-container-low);"));
+        assertTrue(tabs.contains("@supports not ((backdrop-filter: blur(1px))"));
         assertFalse(tabs.contains("78px + var(--safe-bottom"));
         assertTrue(themePicker.contains("'   width: 48px; height: 48px; border-radius: 50%;'"));
         assertTrue(styles.contains(":root[data-reduced-motion=\"true\"]"));
