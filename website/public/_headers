@@ -7,6 +7,10 @@
 /assets/*
   Cache-Control: public, max-age=604800
 
+/assets/themes/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=604800
+
 /*.css
   Cache-Control: public, max-age=3600
 
