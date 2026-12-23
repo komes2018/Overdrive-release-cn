@@ -1,10 +1,22 @@
-<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 修复威慑预览灭屏闪退、DiLink 4 弹窗回显、Broadway 延迟与 ACC 日志覆盖 -->
+<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 新增车机流量限额提醒、通知全面中文化，修复威慑预览与实时监控延迟 -->
 
 ## OverDrive 尝鲜版（braveheart-v{{VERSION}} · 滚动预览通道）
 
 > 本通道用于提前体验主线已通过 CI 回归测试的新特性与修复，稳定版车友可继续停留在稳定版通道。
 
 ### ✨ 本次尝鲜亮点（`versionName={{VERSION}}` · `versionCode={{VERSION_CODE}}` · `UPDATE_CHANNEL=braveheart`）
+- **新增车机月度流量限额与超额预警通知**：
+  - 「通知 → 车辆设置」新增车机月度流量限额（`0 GB` = 不限流量，默认 `5 GB`）与超额/预警提醒推送开关（默认 `90%`，按自然月去重）；
+  - 首页总流量芯片同步适配 Wi-Fi / 以太网 / `0 GB` 不限流量场景。
+- **通知日志与后端告警全面中文化**：
+  - 后端哨兵、近距雷达、热点流量上限、无感锁、AI 洞察及车机流量告警按应用语言输出；
+  - 前端自动本地化历史英文记录，并修复中文分类分组图标匹配。
+- **修复更新弹窗误报 Cloudflared / Telegram 提示并补齐 WireGuard 识别**：
+  - 改为精确探测进程并优先于残留 `tunnel_url.txt`，补齐 `wgproxy` 识别，稳定入口下不再误报临时隧道变更，文案覆盖企业微信与 Telegram。
+- **修复车机端底部导航栏未翻译**：
+  - 修复通知、自动化、行程等内嵌 WebView 页面底部导航栏残留英文，并刷新 `app-tabs.js` 缓存。
+- **关于页新增官方网站入口**：
+  - 车机原生与 Web 端关于页面赞助卡片下方新增官方网站入口，并同步赞助及分享文案。
 - **修复「车机中控屏威慑」预览测试误关背光与掉回桌面**：
   - `ScreenDeterrent` 新增预览会话标记：熄火但屏幕原本亮着时点预览测试，结束不再误调 `turnBacklightOff` 强关背光（自动哨兵威慑保持原有熄屏行为不变）；
   - `DeterrentActivity` 仅在预览会话退出时主动将 `MainActivity` 拉回前台，避免独立 `singleInstance` 任务结束后掉回比亚迪桌面。
@@ -19,14 +31,11 @@
   - `start_acc_sentry.sh` 启动行由 `>` 改为 `>>`，让 `logRotateGuardLines()` 正常归档上一段驻车日志；
   - `AccMonitor.notifyAccEdge` 将仪表投屏与镜像生命周期限定在 `CameraDaemon` 进程执行，避免 `AccSentryDaemon` 误抢投屏并报无上下文；
   - 对 `onSafetyBeltStatusChanged` 的副驾抖动日志增加 30 秒节流（不影响状态追踪与事件触发）。
-- **修复内嵌 WebView 底部标签栏停留英文**：
-  - `app-tabs.js` 改用实际导出的 `BYD.i18n.hydrate(nav)` 并订阅 `BYD.i18n.onChange` 异步补译。
 - **增强 WebView 渲染崩溃恢复与 UI 崩溃堆栈落盘**：
   - `WebViewFragment` 覆写 `onRenderProcessGone()` 隔离渲染进程崩溃并在点「重试」时重建 WebView，不再强杀整个 App；
   - `OverdriveApplication` 主进程增加轻量级 `UncaughtExceptionHandler`，将最近一次 UI 崩溃堆栈写入 `cacheDir/logs/app_crash.log`（保留原处理器链）。
 
 ### 📦 保留此前尝鲜特性
-- 更新弹窗误报 Cloudflared / Telegram 提示修复与 WireGuard 识别；
 - 隐私脱敏开关主线程保存修复、中控屏威慑上传图片多级选择器与预览按钮解耦；
 - 锁车 `StealthPanel` 两级背光锁同步修复与实时监控错误透传/重试；
 - 安装包无损深度瘦身、PHEV 驻车耗电修复与国内社区入口收敛。
