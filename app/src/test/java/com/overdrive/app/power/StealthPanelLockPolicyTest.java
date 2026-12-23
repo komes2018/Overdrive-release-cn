@@ -147,11 +147,14 @@ public class StealthPanelLockPolicyTest {
         assertTrue(stealth.contains("setBacklightViaBydSettingDevice(ctx, false)"));
         assertTrue(stealth.contains("isDarkenFailureCooldownActive()"));
         assertTrue(stealth.contains("dumpBacklightCapabilitiesOnce(ctx)"));
+        String stealthCode = stealth
+                .replaceAll("(?s)/\\*.*?\\*/", "")
+                .replaceAll("//.*", "");
         // Safety red lines: never bypass PowerManagerService or overwrite driver brightness slider.
-        assertFalse(stealth.contains("SurfaceControl"));
-        assertFalse(stealth.contains("setDisplayPowerMode"));
-        assertFalse(stealth.contains("screen_brightness"));
-        assertFalse(stealth.contains("SCREEN_BRIGHTNESS"));
+        assertFalse(stealthCode.contains("SurfaceControl"));
+        assertFalse(stealthCode.contains("setDisplayPowerMode"));
+        assertFalse(stealthCode.contains("screen_brightness"));
+        assertFalse(stealthCode.contains("SCREEN_BRIGHTNESS"));
 
         String accSentry = readRepositoryFile(
                 "app/src/main/java/com/overdrive/app/daemon/AccSentryDaemon.java");

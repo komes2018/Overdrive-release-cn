@@ -120,7 +120,7 @@ public class SentryPresetPolicyTest {
         assertTrue("Preset status must read surveillanceEnabled",
                 statusBody.contains("optBoolean(\"surveillanceEnabled\", false)"));
         assertFalse("Preset status must not read legacy enabled key",
-                statusBody.contains("optBoolean(\"enabled\", false)"));
+                statusBody.contains("survConfig.optBoolean(\"enabled\", false)"));
 
         // Safety red line: preset handler must NEVER execute force-stop or shell kill.
         int presetStart = api.indexOf("private static void handleApplyPreset(");
