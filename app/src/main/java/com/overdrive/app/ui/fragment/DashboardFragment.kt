@@ -533,7 +533,7 @@ class DashboardFragment : Fragment() {
                     tintStatusChip(chip, StatusTone.LIVE)
                 } else {
                     val limitGb = network.limitBytes / (1024.0 * 1024.0 * 1024.0)
-                    val limitStr = if (kotlin.math.abs(limitGb - kotlin.math.rint(limitGb)) < 0.05) {
+                    val limitStr = if (kotlin.math.abs(limitGb - kotlin.math.round(limitGb)) < 0.05) {
                         String.format(java.util.Locale.US, "%.0fG", limitGb)
                     } else {
                         String.format(java.util.Locale.US, "%.1fG", limitGb)
