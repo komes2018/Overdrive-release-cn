@@ -314,6 +314,7 @@
 
         // i18n re-apply for the freshly-injected labels (and re-run when the
         // catalog finishes loading asynchronously or the language switches).
+        var subscribed = false;
         function hydrateTabBar() {
             if (window.BYD && window.BYD.i18n && typeof window.BYD.i18n.hydrate === 'function') {
                 try { window.BYD.i18n.hydrate(nav); } catch (e) {}
@@ -323,9 +324,16 @@
                 try { window.applyI18n(); } catch (e) {}
             }
         }
-        hydrateTabBar();
-        if (window.BYD && window.BYD.i18n && typeof window.BYD.i18n.onChange === 'function') {
-            try { window.BYD.i18n.onChange(hydrateTabBar); } catch (e) {}
+        function subscribeI18n() {
+            hydrateTabBar();
+            if (!subscribed && window.BYD && window.BYD.i18n && typeof window.BYD.i18n.onChange === 'function') {
+                subscribed = true;
+                try { window.BYD.i18n.onChange(hydrateTabBar); } catch (e) {}
+            }
+        }
+        subscribeI18n();
+        if (!subscribed && window.addEventListener) {
+            window.addEventListener('load', subscribeI18n);
         }
 
         // Add a class on <body> so CSS can give .main-content padding-bottom

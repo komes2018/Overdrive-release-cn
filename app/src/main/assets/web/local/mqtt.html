@@ -18,9 +18,9 @@
     -->
     <script>
         window.OT_TABS = [
-            { id: 'connections', label: 'Connections', i18n: 'mqtt.tab_connections', svg: '<circle cx="12" cy="12" r="2"/><path d="M8.46 15.54A5 5 0 0 1 7 12a5 5 0 0 1 1.46-3.54"/><path d="M15.54 8.46A5 5 0 0 1 17 12a5 5 0 0 1-1.46 3.54"/><path d="M5.64 18.36A9 9 0 0 1 3 12a9 9 0 0 1 2.64-6.36"/><path d="M18.36 5.64A9 9 0 0 1 21 12a9 9 0 0 1-2.64 6.36"/>', readOnly: true },
-            { id: 'add',         label: 'Add',         i18n: 'mqtt.tab_add',         svg: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>', readOnly: true },
-            { id: 'telemetry',   label: 'Telemetry',   i18n: 'mqtt.tab_telemetry',   svg: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>', readOnly: true }
+            { id: 'connections', label: '连接列表', i18n: 'mqtt.tab_connections', svg: '<circle cx="12" cy="12" r="2"/><path d="M8.46 15.54A5 5 0 0 1 7 12a5 5 0 0 1 1.46-3.54"/><path d="M15.54 8.46A5 5 0 0 1 17 12a5 5 0 0 1-1.46 3.54"/><path d="M5.64 18.36A9 9 0 0 1 3 12a9 9 0 0 1 2.64-6.36"/><path d="M18.36 5.64A9 9 0 0 1 21 12a9 9 0 0 1-2.64 6.36"/>', readOnly: true },
+            { id: 'add',         label: '添加连接',         i18n: 'mqtt.tab_add',         svg: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>', readOnly: true },
+            { id: 'telemetry',   label: '实时遥测',   i18n: 'mqtt.tab_telemetry',   svg: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>', readOnly: true }
         ];
 
         // Helper used by mqtt.js to switch tabs after save / from list item Edit.
@@ -32,7 +32,7 @@
             return false;
         };
     </script>
-    <script src="../shared/app-tabs.js"></script>
+    <script src="../shared/app-tabs.js?v=2"></script>
     <link rel="stylesheet" href="../shared/styles.css?v=34">
     <style>
         .conn-card { margin-bottom: 12px; }

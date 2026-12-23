@@ -9,16 +9,16 @@
     <script src="../shared/app-shell.js?v=7"></script>
     <script>
         window.OT_TABS = [
-            { id: 'assistant', label: 'Assistant', i18n: 'genai.tab_assistant', svg: '<path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>' },
-            { id: 'provider', label: 'Provider', i18n: 'genai.tab_provider', svg: '<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>' },
-            { id: 'privacy', label: 'Privacy', i18n: 'genai.tab_privacy', svg: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>' }
+            { id: 'assistant', label: 'AI 助手', i18n: 'genai.tab_assistant', svg: '<path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>' },
+            { id: 'provider', label: '模型服务商', i18n: 'genai.tab_provider', svg: '<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>' },
+            { id: 'privacy', label: '隐私与权限', i18n: 'genai.tab_privacy', svg: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>' }
         ];
         window.OT_setActiveTab = function (id) {
             var button = document.querySelector('.bottom-tab[data-tab-target="' + id + '"]');
             if (button) button.click();
         };
     </script>
-    <script src="../shared/app-tabs.js"></script>
+    <script src="../shared/app-tabs.js?v=2"></script>
     <link rel="stylesheet" href="../shared/styles.css?v=34">
     <style>
         .ai-state {

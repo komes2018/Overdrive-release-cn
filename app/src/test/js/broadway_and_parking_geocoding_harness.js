@@ -117,6 +117,41 @@ assert(parkingJs.includes("ev.detail.id === 'settings'"));
 // 5. Test app-tabs.js uses BYD.i18n.hydrate(nav) and subscribes to onChange.
 assert(appTabsJs.includes('window.BYD.i18n.hydrate(nav)'));
 assert(appTabsJs.includes('window.BYD.i18n.onChange(hydrateTabBar)'));
+assert(appTabsJs.includes("window.addEventListener('load', subscribeI18n)"));
+
+// 6. Test every HTML page loading app-tabs.js busts the WebView cache (?v=2)
+//    and ships zh-CN default labels matching zh-CN.json.
+const zhCatalog = JSON.parse(read('app/src/main/assets/web/i18n/zh-CN.json'));
+function lookupZh(dottedKey) {
+  return dottedKey.split('.').reduce((acc, part) => (acc && acc[part] !== undefined ? acc[part] : undefined), zhCatalog);
+}
+const localDir = path.join(repoRoot, 'app/src/main/assets/web/local');
+const htmlFiles = fs.readdirSync(localDir).filter((f) => f.endsWith('.html')).sort();
+let tabPagesChecked = 0;
+for (const file of htmlFiles) {
+  const html = fs.readFileSync(path.join(localDir, file), 'utf8');
+  if (!html.includes('../shared/app-tabs.js')) continue;
+  tabPagesChecked++;
+  assert(
+    html.includes('<script src="../shared/app-tabs.js?v=2"></script>'),
+    `${file} must cache-bust app-tabs.js with ?v=2 for in-app WebView`
+  );
+  const head = html.split('</head>')[0];
+  const tabObjs = head.match(/\{[^}]*?\bid\s*:\s*'[^']+'[^}]*?\}/g) || [];
+  assert(tabObjs.length > 0, `${file} must declare OT_TABS entries in <head>`);
+  for (const obj of tabObjs) {
+    const keyMatch = obj.match(/i18n\s*:\s*'([^']+)'/);
+    const labelMatch = obj.match(/label\s*:\s*'([^']*)'/);
+    if (!keyMatch || !labelMatch) continue;
+    const expected = lookupZh(keyMatch[1]);
+    assert.strictEqual(
+      labelMatch[1],
+      expected,
+      `${file} tab ${keyMatch[1]} default label mismatch`
+    );
+  }
+}
+assert(tabPagesChecked >= 17, `Expected >= 17 pages loading app-tabs.js, got ${tabPagesChecked}`);
 
 psSandbox.window.ParkingSettings.loadGeocoding().then(() => {
   assert.strictEqual(elements.parkingGeocodingEnabled.checked, true);

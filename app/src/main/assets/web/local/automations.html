@@ -20,11 +20,11 @@
     -->
     <script>
         window.OT_TABS = [
-            { id: 'automations', label: 'Automations', i18n: 'automation.tab_automations', svg: '<rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/>', readOnly: true },
-            { id: 'add',         label: 'Add',         i18n: 'automation.tab_add',         svg: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>', readOnly: true },
-            { id: 'groups',      label: 'Groups',      i18n: 'automation.tab_groups',      svg: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>', readOnly: true },
-            { id: 'safety',      label: 'Safety',      i18n: 'automation.tab_safety',      svg: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>', readOnly: true },
-            { id: 'community',   label: 'Community',   i18n: 'community.tab_community',    svg: '<path d="M18 21a8 8 0 0 0-16 0"/><circle cx="10" cy="8" r="5"/><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/>', readOnly: true }
+            { id: 'automations', label: '自动化', i18n: 'automation.tab_automations', svg: '<rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/>', readOnly: true },
+            { id: 'add',         label: '添加',         i18n: 'automation.tab_add',         svg: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>', readOnly: true },
+            { id: 'groups',      label: '操作组',      i18n: 'automation.tab_groups',      svg: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>', readOnly: true },
+            { id: 'safety',      label: '行车安全防护',      i18n: 'automation.tab_safety',      svg: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>', readOnly: true },
+            { id: 'community',   label: '社区',   i18n: 'community.tab_community',    svg: '<path d="M18 21a8 8 0 0 0-16 0"/><circle cx="10" cy="8" r="5"/><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/>', readOnly: true }
         ];
 
         // Helper used by automation.js to switch tabs after save / from list item Edit.
@@ -36,7 +36,7 @@
             return false;
         };
     </script>
-    <script src="../shared/app-tabs.js"></script>
+    <script src="../shared/app-tabs.js?v=2"></script>
     <link rel="stylesheet" href="../shared/styles.css?v=34">
     <link rel="stylesheet" href="../shared/automations.css?v=av53">
     <link rel="stylesheet" href="../shared/community-automations.css?v=4">
