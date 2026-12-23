@@ -1219,7 +1219,7 @@
         "audio_library_title": "音频库",
         "audio_library": "已上传的音效",
         "audio_library_desc": "上传 MP3、WAV 或 MP4 音频文件（最大 16 MB）。“播放音频”动作和按键映射可以播放这里的任意音效。",
-        "audio_library_empty": "尚无声音上传。",
+        "audio_library_empty": "尚未上传音效。",
         "audio_upload": "上传",
         "audio_preview": "预览",
         "audio_delete": "删除",

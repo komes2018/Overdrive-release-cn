@@ -15,12 +15,31 @@ window.AudioLibrary = (function () {
     'use strict';
 
     var MAX_BYTES = 48 * 1024 * 1024;
+    var lastSounds = null;
+    var i18nBound = false;
 
     function $(id) { return document.getElementById(id); }
-    function tr(k, d) { return (window.BYD && BYD.i18n && BYD.i18n.t) ? (BYD.i18n.t(k) || d) : d; }
+    function tr(k, d) {
+        if (window.BYD && BYD.i18n && BYD.i18n.t) {
+            var v = BYD.i18n.t(k);
+            if (v != null && v !== k) return v;
+        }
+        return d;
+    }
     function toast(msg, kind) { if (window.BYD && BYD.utils && BYD.utils.toast) BYD.utils.toast(msg, kind || 'info'); }
 
+    function bindI18n() {
+        if (i18nBound) return;
+        if (window.BYD && BYD.i18n && typeof BYD.i18n.onChange === 'function') {
+            i18nBound = true;
+            BYD.i18n.onChange(function () {
+                if (lastSounds !== null) render(lastSounds);
+            });
+        }
+    }
+
     function refresh() {
+        bindI18n();
         var list = $('audioLibList');
         if (!list) return;
         fetch('/api/audio/library', { cache: 'no-store' })
@@ -30,18 +49,20 @@ window.AudioLibrary = (function () {
     }
 
     function render(sounds) {
+        lastSounds = Array.isArray(sounds) ? sounds.slice() : [];
         var list = $('audioLibList');
         if (!list) return;
         list.innerHTML = '';
-        if (!sounds.length) {
+        if (!lastSounds.length) {
             var empty = document.createElement('div');
             empty.className = 'setting-desc';
             empty.style.padding = '8px 0';
+            empty.setAttribute('data-i18n', 'automation.audio_library_empty');
             empty.textContent = tr('automation.audio_library_empty', 'No sounds uploaded yet.');
             list.appendChild(empty);
             return;
         }
-        for (var i = 0; i < sounds.length; i++) {
+        for (var i = 0; i < lastSounds.length; i++) {
             (function (s) {
                 var row = document.createElement('div');
                 row.className = 'setting-row';
@@ -66,19 +87,21 @@ window.AudioLibrary = (function () {
 
                 var play = document.createElement('button');
                 play.className = 'btn btn-secondary';
+                play.setAttribute('data-i18n', 'automation.audio_preview');
                 play.textContent = tr('automation.audio_preview', 'Preview');
                 play.onclick = function () { preview(s.name); };
                 ctl.appendChild(play);
 
                 var del = document.createElement('button');
                 del.className = 'btn btn-danger-ghost';
+                del.setAttribute('data-i18n', 'automation.audio_delete');
                 del.textContent = tr('automation.audio_delete', 'Delete');
                 del.onclick = function () { remove(s.name); };
                 ctl.appendChild(del);
 
                 row.appendChild(ctl);
                 list.appendChild(row);
-            })(sounds[i]);
+            })(lastSounds[i]);
         }
     }
 
@@ -184,7 +207,7 @@ window.AudioLibrary = (function () {
     }
 
     // Auto-refresh the list on load once the DOM is ready.
-    function init() { refresh(); }
+    function init() { bindI18n(); refresh(); }
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
     } else {

@@ -640,8 +640,8 @@ public class Conditions {
      */
     public JSONArray toJson() {
         JSONArray json = new JSONArray();
-        JSONObject triggers = new Label("triggers", "On Change").toJson();
-        JSONObject conditions = new Label("conditions", "If").toJson();
+        JSONObject triggers = new Label("triggers", "automation.triggers_label").toJson();
+        JSONObject conditions = new Label("conditions", "automation.conditions_label").toJson();
 
         try {
             triggers.put("description", Messages.get("automation.triggers_description"));
