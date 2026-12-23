@@ -402,7 +402,7 @@
                                 </svg>
                                 <div class="tier-text">
                                     <p class="tier-title" data-i18n="about.support.donate_title">请作者喝杯咖啡 ☕</p>
-                                    <p class="tier-value" data-i18n="about.support.donate_subtitle">OverDrive 完全免费、永久开源。如果它帮你守住了爱车，欢迎扫码请作者喝杯咖啡。</p>
+                                    <p class="tier-value" data-i18n="about.support.donate_subtitle">OverDrive 中文优化版由个人业余时间维护：不卖会员、不接广告、不收集数据，永久免费开源。如果它帮你省下了月费、守住了爱车，欢迎扫码请作者喝杯咖啡。</p>
                                 </div>
                             </div>
                             <div class="donate-qr-grid">
@@ -419,8 +419,25 @@
                                     <span class="donate-qr-label" data-i18n="about.support.donate_wechat">微信支付</span>
                                 </button>
                             </div>
-                            <p class="donate-qr-note" data-i18n="about.support.donate_note">点击二维码可放大扫码 · 打赏完全自愿，不影响任何功能。</p>
+                            <p class="donate-qr-note" data-i18n="about.support.donate_note">点击二维码可放大扫码 · 每一份心意都会用于车型适配、国内下载加速与新功能打磨 · 赞助完全自愿，不影响任何功能。</p>
                         </div>
+                    </section>
+
+                    <section class="about-section" id="websiteLinkSection">
+                        <a class="tier-card" id="tierWebsite" href="https://komes2018.cloud" target="_blank" rel="noopener noreferrer">
+                            <svg class="tier-icon" style="color:var(--brand-primary);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="10"/>
+                                <line x1="2" y1="12" x2="22" y2="12"/>
+                                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                            </svg>
+                            <div class="tier-text">
+                                <p class="tier-title" data-i18n="about.support.website_title">官方网站</p>
+                                <p class="tier-value" data-i18n="about.support.website_value">komes2018.cloud · 功能介绍、安装指南与更新日志</p>
+                            </div>
+                            <svg class="tier-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="9 18 15 12 9 6"/>
+                            </svg>
+                        </a>
                     </section>
 
                     <!-- Backup & Restore: settings export/import (same device).
@@ -626,11 +643,14 @@
             const kofi = document.getElementById('tierKofi');
             if (kofi) kofi.href = t('about.support.kofi_url', 'https://ko-fi.com/E1E71XALHX');
 
+            const website = document.getElementById('tierWebsite');
+            if (website) website.href = t('about.support.website_url', 'https://komes2018.cloud');
+
             const share = document.getElementById('tierShare');
             if (share) {
                 share.addEventListener('click', async () => {
                     const text = t('about.support.share_message',
-                        'Check out Overdrive — open-source surveillance & dashcam for BYD: https://github.com/komes2018/Overdrive-release-cn');
+                        '推荐体验 OverDrive 中文优化版 — 专为比亚迪车机打造的免费开源哨兵与行车记录仪，官网与安装指南：https://komes2018.cloud');
                     try {
                         if (navigator.share) {
                             await navigator.share({ text });

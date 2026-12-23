@@ -168,6 +168,10 @@ class SettingsAboutFragment : Fragment() {
             showDonateQrDialog(R.string.settings_about_donate_dialog_title_wechat, R.drawable.donate_wechat)
         }
 
+        view.findViewById<View>(R.id.cardWebsite)?.setOnClickListener {
+            openExternal(getString(R.string.settings_about_website_url))
+        }
+
         view.findViewById<View>(R.id.cardSupport).setOnClickListener {
             openExternal(getString(R.string.settings_about_support_kofi_url))
         }
