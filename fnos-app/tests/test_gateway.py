@@ -122,6 +122,227 @@ class GatewayPureTests(unittest.TestCase):
                 ["http://10.0.0.9:8080", "https://car.example.com", "http://10.0.0.3:8080"],
             )
 
+    def test_easytier_protobuf_roundtrip(self) -> None:
+        inner = gw._pb_encode_uint(1, 42) + gw._pb_encode_len(2, b"node-a")
+        outer = (
+            gw._pb_encode_uint(1, 1793807520)
+            + gw._pb_encode_len(2, inner)
+            + gw._pb_encode_len(3, b"10.20.30.0/24")
+        )
+        decoded = gw._pb_decode_fields(outer)
+        self.assertEqual(decoded[0], (1, 0, 1793807520))
+        self.assertEqual(decoded[1][0], 2)
+        self.assertEqual(decoded[1][1], 2)
+        sub = gw._pb_decode_fields(decoded[1][2])
+        self.assertEqual(sub[0], (1, 0, 42))
+        self.assertEqual(sub[1], (2, 2, b"node-a"))
+        self.assertEqual(decoded[2], (3, 2, b"10.20.30.0/24"))
+
+        # Truncated buffer should fail safely without raising
+        self.assertEqual(gw._pb_decode_fields(b"\x12\x10short"), [])
+
+    def test_easytier_rpc_resolve_direct_and_subnet_proxy(self) -> None:
+        snap = {
+            "rpcAddr": "127.0.0.1:15888",
+            "localNode": {"peer_id": 100, "ipv4": "10.99.0.1", "hostname": "nas-node"},
+            "routes": [
+                {
+                    "peer_id": 101,
+                    "ipv4": "10.99.0.2",
+                    "next_hop_peer_id": 101,
+                    "cost": 1,
+                    "proxy_cidrs": [],
+                    "hostname": "car-direct",
+                    "path_latency": 22,
+                },
+                {
+                    "peer_id": 102,
+                    "ipv4": "10.99.0.3",
+                    "next_hop_peer_id": 104,
+                    "cost": 2,
+                    "proxy_cidrs": [],
+                    "hostname": "car-hop",
+                    "path_latency": 65,
+                },
+                {
+                    "peer_id": 103,
+                    "ipv4": "10.99.0.10",
+                    "next_hop_peer_id": 103,
+                    "cost": 1,
+                    "proxy_cidrs": ["10.20.15.0/24"],
+                    "hostname": "local-v6-portal",
+                    "path_latency": 1,
+                },
+                {
+                    "peer_id": 104,
+                    "ipv4": "10.99.0.20",
+                    "next_hop_peer_id": 104,
+                    "cost": 1,
+                    "proxy_cidrs": ["10.20.14.0/24"],
+                    "hostname": "cloud-relay-node",
+                    "path_latency": 16,
+                },
+            ],
+            "peersById": {
+                101: [{"tunnelType": "udp", "remoteUrl": "udp://198.51.100.1:11010", "latencyMs": 18.4, "lossRate": 0.0}],
+                102: [{"tunnelType": "tcp", "remoteUrl": "tcp://198.51.100.2:11010", "latencyMs": 64.2, "lossRate": 0.02}],
+                103: [{"tunnelType": "tcp", "remoteUrl": "tcp://127.0.0.1:11026", "latencyMs": 0.3, "lossRate": 0.0}],
+                104: [{"tunnelType": "udp", "remoteUrl": "udp://203.0.113.5:11010", "latencyMs": 15.6, "lossRate": 0.0}],
+            },
+        }
+
+        direct_p2p = gw.resolve_easytier_target(snap, "10.99.0.2")
+        self.assertIsNotNone(direct_p2p)
+        self.assertEqual(direct_p2p["kind"], "et_p2p")
+        self.assertEqual(direct_p2p["shortLabel"], "P2P")
+        self.assertEqual(direct_p2p["tone"], "p2p")
+        self.assertEqual(direct_p2p["proto"], "udp")
+
+        direct_relay = gw.resolve_easytier_target(snap, "10.99.0.3")
+        self.assertIsNotNone(direct_relay)
+        self.assertEqual(direct_relay["kind"], "et_relay")
+        self.assertEqual(direct_relay["shortLabel"], "中继")
+        self.assertEqual(direct_relay["tone"], "relay")
+
+        local_portal = gw.resolve_easytier_target(snap, "10.20.15.2")
+        self.assertIsNotNone(local_portal)
+        self.assertEqual(local_portal["kind"], "et_local_portal")
+        self.assertEqual(local_portal["shortLabel"], "P2P")
+        self.assertEqual(local_portal["via"], "local-v6-portal")
+
+        remote_proxy = gw.resolve_easytier_target(snap, "10.20.14.2")
+        self.assertIsNotNone(remote_proxy)
+        self.assertEqual(remote_proxy["kind"], "et_proxy_relay")
+        self.assertEqual(remote_proxy["shortLabel"], "中继")
+        self.assertEqual(remote_proxy["via"], "cloud-relay-node")
+        self.assertEqual(remote_proxy["tone"], "relay")
+
+        self.assertIsNone(gw.resolve_easytier_target(snap, "192.0.2.55"))
+
+    def test_tailscale_resolve_p2p_and_derp_and_skip_exit_node(self) -> None:
+        ts = {
+            "Peer": {
+                "p1": {
+                    "HostName": "car-p2p",
+                    "TailscaleIPs": ["100.64.0.11"],
+                    "AllowedIPs": ["100.64.0.11/32", "10.88.0.0/24"],
+                    "CurAddr": "198.51.100.9:41641",
+                    "Relay": "hkg",
+                },
+                "p2": {
+                    "HostName": "car-derp",
+                    "TailscaleIPs": ["100.64.0.12"],
+                    "AllowedIPs": ["100.64.0.12/32", "0.0.0.0/0"],
+                    "CurAddr": "",
+                    "Relay": "tok",
+                },
+            }
+        }
+        p2p = gw.resolve_tailscale_target(ts, "100.64.0.11")
+        self.assertIsNotNone(p2p)
+        self.assertEqual(p2p["kind"], "ts_p2p")
+        self.assertEqual(p2p["shortLabel"], "TS·P2P")
+
+        subnet_p2p = gw.resolve_tailscale_target(ts, "10.88.0.5")
+        self.assertIsNotNone(subnet_p2p)
+        self.assertEqual(subnet_p2p["via"], "car-p2p")
+
+        derp = gw.resolve_tailscale_target(ts, "100.64.0.12")
+        self.assertIsNotNone(derp)
+        self.assertEqual(derp["kind"], "ts_relay")
+        self.assertEqual(derp["shortLabel"], "TS·中继")
+        self.assertEqual(derp["proto"], "DERP-tok")
+
+        # Must ignore default exit-node route 0.0.0.0/0
+        self.assertIsNone(gw.resolve_tailscale_target(ts, "1.1.1.1"))
+
+    def test_proc_net_route_and_fallback_classification(self) -> None:
+        route_text = (
+            "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n"
+            "eth0\t00000000\t011FA8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"
+            "eth0\t001FA8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n"
+            "wg0\t0000140A\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n"
+            "tun0\t001E1E0A\t00000000\t0001\t0\t0\t50\t00FFFFFF\t0\t0\t0\n"
+        )
+        routes = gw.parse_proc_net_route(route_text)
+        self.assertEqual(len(routes), 4)
+
+        lan = gw.classify_candidate_network(
+            gw.parse_candidate("http://192.168.31.88:8080", "HomeWiFi"),
+            proc_routes=routes,
+            ok=True,
+        )
+        self.assertEqual(lan["kind"], "lan")
+        self.assertEqual(lan["shortLabel"], "局域网")
+
+        wg = gw.classify_candidate_network(
+            gw.parse_candidate("http://10.20.0.2:8080", "WG"),
+            proc_routes=routes,
+            ok=True,
+        )
+        self.assertEqual(wg["kind"], "wg_direct")
+        self.assertEqual(wg["shortLabel"], "WG直连")
+
+        tun = gw.classify_candidate_network(
+            gw.parse_candidate("http://10.30.30.2:8080", "TUN"),
+            proc_routes=routes,
+            ok=True,
+        )
+        self.assertEqual(tun["kind"], "tunnel")
+        self.assertEqual(tun["shortLabel"], "隧道")
+
+        cf = gw.classify_candidate_network(
+            gw.parse_candidate("https://car.example.com", "CF"),
+            proc_routes=routes,
+            probe_headers={"cf-ray": "12345-HKG"},
+            ok=True,
+        )
+        self.assertEqual(cf["kind"], "cf_tunnel")
+        self.assertEqual(cf["shortLabel"], "CF穿透")
+
+        https_pub = gw.classify_candidate_network(
+            gw.parse_candidate("https://car.example.org", "HTTPS"),
+            proc_routes=routes,
+            ok=True,
+        )
+        self.assertEqual(https_pub["kind"], "https_public")
+        self.assertEqual(https_pub["shortLabel"], "公网")
+
+        offline = gw.classify_candidate_network(
+            gw.parse_candidate("http://192.168.31.88:8080", "Offline"),
+            proc_routes=routes,
+            ok=False,
+        )
+        self.assertEqual(offline["kind"], "offline")
+        self.assertEqual(offline["shortLabel"], "离线")
+        self.assertEqual(offline["tone"], "err")
+
+    def test_traffic_meter_rate_and_peak(self) -> None:
+        now = {"t": 0.0}
+        meter = gw.TrafficMeter(clock=lambda: now["t"])
+        # Feed 50_000 bytes every 0.5s (= 100_000 B/s) over 4s: t = 0.0 .. 3.5
+        for i in range(8):
+            now["t"] = i * 0.5
+            meter.add_rx(50_000)
+        now["t"] = 4.0
+        snap = meter.snapshot()
+        self.assertEqual(snap["totalRxBytes"], 400_000)
+        self.assertEqual(snap["totalTxBytes"], 0)
+        self.assertTrue(99_000 <= snap["rxBps"] <= 101_000, snap)
+        self.assertGreaterEqual(snap["peakRxBps"], 99_000)
+
+        # +10s idle: current rate drops to 0 while 60s peak stays ~100_000
+        now["t"] = 14.0
+        snap_idle = meter.snapshot()
+        self.assertEqual(snap_idle["rxBps"], 0)
+        self.assertGreaterEqual(snap_idle["peakRxBps"], 99_000)
+
+        # +70s idle: peak ages out of the 60s window
+        now["t"] = 84.0
+        snap_expired = meter.snapshot()
+        self.assertEqual(snap_expired["rxBps"], 0)
+        self.assertEqual(snap_expired["peakRxBps"], 0)
+
 
 class GatewayIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
@@ -190,6 +411,12 @@ class GatewayIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 ).encode("utf-8")
                 writer.write(
                     f"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Frame-Options: DENY\r\nContent-Length: {len(html_doc)}\r\nConnection: close\r\n\r\n".encode("latin-1")
+                    + html_doc
+                )
+            elif target == "/index.html":
+                html_doc = b"<html><head></head><body>INDEX</body></html>"
+                writer.write(
+                    f"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {len(html_doc)}\r\nConnection: close\r\n\r\n".encode("latin-1")
                     + html_doc
                 )
             elif target == "/shared/app.js":
@@ -366,6 +593,96 @@ class GatewayIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 await writer.wait_closed()
             except Exception:
                 pass
+
+    async def test_status_probe_and_injected_bar_preserve_idle_sleep(self) -> None:
+        dead_port = unused_tcp_port()
+        cfg_payload = json.dumps(
+            {
+                "candidates": [
+                    {"label": "主通道(离线)", "url": f"http://127.0.0.1:{dead_port}"},
+                    {"label": "备用通道(在线)", "url": self.mock_url},
+                ]
+            }
+        ).encode("utf-8")
+        code, _, _ = await unix_http_request(
+            self.sock_path,
+            "POST",
+            "/app/overdrive-fnos/_gateway/api/config",
+            headers={"Content-Type": "application/json"},
+            body=cfg_payload,
+        )
+        self.assertEqual(code, 200)
+
+        # Verify /_gateway/status does NOT bump lastActivitySecondsAgo
+        self.gw.last_client_activity_at = gw.time.monotonic() - 200.0
+        code, _, body = await unix_http_request(
+            self.sock_path, "GET", "/app/overdrive-fnos/_gateway/status"
+        )
+        self.assertEqual(code, 200)
+        st = json.loads(body.decode("utf-8"))
+        self.assertEqual(st["version"], gw.GATEWAY_APP_VERSION)
+        self.assertTrue(st["activeOnline"])
+        self.assertIsNotNone(st["activeLatencyMs"])
+        self.assertIn("activeNetwork", st)
+        self.assertIn("traffic", st)
+        for k in ("rxBps", "txBps", "peakRxBps", "totalRxBytes", "totalTxBytes"):
+            self.assertIn(k, st["traffic"])
+        self.assertEqual(st["activeNetwork"]["mode"], "lan")
+        self.assertEqual(len(st["candidateStates"]), 2)
+        self.assertGreaterEqual(st["lastActivitySecondsAgo"], 199)
+
+        # Issue a video stream request and confirm passive traffic counters record it
+        code, _, vbody = await unix_http_request(
+            self.sock_path, "GET", "/app/overdrive-fnos/video/event_1.mp4"
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(vbody, self.video_payload)
+        code, _, body = await unix_http_request(
+            self.sock_path, "GET", "/app/overdrive-fnos/_gateway/status"
+        )
+        self.assertEqual(code, 200)
+        tr = json.loads(body.decode("utf-8"))["traffic"]
+        self.assertGreaterEqual(tr["totalRxBytes"], len(self.video_payload))
+        self.assertGreater(tr["rxBps"], 0)
+
+        # Verify POST /_gateway/api/probe probes all candidates and updates network info
+        code, _, body = await unix_http_request(
+            self.sock_path, "POST", "/app/overdrive-fnos/_gateway/api/probe"
+        )
+        self.assertEqual(code, 200)
+        pr = json.loads(body.decode("utf-8"))
+        self.assertEqual(pr["activeUrl"], self.mock_url)
+        self.assertFalse(pr["candidateStates"][0]["ok"])
+        self.assertEqual(pr["candidateStates"][0]["network"]["kind"], "offline")
+        self.assertTrue(pr["candidateStates"][1]["ok"])
+        self.assertTrue(pr["candidateStates"][1]["active"])
+
+        # Verify /_gateway/api/test attaches network metadata and strips raw headers
+        code, _, body = await unix_http_request(
+            self.sock_path,
+            "POST",
+            "/app/overdrive-fnos/_gateway/api/test",
+            headers={"Content-Type": "application/json"},
+            body=cfg_payload,
+        )
+        self.assertEqual(code, 200)
+        test_res = json.loads(body.decode("utf-8"))["results"]
+        self.assertTrue(all("network" in r and "headers" not in r for r in test_res))
+
+        # Verify non-login page injects floating pill + bar WITHOUT login setup FAB
+        code, _, body = await unix_http_request(
+            self.sock_path, "GET", "/app/overdrive-fnos/index.html"
+        )
+        self.assertEqual(code, 200)
+        html_text = body.decode("utf-8")
+        self.assertIn("overdrive-gw-float", html_text)
+        self.assertIn("overdrive-gw-bar", html_text)
+        self.assertIn("overdrive_gw_bar_expanded", html_text)
+        self.assertIn("od-gw-spd", html_text)
+        self.assertIn("fmtRate", html_text)
+        self.assertIn("overdrive_gw_float_pos", html_text)
+        self.assertIn("pointerdown", html_text)
+        self.assertNotIn("overdrive-gateway-setup-fab", html_text)
 
 
 class GatewayResilienceTests(unittest.IsolatedAsyncioTestCase):
