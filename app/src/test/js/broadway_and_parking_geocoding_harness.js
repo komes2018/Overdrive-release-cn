@@ -153,6 +153,30 @@ for (const file of htmlFiles) {
 }
 assert(tabPagesChecked >= 17, `Expected >= 17 pages loading app-tabs.js, got ${tabPagesChecked}`);
 
+// 7. Ensure every FALLBACK key in parking.js exists (non-empty) in both en.json and zh-CN.json.
+const enCatalog = JSON.parse(read('app/src/main/assets/web/i18n/en.json'));
+function lookupIn(catalog, dottedKey) {
+  return dottedKey.split('.').reduce((acc, part) => (acc && acc[part] !== undefined ? acc[part] : undefined), catalog);
+}
+const fallbackMatch = parkingJs.match(/var FALLBACK = \{([\s\S]*?)\};/);
+assert(fallbackMatch, 'Could not find FALLBACK table in parking.js');
+const fallbackKeys = [];
+const keyRe = /'([a-z0-9_.]+)'\s*:/g;
+let km;
+while ((km = keyRe.exec(fallbackMatch[1])) !== null) {
+  fallbackKeys.push(km[1]);
+}
+assert(fallbackKeys.length > 50, `Expected > 50 FALLBACK keys in parking.js, got ${fallbackKeys.length}`);
+for (const key of fallbackKeys) {
+  const enVal = lookupIn(enCatalog, key);
+  const zhVal = lookupIn(zhCatalog, key);
+  assert(typeof enVal === 'string' && enVal.length > 0, `Missing en.json key for parking.js FALLBACK: ${key}`);
+  assert(typeof zhVal === 'string' && zhVal.length > 0, `Missing zh-CN.json key for parking.js FALLBACK: ${key}`);
+}
+assert.strictEqual(lookupIn(zhCatalog, 'parking.energy_used'), '驻车耗电');
+assert.strictEqual(lookupIn(zhCatalog, 'parking.soc_charged'), '停车期间充电');
+assert.strictEqual(lookupIn(zhCatalog, 'parking.trigger_drive_away'), '车辆驶离');
+
 psSandbox.window.ParkingSettings.loadGeocoding().then(() => {
   assert.strictEqual(elements.parkingGeocodingEnabled.checked, true);
   assert.strictEqual(elements.parkingGeocodingOnline.checked, true);
