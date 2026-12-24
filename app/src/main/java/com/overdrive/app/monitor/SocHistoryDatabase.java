@@ -12326,6 +12326,24 @@ public class SocHistoryDatabase {
                 return;
             }
 
+            // Suppress redundant consecutive ON events (e.g. CameraDaemon restart
+            // or APK upgrade mid-drive where latestAccIsOff starts null and the
+            // first ACC-ON heartbeat fires an edge). Keeping the original return
+            // ON row prevents mid-drive SOC from polluting acc_events.
+            // Note: consecutive OFF rows are intentionally still allowed so a
+            // missed ON across a stopped daemon does not merge two parks.
+            if ("ON".equals(type)) {
+                String lastSql = "SELECT event_type FROM " + TABLE_ACC_EVENTS
+                    + " ORDER BY timestamp DESC, id DESC LIMIT 1";
+                try (PreparedStatement lastStmt = connection.prepareStatement(lastSql);
+                     ResultSet rs = lastStmt.executeQuery()) {
+                    if (rs.next() && "ON".equalsIgnoreCase(rs.getString(1))) {
+                        logger.debug("recordAccEvent skipped: consecutive ON (daemon restart / duplicate edge)");
+                        return;
+                    }
+                }
+            }
+
             long now = System.currentTimeMillis();
 
             // Pull snapshot fields defensively. Use SQL NULL when the value
@@ -12388,8 +12406,8 @@ public class SocHistoryDatabase {
      *
      * Algorithm (NO inference, only real events):
      *   1. Find the most recent OFF event in the table.
-     *   2. Find the most recent ON event whose timestamp > that OFF's timestamp.
-     *      (i.e. the matching return event).
+     *   2. Find the earliest ON event whose timestamp > that OFF's timestamp
+     *      (the first matching return event, ignoring any later mid-drive restart ON rows).
      *   3. If both exist with usable SOC values, compute delta and return it.
      *   4. Anything else → return null.
      *
@@ -12418,7 +12436,7 @@ public class SocHistoryDatabase {
             Double offKwh;
             String offSql = "SELECT timestamp, soc_percent, remaining_kwh " +
                 "FROM " + TABLE_ACC_EVENTS + " WHERE event_type = 'OFF' " +
-                "ORDER BY timestamp DESC LIMIT 1";
+                "ORDER BY timestamp DESC, id DESC LIMIT 1";
             try (PreparedStatement pstmt = connection.prepareStatement(offSql)) {
                 try (ResultSet rs = pstmt.executeQuery()) {
                     // Edge case: no OFF events ever recorded.
@@ -12437,13 +12455,14 @@ public class SocHistoryDatabase {
             long maxAgeMs = (long) maxAgeHours * 60L * 60L * 1000L;
             if (ageMs < 0 || ageMs > maxAgeMs) return null;
 
-            // Step 2: find the most recent ON event after that OFF.
+            // Step 2: find the earliest ON event after that OFF (first matching
+            // return event; ignores any later mid-drive restart/upgrade ON rows).
             long onTs;
             Double onSoc;
             Double onKwh;
             String onSql = "SELECT timestamp, soc_percent, remaining_kwh " +
                 "FROM " + TABLE_ACC_EVENTS + " WHERE event_type = 'ON' AND timestamp > ? " +
-                "ORDER BY timestamp DESC LIMIT 1";
+                "ORDER BY timestamp ASC, id ASC LIMIT 1";
             try (PreparedStatement pstmt = connection.prepareStatement(onSql)) {
                 pstmt.setLong(1, offTs);
                 try (ResultSet rs = pstmt.executeQuery()) {

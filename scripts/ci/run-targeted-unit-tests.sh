@@ -24,6 +24,7 @@ TESTS=(
   --tests "com.overdrive.app.monitor.MobileDataQuotaPolicyTest"
   --tests "com.overdrive.app.monitor.PerformanceHeartbeatClockContractTest"
   --tests "com.overdrive.app.monitor.PerformanceMonitorThermalDiscoveryTest"
+  --tests "com.overdrive.app.monitor.SocHistoryDatabaseParkingDeltaTest"
   --tests "com.overdrive.app.monitor.SocHistoryDatabaseResetTest"
   --tests "com.overdrive.app.monitor.TopSnapshotCollectorTest"
   --tests "com.overdrive.app.network.CellularRelayHardeningTest"

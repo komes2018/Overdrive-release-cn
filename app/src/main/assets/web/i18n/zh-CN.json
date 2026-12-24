@@ -3544,6 +3544,8 @@
         "subtitle": "整车状态、实时位置与快捷车控",
         "parked_drain": "驻车期间耗电 {soc}",
         "parked_drain_kwh": "驻车期间耗电 {soc}（约 {kwh} kWh）",
+        "last_parked_drain": "上次驻车耗电 {soc}",
+        "last_parked_drain_kwh": "上次驻车耗电 {soc}（约 {kwh} kWh）",
         "chip_device_pending": "车机 --",
         "chip_device_online": "车机 在线",
         "chip_surveillance_pending": "哨兵 --",

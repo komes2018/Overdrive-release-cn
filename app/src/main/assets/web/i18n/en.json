@@ -3811,6 +3811,8 @@
         "subtitle": "Vehicle status, position and main controls.",
         "parked_drain": "Used {soc} while parked",
         "parked_drain_kwh": "Used {soc} while parked (≈{kwh} kWh)",
+        "last_parked_drain": "Used {soc} during last park",
+        "last_parked_drain_kwh": "Used {soc} during last park (≈{kwh} kWh)",
         "chip_device_pending": "Device --",
         "chip_device_online": "Vehicle Online",
         "chip_surveillance_pending": "Surveillance --",

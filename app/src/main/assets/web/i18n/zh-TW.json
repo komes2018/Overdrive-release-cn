@@ -2518,6 +2518,10 @@
     "dashboard": {
         "heading": "儀表板",
         "subtitle": "車輛狀態、位置和主要控制。",
+        "parked_drain": "駐車期間耗電 {soc}",
+        "parked_drain_kwh": "駐車期間耗電 {soc}（約 {kwh} kWh）",
+        "last_parked_drain": "上次駐車耗電 {soc}",
+        "last_parked_drain_kwh": "上次駐車耗電 {soc}（約 {kwh} kWh）",
         "chip_device_pending": "裝置 --",
         "chip_surveillance_pending": "監控 --",
         "chip_gps_pending": "GPS --",

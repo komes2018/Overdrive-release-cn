@@ -1731,14 +1731,19 @@
                 var hasKwh = typeof kwh === 'number' && isFinite(kwh)
                     && kwh < 0 && kwh > -500
                     && (-kwh) <= (Math.abs(soc) + 2.5) * 2.0;
-                var key = hasKwh
-                    ? 'dashboard.parked_drain_kwh' : 'dashboard.parked_drain';
+                var isLive = reading.isLive === true;
+                var key = isLive
+                    ? (hasKwh ? 'dashboard.parked_drain_kwh' : 'dashboard.parked_drain')
+                    : (hasKwh ? 'dashboard.last_parked_drain_kwh' : 'dashboard.last_parked_drain');
                 var vars = { soc: percent };
                 if (hasKwh) vars.kwh = (-kwh).toFixed(1);
                 var translated = BYD.i18n.t(key, vars);
+                var fallbackPrefix = isLive
+                    ? ('Used ' + percent + ' while parked')
+                    : ('Used ' + percent + ' during last park');
                 element.textContent = translated && translated !== key
                     ? translated
-                    : ('Used ' + percent + ' while parked'
+                    : (fallbackPrefix
                         + (hasKwh ? ' (≈' + vars.kwh + ' kWh)' : ''));
                 element.hidden = false;
             },
@@ -1762,7 +1767,7 @@
                                 && current.clockUntrusted !== true
                                 && age >= 10 * 60 * 1000
                                 && energy && energy.live === true
-                                ? { deltaSoc: energy.socDelta, deltaKwh: energy.kwh }
+                                ? { deltaSoc: energy.socDelta, deltaKwh: energy.kwh, isLive: true }
                                 : null);
                             return;
                         }
