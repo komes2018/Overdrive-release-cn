@@ -1033,7 +1033,7 @@ test("log code helpers, header sanitization, base64 roundtrip, and payload valid
 
 test("POST /logs/upload stores chunked ZIP bundles and serves authenticated download/query/delete", async () => {
   const db = createMockDb();
-  const env = { DB: db, ADMIN_TOKEN: "admin-log-secret" };
+  const env = { DB: db, ADMIN_TOKEN: "test-example-admin-token" };
   const ctx = makeCtx();
 
   // Build > 1 chunk fake ZIP (> 384 KiB) with valid PK\x03\x04 magic
@@ -1090,7 +1090,7 @@ test("POST /logs/upload stores chunked ZIP bundles and serves authenticated down
   const looseCode = uploadJson.code.replace("-", "").toLowerCase();
   const listResp = await worker.fetch(
     new Request(`https://overdrive.komes2018.cloud/api/logs?code=${looseCode}`, {
-      headers: { Authorization: "Bearer admin-log-secret" },
+      headers: { Authorization: "Bearer test-example-admin-token" },
     }),
     env,
     ctx,
@@ -1106,7 +1106,7 @@ test("POST /logs/upload stores chunked ZIP bundles and serves authenticated down
   // Download returns exact byte-for-byte ZIP payload
   const dlResp = await worker.fetch(
     new Request(`https://overdrive.komes2018.cloud/api/logs/${looseCode}/download`, {
-      headers: { Authorization: "Bearer admin-log-secret" },
+      headers: { Authorization: "Bearer test-example-admin-token" },
     }),
     env,
     ctx,
@@ -1120,7 +1120,7 @@ test("POST /logs/upload stores chunked ZIP bundles and serves authenticated down
   // Delete removes both metadata and chunks
   const badEncDl = await worker.fetch(
     new Request("https://overdrive.komes2018.cloud/api/logs/%E0%A4%A/download", {
-      headers: { Authorization: "Bearer admin-log-secret" },
+      headers: { Authorization: "Bearer test-example-admin-token" },
     }),
     env,
     ctx,
@@ -1129,7 +1129,7 @@ test("POST /logs/upload stores chunked ZIP bundles and serves authenticated down
   const badEncDel = await worker.fetch(
     new Request("https://overdrive.komes2018.cloud/api/logs/%E0%A4%A", {
       method: "DELETE",
-      headers: { Authorization: "Bearer admin-log-secret" },
+      headers: { Authorization: "Bearer test-example-admin-token" },
     }),
     env,
     ctx,
@@ -1139,7 +1139,7 @@ test("POST /logs/upload stores chunked ZIP bundles and serves authenticated down
   const delResp = await worker.fetch(
     new Request(`https://overdrive.komes2018.cloud/api/logs/${looseCode}`, {
       method: "DELETE",
-      headers: { Authorization: "Bearer admin-log-secret" },
+      headers: { Authorization: "Bearer test-example-admin-token" },
     }),
     env,
     ctx,
@@ -1152,7 +1152,7 @@ test("POST /logs/upload stores chunked ZIP bundles and serves authenticated down
 
 test("POST /upload supports gzip single logs with streaming decompression on download, expiry pruning, and rate limit", async () => {
   const db = createMockDb();
-  const env = { DB: db, ADMIN_TOKEN: "admin-log-secret" };
+  const env = { DB: db, ADMIN_TOKEN: "test-example-admin-token" };
   const ctx = makeCtx();
 
   const rawText = "2026-12-24 camera ok\nsecond line 中文测试\n";
@@ -1180,7 +1180,7 @@ test("POST /upload supports gzip single logs with streaming decompression on dow
 
   const dl = await worker.fetch(
     new Request(`https://overdrive.komes2018.cloud/api/logs/${upJson.code}/download`, {
-      headers: { Authorization: "Bearer admin-log-secret" },
+      headers: { Authorization: "Bearer test-example-admin-token" },
     }),
     env,
     ctx,
@@ -1200,7 +1200,7 @@ test("POST /upload supports gzip single logs with streaming decompression on dow
   db._supportLogChunks.set("AAAA-BBBB::0", { code: "AAAA-BBBB", chunk_index: 0, data_b64: "AAAA" });
   const listAfterPrune = await worker.fetch(
     new Request("https://overdrive.komes2018.cloud/api/logs", {
-      headers: { Authorization: "Bearer admin-log-secret" },
+      headers: { Authorization: "Bearer test-example-admin-token" },
     }),
     env,
     ctx,
@@ -1228,7 +1228,7 @@ test("POST /upload supports gzip single logs with streaming decompression on dow
 
 test("/logs page auth redirect, next whitelist, and rendered HTML links", async () => {
   const db = createMockDb();
-  const env = { DB: db, ADMIN_TOKEN: "admin-log-secret" };
+  const env = { DB: db, ADMIN_TOKEN: "test-example-admin-token" };
   const ctx = makeCtx();
 
   const unauthPage = await worker.fetch(
@@ -1244,7 +1244,7 @@ test("/logs page auth redirect, next whitelist, and rendered HTML links", async 
     new Request("https://overdrive.komes2018.cloud/stats/login", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: "token=admin-log-secret&next=/logs",
+      body: "token=test-example-admin-token&next=/logs",
     }),
     env,
     ctx,
@@ -1256,7 +1256,7 @@ test("/logs page auth redirect, next whitelist, and rendered HTML links", async 
     new Request("https://overdrive.komes2018.cloud/stats/login", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: "token=admin-log-secret&next=https://evil.example",
+      body: "token=test-example-admin-token&next=https://evil.example",
     }),
     env,
     ctx,
@@ -1265,7 +1265,7 @@ test("/logs page auth redirect, next whitelist, and rendered HTML links", async 
   assert.equal(loginBadNext.headers.get("Location"), "/stats");
 
   const queryAuth = await worker.fetch(
-    new Request("https://overdrive.komes2018.cloud/logs?token=admin-log-secret"),
+    new Request("https://overdrive.komes2018.cloud/logs?token=test-example-admin-token"),
     env,
     ctx,
   );
@@ -1275,7 +1275,7 @@ test("/logs page auth redirect, next whitelist, and rendered HTML links", async 
 
   const logsPage = await worker.fetch(
     new Request("https://overdrive.komes2018.cloud/logs", {
-      headers: { Authorization: "Bearer admin-log-secret" },
+      headers: { Authorization: "Bearer test-example-admin-token" },
     }),
     env,
     ctx,

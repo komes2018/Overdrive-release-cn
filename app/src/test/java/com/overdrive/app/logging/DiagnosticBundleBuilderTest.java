@@ -49,10 +49,10 @@ public class DiagnosticBundleBuilderTest {
         File acc = tmp.newFile("acc_sentry_daemon.log");
         Files.write(cam.toPath(), (
                 "camera ready\n"
-                        + "vin=LGXCE4CB1N0123456\n"
-                        + "mobile=13800138000\n"
-                        + "webhook=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=abcdef1234567890\n"
-                        + "fallback ?key=zyxwvutsrq9876543210\n"
+                        + "vin=LGX00000000000001\n"
+                        + "mobile=13800000000\n"
+                        + "webhook=https://sample.example.invalid/hook?key=exampleexample11\n"
+                        + "fallback ?key=exampleexample22\n"
         ).getBytes(StandardCharsets.UTF_8));
         Files.write(acc.toPath(), "accsentry heartbeat ok\n".getBytes(StandardCharsets.UTF_8));
 
@@ -83,12 +83,12 @@ public class DiagnosticBundleBuilderTest {
 
         String camLog = entries.get("logs/camera.log");
         assertTrue(camLog.contains("camera ready"));
-        assertFalse(camLog.contains("LGXCE4CB1N0123456"));
+        assertFalse(camLog.contains("LGX00000000000001"));
         assertTrue(camLog.contains("[REDACTED_VIN]"));
-        assertFalse(camLog.contains("13800138000"));
+        assertFalse(camLog.contains("13800000000"));
         assertTrue(camLog.contains("[REDACTED_PHONE]"));
-        assertFalse(camLog.contains("abcdef1234567890"));
-        assertFalse(camLog.contains("zyxwvutsrq9876543210"));
+        assertFalse(camLog.contains("exampleexample11"));
+        assertFalse(camLog.contains("exampleexample22"));
         assertTrue(camLog.contains("[REDACTED_URL]"));
         assertTrue(camLog.contains("?key=[REDACTED]"));
 
@@ -105,25 +105,25 @@ public class DiagnosticBundleBuilderTest {
                 .put("camera", new JSONObject()
                         .put("cameraMode", "dilink4")
                         .put("probedCameraId", 2)
-                        .put("secretToken", "should-never-appear"))
+                        .put("secretToken", "example-never-appear"))
                 .put("surveillance", new JSONObject()
                         .put("surveillanceEnabled", true)
                         .put("operatingMode", "onAndOff"))
-                .put("wecom", new JSONObject().put("webhookUrl", "https://secret.example/hook"))
-                .put("telegram", new JSONObject().put("botToken", "12345678:AAHsecretsecret"))
-                .put("bydCloud", new JSONObject().put("password", "hunter2"))
+                .put("wecom", new JSONObject().put("webhookUrl", "https://sample.example.invalid/hook"))
+                .put("telegram", new JSONObject().put("botToken", "12345678:exampleexample"))
+                .put("bydCloud", new JSONObject().put("password", "example-pass"))
                 .put("safeLocations", new JSONObject().put("home", "31.78,117.22"));
 
         JSONObject summary = DiagnosticBundleBuilder.extractSafeConfigSummary(full);
         String serialized = summary.toString();
         assertTrue(serialized.contains("\"cameraMode\":\"dilink4\""));
         assertTrue(serialized.contains("\"surveillanceEnabled\":true"));
-        assertFalse(serialized.contains("should-never-appear"));
+        assertFalse(serialized.contains("example-never-appear"));
         assertFalse(serialized.contains("wecom"));
         assertFalse(serialized.contains("telegram"));
         assertFalse(serialized.contains("bydCloud"));
         assertFalse(serialized.contains("safeLocations"));
-        assertFalse(serialized.contains("hunter2"));
+        assertFalse(serialized.contains("example-pass"));
     }
 
     @Test
