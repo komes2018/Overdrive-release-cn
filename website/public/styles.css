@@ -48,8 +48,10 @@ code {
   display: inline-flex; align-items: center; justify-content: center; gap: .4em;
   padding: .62em 1.15em;
   border-radius: 10px;
+  font-family: inherit;
   font-weight: 600; font-size: 15px;
   border: 1px solid transparent;
+  cursor: pointer;
   transition: background .15s, border-color .15s, transform .15s;
   white-space: nowrap;
 }
@@ -245,6 +247,56 @@ tfoot td { font-weight: 700; color: var(--green-dark); background: var(--green-s
 .faq details[open] summary::after { transform: rotate(-135deg); margin-top: -2px; }
 .faq details p { padding: 0 0 20px; color: var(--ink-2); font-size: 15px; }
 
+/* Contact card (inside FAQ section) */
+.contact-card {
+  max-width: 820px;
+  margin: 28px auto 0;
+  background: #fff;
+  border: 1px solid var(--green-line);
+  border-radius: var(--radius);
+  padding: 26px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  box-shadow: var(--shadow);
+}
+.contact-body { flex: 1; min-width: 0; }
+.contact-badge { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 10px; }
+.xhs-dot {
+  display: inline-flex; align-items: center;
+  padding: .16em .62em; border-radius: 999px;
+  background: #FF2442; color: #fff;
+  font-size: 12px; font-weight: 700; letter-spacing: .02em; line-height: 1.4;
+}
+.contact-kicker { font-size: 13px; color: var(--ink-3); font-weight: 500; }
+.contact-card h3 { font-size: 20px; font-weight: 800; }
+.contact-handle {
+  margin-top: 8px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+  font-size: 14.5px; color: var(--ink-2);
+}
+.contact-handle strong { color: var(--ink); font-size: 15.5px; }
+.contact-handle .sep { color: var(--line); }
+.contact-desc { margin-top: 10px; color: var(--ink-2); font-size: 14.5px; }
+.contact-actions { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 10px; }
+.js-copy.is-copied { background: var(--green-dark); }
+.contact-qr { margin: 0; flex: 0 0 auto; text-align: center; }
+.contact-qr-btn {
+  display: inline-block; flex: 0 0 auto;
+  background: #fff; border: 1px solid var(--line); border-radius: 12px;
+  padding: 6px; overflow: hidden;
+  transition: border-color .2s;
+}
+.contact-qr-btn:hover { border-color: var(--green-line); }
+.contact-qr-btn img {
+  width: 152px; height: 152px;
+  aspect-ratio: 1 / 1;
+  object-fit: contain; object-position: center;
+  border-radius: 6px;
+}
+.contact-qr figcaption { margin-top: 8px; font-size: 12.5px; color: var(--ink-3); }
+
 /* Credits */
 .credits { max-width: 760px; text-align: center; }
 .credits h2 { font-size: 26px; font-weight: 800; margin-bottom: 14px; }
@@ -297,6 +349,12 @@ tfoot td { font-weight: 700; color: var(--green-dark); background: var(--green-s
   .shot-wide, .shot-tall { grid-column: span 1; }
   .split { grid-template-columns: 1fr; gap: 40px; }
 }
+@media (max-width: 960px) {
+  .nav-inner { gap: 16px; }
+  .nav-links { gap: 14px; }
+  .nav-cta { gap: 12px; }
+  .nav-links a, .link-muted { white-space: nowrap; }
+}
 @media (max-width: 760px) {
   .nav-links, .link-muted { display: none; }
   .nav-cta .nav-sponsor-m { display: inline; }
@@ -312,6 +370,8 @@ tfoot td { font-weight: 700; color: var(--green-dark); background: var(--green-s
   .section-head { margin-bottom: 32px; }
   .cards, .gallery, .steps { grid-template-columns: 1fr; }
   .note-card { flex-direction: column; align-items: flex-start; }
+  .contact-card { flex-direction: column; align-items: stretch; padding: 22px 20px; gap: 20px; }
+  .contact-qr { align-self: center; }
   th, td { padding: 11px 14px; }
   .compare { font-size: 14px; }
   .compare th, .compare td { padding: 11px 10px; }

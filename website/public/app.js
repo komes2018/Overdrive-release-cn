@@ -32,6 +32,56 @@
     });
   }
 
+  // ---- Copy to clipboard ----
+  const copyText = (text) => {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(() => true, () => false);
+    }
+    return new Promise((resolve) => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, ta.value.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        resolve(ok);
+      } catch {
+        resolve(false);
+      }
+    });
+  };
+
+  document.querySelectorAll('.js-copy').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const text = btn.dataset.copy;
+      if (!text) return;
+      const label = btn.dataset.label || btn.textContent;
+      if (btn._copyTimer) clearTimeout(btn._copyTimer);
+      copyText(text).then((ok) => {
+        if (ok) {
+          btn.textContent = '已复制 ' + text;
+          btn.classList.add('is-copied');
+          btn._copyTimer = setTimeout(() => {
+            btn.textContent = label;
+            btn.classList.remove('is-copied');
+          }, 2200);
+        } else {
+          btn.textContent = '请手动复制：' + text;
+          btn.classList.remove('is-copied');
+          btn._copyTimer = setTimeout(() => {
+            btn.textContent = label;
+          }, 3000);
+        }
+      });
+    });
+  });
+
   // ---- Latest release (same-origin Pages Function, falls back to GitHub links) ----
   const fmtSize = (bytes) => (bytes > 0 ? (bytes / 1048576).toFixed(0) + ' MB' : '');
   const fmtDate = (iso) => {
