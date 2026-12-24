@@ -521,6 +521,8 @@
         "delete_failed": "Delete failed",
         "bs_reverse_desc": "Keep the blind-spot view hidden while reverse gear is engaged, so it doesn't cover the reversing camera.",
         "bs_reverse_title": "Hide in reverse",
+        "bs_native_360_title": "Hide during OEM 360 camera",
+        "bs_native_360_desc": "Keep the head-unit blind-spot view hidden while the vehicle's native 360 camera screen is visible (such as low-speed turn auto-360), so the overlays don't collide. Does not affect driver-cluster projection.",
         "bs_speed_range_desc": "Only show the blind-spot view while driving within this speed range. Leave both at 0 (Any) to show it at any speed. Useful to keep the view out of the way in slow traffic or at motorway speeds.",
         "bs_speed_range_title": "Speed range",
         "bs_when_title": "When it appears",

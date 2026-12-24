@@ -933,6 +933,11 @@ object UnifiedConfigManager {
         if (!blindspot.has("minSpeedKmh")) blindspot.put("minSpeedKmh", 0)
         if (!blindspot.has("maxSpeedKmh")) blindspot.put("maxSpeedKmh", 0)
         if (!blindspot.has("suppressInReverse")) blindspot.put("suppressInReverse", false)
+        // Auto-hide the head-unit blind-spot overlay while the OEM 360/AVM camera UI
+        // is visible on display 0. Defaults TRUE so low-speed turning auto-360 doesn't
+        // collide with the blind-spot card out of the box; only applies when target is
+        // "head_unit" (cluster target does not share the center screen).
+        if (!blindspot.has("suppressInNative360")) blindspot.put("suppressInNative360", true)
 
         // Telemetry Overlay defaults.
         //

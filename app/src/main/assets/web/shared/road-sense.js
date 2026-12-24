@@ -93,6 +93,7 @@ BYD.roadSense = {
         bsMinSpeedKmh: 0,
         bsMaxSpeedKmh: 0,
         bsSuppressReverse: false,
+        bsSuppressNative360: true,
         // On-screen card size (% of panel width) + corner. Persisted as a preset
         // (not absolute px) so it stays correct across portrait/landscape rotation.
         // PER-TARGET: the head-unit set (bsSizePct/bsCorner) and the cluster set
@@ -351,6 +352,15 @@ BYD.roadSense = {
                     if (sir === 'true') c.bsSuppressReverse = true;
                     else if (sir === 'false') c.bsSuppressReverse = false;
                 }
+                if (typeof bs.suppressInNative360 === 'boolean') {
+                    c.bsSuppressNative360 = bs.suppressInNative360;
+                } else if (typeof bs.suppressInNative360 === 'string') {
+                    var sn360 = bs.suppressInNative360.toLowerCase();
+                    if (sn360 === 'true') c.bsSuppressNative360 = true;
+                    else if (sn360 === 'false') c.bsSuppressNative360 = false;
+                } else {
+                    c.bsSuppressNative360 = true;
+                }
                 // Display target ('head_unit' default | 'cluster').
                 if (bs.target === 'cluster' || bs.target === 'head_unit') c.bsTarget = bs.target;
                 // Cluster layout (size profile opcode 29/30/31).
@@ -539,6 +549,7 @@ BYD.roadSense = {
         // retry state left by a failed Apply. Keep the typed values and leave Apply
         // live; a fresh page load has no pending edit, so it paints normally.
         this._setChecked('bsSuppressReverse', c.bsSuppressReverse);
+        this._setChecked('bsSuppressNative360', c.bsSuppressNative360);
         var speedPending = this._bsSpeedPending();
         this._bsSpeedSaved = { min: c.bsMinSpeedKmh, max: c.bsMaxSpeedKmh };
         if (!speedPending) this._bsPaintSpeedWindow();
@@ -1968,6 +1979,17 @@ BYD.roadSense = {
         var on = el.checked;
         const ok = await this._bsSave({ suppressInReverse: on });
         if (ok) { this.config.bsSuppressReverse = on; this._toastSaved(); }
+        else { el.checked = !on; this._toastFailed(); }
+    },
+
+    /** Hide the head-unit card while the OEM 360 camera UI is visible on display 0.
+     *  Defaults true; persists immediately (no Apply). */
+    async bsToggleSuppressNative360() {
+        var el = document.getElementById('bsSuppressNative360');
+        if (!el) return;
+        var on = el.checked;
+        var ok = await this._bsSave({ suppressInNative360: on });
+        if (ok) { this.config.bsSuppressNative360 = on; this._toastSaved(); }
         else { el.checked = !on; this._toastFailed(); }
     },
 

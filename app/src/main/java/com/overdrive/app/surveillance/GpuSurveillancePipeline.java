@@ -7280,6 +7280,10 @@ public class GpuSurveillancePipeline {
      * @return the blocking reason, or "" when the card is allowed.
      */
     private String bsGateBlockReason(org.json.JSONObject bs, boolean holding) {
+        return bsGateBlockReason(bs, holding, false);
+    }
+
+    private String bsGateBlockReason(org.json.JSONObject bs, boolean holding, boolean probeActive) {
         try {
             // Calibration preview is never gated: it must work parked (0 km/h) and in
             // any gear, which is exactly what the speed/reverse gates would forbid.
@@ -7313,6 +7317,15 @@ public class GpuSurveillancePipeline {
                     return "reverse";
                 }
             }
+            boolean suppressNative360 = bs.optBoolean("suppressInNative360", true);
+            boolean clusterTarget = "cluster".equals(bs.optString("target", "head_unit"));
+            if (Native360VisibilityProbe.shouldSuppressForNative360(
+                    suppressNative360,
+                    clusterTarget,
+                    suppressNative360 && !clusterTarget
+                            && Native360VisibilityProbe.isNative360Visible(probeActive))) {
+                return "native360";
+            }
         } catch (Throwable t) {
             // Never let a config/SDK error suppress a safety view.
             return "";
@@ -7330,7 +7343,11 @@ public class GpuSurveillancePipeline {
      *  The turn loop is the ONLY writer of these fields, so the log fires exactly once
      *  per real transition. */
     private boolean bsEvalConditionalGate(org.json.JSONObject bs) {
-        String reason = bsGateBlockReason(bs, bsLayerVisible);
+        return bsEvalConditionalGate(bs, false);
+    }
+
+    private boolean bsEvalConditionalGate(org.json.JSONObject bs, boolean probeActive) {
+        String reason = bsGateBlockReason(bs, bsLayerVisible, probeActive);
         boolean allow = reason.isEmpty();
         if (allow != bsGateAllowed) {
             logger.info("BS gate: " + (allow ? "ALLOW" : ("BLOCK (" + reason + ")")));
@@ -8417,13 +8434,13 @@ public class GpuSurveillancePipeline {
                 // blanked the lane until the stalk was released.
                 boolean bsWantsLane = bs.optBoolean("debugPreview", false)
                         || (side != 0 && !bsUserDismissed
-                            && bsGateBlockReason(bs, bsLayerVisible).isEmpty());
+                            && bsGateBlockReason(bs, bsLayerVisible, true).isEmpty());
                 if (!bsWantsLane) {
                     // Publish the gate verdict on EVERY yielding tick, not just signalling
                     // ones: /api/bs/status reads these fields whenever the loop is up and BS
                     // is enabled, so skipping the no-signal case froze the last verdict
                     // ("below min 30") for as long as a camera view stayed up.
-                    bsEvalConditionalGate(bs);
+                    bsEvalConditionalGate(bs, side != 0 || bsLayerVisible);
                     // SESSION BOOKKEEPING STILL RUNS. This branch returns early, skipping
                     // the turn/hide logic below — but that logic also maintains state keyed
                     // to the PHYSICAL STALK, which is independent of who owns the lane.
@@ -8723,7 +8740,7 @@ public class GpuSurveillancePipeline {
             // clock the BS_OFF_DEBOUNCE_MS hide is measured from. Stamping it while the
             // gate blocks would keep re-arming the debounce for as long as the indicator
             // was held, so a blocked card could never hide at all.
-            boolean gateOk = bsEvalConditionalGate(bs);
+            boolean gateOk = bsEvalConditionalGate(bs, side != 0 || bsLayerVisible);
             boolean signalOn = (side != 0);
             // Last tick the LAMP was lit, independent of whether we displayed. Used to
             // tell a blink off-phase (and a transient readTurnNow miss) from a genuine

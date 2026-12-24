@@ -22,8 +22,9 @@ public class BlindSpotEntryAssetTest {
         assertTrue(html.contains("<main class=\"main-content\" aria-busy=\"true\" inert style=\"pointer-events:none\">"));
         assertTrue(html.contains("../shared/core.js?v=20"));
         assertTrue(html.contains("../shared/settings-hydration.js?v=1"));
-        assertTrue(html.contains("../shared/road-sense.js?v=chimevolume7"));
+        assertTrue(html.contains("../shared/road-sense.js?v=native360_1"));
         assertTrue(html.contains("id=\"bsEnabled\""));
+        assertTrue(html.contains("id=\"bsSuppressNative360\""));
         assertTrue(html.contains("id=\"bsStatusBadge\""));
         assertTrue(html.contains("id=\"bsMergeBoth\""));
         assertTrue(html.contains("id=\"bsMergeSide\""));
@@ -36,7 +37,7 @@ public class BlindSpotEntryAssetTest {
     public void roadSenseRedirectRemainsPreservedForOverseasMapSuppression() throws Exception {
         String rsHtml = readRepoFile("app/src/main/assets/web/local/road-sense.html");
         assertTrue(rsHtml.contains("window.location.replace(\"index.html\")"));
-        assertTrue(rsHtml.contains("road-sense.js?v=chimevolume7"));
+        assertTrue(rsHtml.contains("road-sense.js?v=native360_1"));
     }
 
     @Test

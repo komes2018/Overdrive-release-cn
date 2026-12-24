@@ -756,6 +756,10 @@ public class StreamingApiHandler {
             handleBsTweak(out, path);
             return true;
         }
+        if (path.startsWith("/api/bs/native360")) {
+            handleBsNative360(method, path, out);
+            return true;
+        }
         // ── Camera-view (shares the BS lane; blind-spot priority) ──────────────
         if (path.startsWith("/api/camview/")) {
             return handleCamView(path, out);
@@ -1232,6 +1236,35 @@ public class StreamingApiHandler {
             }
         }
         return m;
+    }
+
+    /**
+     * GET/POST /api/bs/native360?active=1&pkg=com.byd.avc — Accessibility overlay
+     * hint channel (B1) and read-only visibility status for the OEM 360 UI.
+     */
+    private static void handleBsNative360(String method, String path, OutputStream out) throws Exception {
+        if ("GET".equalsIgnoreCase(method)) {
+            JSONObject r = new JSONObject();
+            r.put("success", true);
+            r.put("visible", com.overdrive.app.surveillance.Native360VisibilityProbe.isNative360Visible(false));
+            r.put("a11yActive", com.overdrive.app.surveillance.Native360VisibilityProbe.isA11yHintActive());
+            HttpResponse.sendJson(out, r.toString());
+            return;
+        }
+        if (!"POST".equalsIgnoreCase(method)) {
+            HttpResponse.sendJson(out, 405, "{\"success\":false,\"error\":\"POST required\"}");
+            return;
+        }
+        int q = path.indexOf('?');
+        java.util.Map<String, String> p = parseQuery(q >= 0 ? path.substring(q + 1) : "");
+        String rawActive = p.get("active");
+        boolean active = "1".equals(rawActive) || "true".equalsIgnoreCase(rawActive);
+        String pkg = p.get("pkg");
+        com.overdrive.app.surveillance.Native360VisibilityProbe.onAccessibilityHint(active, pkg);
+        JSONObject r = new JSONObject();
+        r.put("success", true);
+        r.put("active", active);
+        HttpResponse.sendJson(out, r.toString());
     }
 
     /** POST /api/bs/target/{head_unit|cluster} — set the blind-spot display target.

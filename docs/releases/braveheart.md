@@ -1,10 +1,16 @@
-<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 消除驻车上车 50 秒冷却转圈并停止无供电车型夜间循环重启与前摄空转 -->
+<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 转向盲区原车 360 自动避让、驻车耗电修正与 DiLink 4 驻车唤醒优化 -->
 
 ## OverDrive 尝鲜版（braveheart-v{{VERSION}} · 滚动预览通道）
 
 > 本通道用于提前体验主线已通过 CI 回归测试的新特性与修复，稳定版车友可继续停留在稳定版通道。
 
 ### ✨ 本次尝鲜亮点（`versionName={{VERSION}}` · `versionCode={{VERSION_CODE}}` · `UPDATE_CHANNEL=braveheart`）
+- **转向盲区影像新增「原车 360 影像界面自动隐藏」开关（默认开启，仅中控大屏生效）**：
+  - 在「转向盲区影像 → 呈现时机与触发条件」新增 `suppressInNative360` 开关（默认 `true`，实时保存热生效）；中控屏弹出原车 360 全景影像（含低速转弯自动触发）时自动隐藏盲区影像浮窗，避免画面冲突；
+  - **仅对中控大屏（`head_unit`）生效**，投屏至液晶仪表盘（`cluster`）时互不遮挡、豁免照常显示；校准预览（`debugPreview`）保持豁免；
+  - 采用「守护进程主屏 Binder 查 `com.byd.avc/avm/apa/ts.avm/panorama`（零 shell、不阻塞 250ms 转向轮询） + 无障碍事件直推（`/api/bs/native360`）+ 转向灯期间异步后台焦点窗口兜底」三层检测，全链路 Fail-Open（探测失败或过期绝不误隐藏安全视图）；不读取后台共占相机状态，也不主动绑定 DiLink 5 `com.ts.avm` Binder。
+- **修复行车中重启导致驻车耗电误算并区分「上次驻车」文案**：
+  - 修正 `SocHistoryDatabase` 在行车中重启场景下的驻车耗电差值计算，并区分实时驻车与「上次驻车」展示文案（`dashboard.last_parked_drain*`），补齐 `zh-CN / zh-TW / en` 多语言与 JS harness。
 - **消除 DiLink 4 锁车后刚上车 ~50 秒无帧转圈（上车即清冷却）**：
   - `PanoramicCameraGpu` 新增 `onAccOnPowerRailRestored()`，在 `GpuSurveillancePipeline.onAccOn()` 边沿若检测到驻车期间流停滞/零帧或已触发驻车断电挂起，立即取消遗留的延迟重开、重置失败计数并授予一次性 `reopen floor` 跳过权限；
   - 避免驻车 60 秒冷却窗口拖住上车后的首次重开，刚通电即可快速恢复全景画面与实时监控；健康持续出帧的车型零额外重开。

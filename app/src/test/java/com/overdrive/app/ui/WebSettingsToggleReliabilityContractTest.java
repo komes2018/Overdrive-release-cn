@@ -17,7 +17,7 @@ public class WebSettingsToggleReliabilityContractTest {
     @Test
     public void immediateSavePagesLockUntilHydratedAndSerializeWrites() throws IOException {
         assertPageLock("recording.html", "recording.js?v=budget16-reverse2");
-        assertPageLock("road-sense.html", "road-sense.js?v=chimevolume7");
+        assertPageLock("road-sense.html", "road-sense.js?v=native360_1");
         assertPageLock("trips.html", "trips.js?v=socline1");
         assertPageLock("abrp.html", "abrp.js?v=toggle1");
         assertPageLock("surveillance.html", "surveillance.js?v=survtoggle13");

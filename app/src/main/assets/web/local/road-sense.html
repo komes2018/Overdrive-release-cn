@@ -754,7 +754,7 @@
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;vertical-align:middle;margin-right:6px;"><polyline points="20 6 9 17 4 12"/></svg>
                                 应用更改</button>
                         </div>
-                        <div class="setting-row" style="border-bottom:none;">
+                        <div class="setting-row">
                             <div class="setting-info">
                                 <div class="setting-name" data-i18n="road_sense.bs_reverse_title">倒车时自动隐藏</div>
                                 <div class="setting-desc" data-i18n="road_sense.bs_reverse_desc">倒车挂入 R 挡时自动隐藏盲区影像浮窗，避免遮挡原厂倒车影像及雷达。</div>
@@ -762,6 +762,18 @@
                             <div class="setting-control">
                                 <label class="toggle-switch">
                                     <input type="checkbox" id="bsSuppressReverse" onchange="RoadSenseSettings.bsToggleSuppressReverse()">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="setting-row" style="border-bottom:none;">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="road_sense.bs_native_360_title">原车 360 影像界面自动隐藏</div>
+                                <div class="setting-desc" data-i18n="road_sense.bs_native_360_desc">中控屏弹出原车 360 全景影像（如低速转弯自动触发）时自动隐藏盲区影像浮窗，避免画面冲突；投屏至液晶仪表盘时不受影响。</div>
+                            </div>
+                            <div class="setting-control">
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="bsSuppressNative360" checked onchange="RoadSenseSettings.bsToggleSuppressNative360()">
                                     <span class="toggle-slider"></span>
                                 </label>
                             </div>
@@ -939,7 +951,7 @@
     <script src="../shared/core.js?v=20"></script>
     <script src="../shared/settings-hydration.js?v=1"></script>
     <script src="../shared/update-flow.js"></script>
-    <script src="../shared/road-sense.js?v=chimevolume7"></script>
+    <script src="../shared/road-sense.js?v=native360_1"></script>
     <script>
         function toggleSidebar() {
             document.getElementById('sidebar').classList.toggle('open');

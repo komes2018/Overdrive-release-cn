@@ -144,6 +144,7 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
             root = getRootInActiveWindow();
             seededPkg = root != null ? stringValue(root.getPackageName()) : null;
             KeyMapDispatcher.INSTANCE.onForegroundPackageChanged(seededPkg);
+            notifyNative360WindowState(seededPkg, null);
         } catch (Throwable t) {
             KeyMapDispatcher.INSTANCE.onForegroundPackageChanged(null);
             Log.w(TAG, "Unable to seed active package: " + t.getMessage());
@@ -204,6 +205,7 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
 
     /** Off-thread HTTP to the daemon so the a11y callback never blocks. */
     private final ExecutorService captureExecutor = Executors.newSingleThreadExecutor();
+    private volatile boolean lastReportedNative360 = false;
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
@@ -215,13 +217,18 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
         final int type = event.getEventType();
 
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            String windowPkg = stringValue(event.getPackageName());
             try {
-                KeyMapDispatcher.INSTANCE.onForegroundPackageChanged(
-                        stringValue(event.getPackageName()));
+                KeyMapDispatcher.INSTANCE.onForegroundPackageChanged(windowPkg);
             } catch (Throwable t) {
                 // Foreground detection is advisory. Unknown must fail open so a
                 // conditional mapping never suppresses the vehicle's default key action.
                 KeyMapDispatcher.INSTANCE.onForegroundPackageChanged(null);
+            }
+            try {
+                notifyNative360WindowState(windowPkg, event);
+            } catch (Throwable t) {
+                Log.d(TAG, "notifyNative360WindowState failed: " + t.getMessage());
             }
             try {
                 trackTopApp(event);
@@ -241,6 +248,57 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
         if (slot < 1) return;
         Log.i(TAG, "seat-position long-press: slot " + slot + " — capturing geometry");
         captureSeatPosition(slot);
+    }
+
+    private void notifyNative360WindowState(String pkg, AccessibilityEvent event) {
+        if (event != null
+                && android.os.Build.VERSION.SDK_INT >= 33
+                && event.getDisplayId() != android.view.Display.DEFAULT_DISPLAY) {
+            return;
+        }
+        if (pkg == null || pkg.isEmpty()) return;
+        boolean is360 = com.overdrive.app.surveillance.Native360VisibilityProbe
+                .isNative360Package(pkg);
+        if (!is360 && (pkg.equals(getPackageName())
+                || "com.android.systemui".equals(pkg)
+                || pkg.equals(imePackage()))) {
+            return;
+        }
+        if (is360 == lastReportedNative360) return;
+        lastReportedNative360 = is360;
+        postNative360State(is360, is360 ? pkg : null);
+    }
+
+    private void postNative360State(final boolean active, final String pkg) {
+        if (captureExecutor.isShutdown()) return;
+        try {
+            captureExecutor.execute(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    String path = "/api/bs/native360?active=" + (active ? "1" : "0");
+                    if (pkg != null && !pkg.isEmpty()) {
+                        path += "&pkg=" + java.net.URLEncoder.encode(pkg, "UTF-8");
+                    }
+                    conn = DaemonHttpClient.open(path, "POST", 1000, 1500);
+                    int code = conn.getResponseCode();
+                    if (Log.isLoggable(TAG, Log.DEBUG)) {
+                        Log.d(TAG, "native360 active=" + active + " pkg=" + pkg + " -> HTTP " + code);
+                    }
+                } catch (Throwable t) {
+                    if (Log.isLoggable(TAG, Log.DEBUG)) {
+                        Log.d(TAG, "native360 notify failed: " + t.getMessage());
+                    }
+                } finally {
+                    if (conn != null) {
+                        try { conn.disconnect(); } catch (Throwable ignored) {}
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            if (Log.isLoggable(TAG, Log.DEBUG)) {
+                Log.d(TAG, "native360 enqueue failed: " + t.getMessage());
+            }
+        }
     }
 
     private static String stringValue(CharSequence value) {
@@ -450,6 +508,10 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
     @Override
     public boolean onUnbind(Intent intent) {
         Log.i(TAG, "AccessibilityService unbound — clearing instance");
+        if (lastReportedNative360) {
+            lastReportedNative360 = false;
+            postNative360State(false, null);
+        }
         // Only if it is still OURS: a reconnect can construct the new instance before the old
         // one unbinds, and an unguarded null would erase the live service's registration.
         if (instance == this) instance = null;
@@ -465,6 +527,10 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
     public void onDestroy() {
         Log.w(TAG, "AccessibilityService destroyed — attempting restart");
         if (instance == this) instance = null;
+        if (lastReportedNative360) {
+            lastReportedNative360 = false;
+            postNative360State(false, null);
+        }
 
         // Non-daemon single-thread pool with no core timeout: every disable/re-enable cycle
         // that captured a position would otherwise strand one more idle thread for the life
