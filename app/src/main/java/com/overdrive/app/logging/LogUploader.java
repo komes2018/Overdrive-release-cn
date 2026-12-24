@@ -313,9 +313,11 @@ public final class LogUploader {
 
     // Redact exported network locations, not the live logs or tunnel configuration.
     private static final Pattern URL_REDACTOR = Pattern.compile(
-            "(?i)\\b[a-z][a-z0-9+.-]*://[^\\s\"'<>]+");
+            // Stop before a JSON-escaped quote as well as a literal quote.
+            "(?i)\\b[a-z][a-z0-9+.-]*://(?:(?!\\\\\")[^\\s\"'<>])++");
     private static final Pattern IPV4_REDACTOR = Pattern.compile(
-            "(?<![\\w.])(?:[0-9]{1,3}\\.){3}[0-9]{1,3}(?!\\w|\\.[0-9])");
+            // Go JSON logs escape '>' in socket arrows; its final hex digit is a word character.
+            "(?:(?<![\\w.])|(?<=\\\\u003[eE]))(?:[0-9]{1,3}\\.){3}[0-9]{1,3}(?!\\w|\\.[0-9])");
     private static final Pattern IPV6_CANDIDATE = Pattern.compile(
             "(?i)(?<![\\w:])(?:[0-9a-f]{0,4}:){2,8}"
                     + "(?:[0-9]{1,3}(?:\\.[0-9]{1,3}){3}|[0-9a-f]{0,4})"
@@ -328,13 +330,32 @@ public final class LogUploader {
             "(?i)(\\b(?:lookup|unable to resolve host)\\s+[\"']?)([a-z0-9-]+(?:\\.[a-z0-9-]+){1,20})");
     private static final Pattern ZROK_HOST_REDACTOR = Pattern.compile(
             "(?i)(?<![\\w.-])[a-z0-9-]+\\.share\\.zrok\\.io(?![\\w.-])");
+    // Cloud MQTT topics contain the account identifier; zrok JSON records can expose
+    // the reserved share name even after its URL has been masked.
+    private static final Pattern CLOUD_TOPIC_REDACTOR = Pattern.compile(
+            "(?i)(?<![\\w/])((?:oversea|dynasty)/res/)[A-Za-z0-9._-]+");
+    private static final Pattern TUNNEL_ID_REDACTOR = Pattern.compile(
+            "(?i)(\"(?:serviceName|sessionId)\"\\s*:\\s*\")"
+                    + "(?:[^\"\\\\\\r\\n]|\\\\.)*(\")");
+    // Go's JSON logger includes absolute source paths from the build machine.
+    // Keep the rest of the source path and line number, but not the home account name.
+    private static final Pattern SOURCE_HOME_REDACTOR = Pattern.compile(
+            "(\"file\"\\s*:\\s*\"/(?:Users|home)/)[^/\"\\\\\\r\\n]+(?=/)");
+    // OpenZiti also writes the service name under "service" and repeats IDs in msg.
+    private static final Pattern ZITI_SERVICE_REDACTOR = Pattern.compile(
+            "(?m)^(?=[^\\r\\n]*\"func\"\\s*:\\s*\"github\\.com/openziti/)"
+                    + "([^\\r\\n]*?\"service\"\\s*:\\s*\")"
+                    + "(?:[^\"\\\\\\r\\n]|\\\\.)*(\")");
+    private static final Pattern ZITI_MESSAGE_REDACTOR = Pattern.compile(
+            "(\"msg\"\\s*:\\s*\"(?:failure creating (?:Bind|Dial) session to service "
+                    + "|failed to (?:to )?refresh session ))[A-Za-z0-9._-]+(?=\")");
     private static final String COORDINATE = "[+-]?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?";
     private static final Pattern GPS_PAIR_REDACTOR = Pattern.compile(
             "(?i)(\\bGPS:\\s*)" + COORDINATE + "\\s*,\\s*" + COORDINATE);
     private static final Pattern GPS_FIELD_REDACTOR = Pattern.compile(
             "(?i)(\\b(?:lat(?:itude)?|lon(?:gitude)?|lng)\"?\\s*[:=]\\s*\"?)" + COORDINATE);
     private static final Pattern VIN_FIELD_REDACTOR = Pattern.compile(
-            "(?i)(\\bvin\"?\\s*[:=]\\s*\"?)[A-HJ-NPR-Z0-9]{11,17}");
+            "(?i)(\\bvin\"?\\s*[:=]\\s*\"?)[A-HJ-NPR-Z0-9]{11,17}(?![A-Za-z0-9])");
     private static final Pattern PHONE_FIELD_REDACTOR = Pattern.compile(
             "(?i)(\\b(?:phone|mobile|tel|phoneNumber|mobileNumber)\"?\\s*[:=]\\s*\"?)(?:\\+?\\d[\\d\\-]{6,15})");
     private static final Pattern QUERY_KEY_REDACTOR = Pattern.compile(
@@ -372,6 +393,11 @@ public final class LogUploader {
         out = HOST_PORT_REDACTOR.matcher(out).replaceAll("[REDACTED_HOST]");
         out = DNS_HOST_REDACTOR.matcher(out).replaceAll("$1[REDACTED_HOST]");
         out = ZROK_HOST_REDACTOR.matcher(out).replaceAll("[REDACTED_HOST]");
+        out = CLOUD_TOPIC_REDACTOR.matcher(out).replaceAll("$1[REDACTED]");
+        out = TUNNEL_ID_REDACTOR.matcher(out).replaceAll("$1[REDACTED]$2");
+        out = SOURCE_HOME_REDACTOR.matcher(out).replaceAll("$1[REDACTED]");
+        out = ZITI_SERVICE_REDACTOR.matcher(out).replaceAll("$1[REDACTED]$2");
+        out = ZITI_MESSAGE_REDACTOR.matcher(out).replaceAll("$1[REDACTED]");
         // key=value → keep the key, mask the value.
         Matcher m = REDACTORS[2].matcher(out);
         StringBuffer sb = new StringBuffer();

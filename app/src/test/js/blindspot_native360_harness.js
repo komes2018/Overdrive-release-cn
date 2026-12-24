@@ -41,13 +41,23 @@ const zhTw = JSON.parse(read('app/src/main/assets/web/i18n/zh-TW.json'));
         rel + ' must wire checked bsSuppressNative360 toggle');
     assert(html.includes('data-i18n="road_sense.bs_native_360_title"'), rel + ' missing title i18n');
     assert(html.includes('data-i18n="road_sense.bs_native_360_desc"'), rel + ' missing desc i18n');
-    assert(html.includes('road-sense.js?v=native360_1'), rel + ' must bump road-sense.js cache key');
+    assert(html.includes('road-sense.js?v=native360_2'), rel + ' must bump road-sense.js cache key');
 });
 
 const js = read('app/src/main/assets/web/shared/road-sense.js');
 assert(js.includes('bsSuppressNative360: true,'), 'road-sense.js must default bsSuppressNative360 to true');
 assert(js.includes("this._setChecked('bsSuppressNative360', c.bsSuppressNative360);"),
     'road-sense.js updateUI must sync bsSuppressNative360 checkbox');
+
+// Verify _normRot preserves 40 and 310 blind-spot framing presets across updateUI().
+const normRotMatch = js.match(/var _normRot = function \(v\) \{[^}]+\};/);
+assert(normRotMatch, 'missing _normRot helper in road-sense.js');
+const normRot = vm.runInNewContext('(' + normRotMatch[0].replace(/^var _normRot = /, '').replace(/;$/, '') + ')');
+assert.strictEqual(normRot(40), 40, '_normRot must preserve 40 preset');
+assert.strictEqual(normRot(310), 310, '_normRot must preserve 310 preset');
+assert.strictEqual(normRot(90), 90);
+assert.strictEqual(normRot('auto'), 'auto');
+assert.strictEqual(normRot(45), 0);
 
 // Verify hydration matches org.json optBoolean semantics (no trimming).
 const hydrateStart = js.indexOf("if (typeof bs.suppressInNative360 === 'boolean') {");

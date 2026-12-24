@@ -478,6 +478,29 @@ public final class BydCloudClient {
                 "/vehicle/vehicleswitch/verifyControlPassword", env.outer);
 
         String code = response.optString("code", "");
+        if (shouldRetryCnSharedPinVerify(config.isChinaRegion(), this.isShared || config.isShared, code)) {
+            logger.info("Control PIN returned code=240 (owner-only) on China host; retrying with identifierType=1 (shared)");
+            long retryMs = System.currentTimeMillis();
+            JSONObject retryInner;
+            try {
+                retryInner = new JSONObject(inner.toString());
+                retryInner.put("random", BydCryptoUtils.randomHex16());
+                retryInner.put("timeStamp", String.valueOf(retryMs));
+            } catch (Exception e) {
+                throw new IOException("Failed to build shared verify retry request", e);
+            }
+            TokenEnvelope retryEnv = buildCnTokenOuterEnvelope(retryMs, s, retryInner, true);
+            JSONObject retryResp = transport.postSecure(
+                    "/vehicle/vehicleswitch/verifyControlPassword", retryEnv.outer);
+            String retryCode = retryResp.optString("code", "");
+            if (shouldAcceptCnSharedRetry(retryCode)) {
+                this.isShared = true;
+                response = retryResp;
+                code = retryCode;
+            } else {
+                logger.info("Control PIN returned code=240 as both owner and shared; keeping owner identity");
+            }
+        }
         if (!"0".equals(code)) {
             String msg = response.optString("message", "");
             throw new IOException("Control PIN verification failed: code=" + code + " " + msg);
@@ -485,6 +508,16 @@ public final class BydCloudClient {
 
         commandsVerified = true;
         logger.info("Control PIN verified for VIN=***" + vin.substring(Math.max(0, vin.length() - 4)));
+    }
+
+    /** Retry CN control-PIN verification once as shared (identifierType=1) when BYD returns 240. */
+    static boolean shouldRetryCnSharedPinVerify(boolean isChinaRegion, boolean alreadyShared, String code) {
+        return isChinaRegion && !alreadyShared && "240".equals(code);
+    }
+
+    /** Accept the shared-identity retry unless BYD still rejects it as owner-only (240). */
+    static boolean shouldAcceptCnSharedRetry(String retryCode) {
+        return !"240".equals(retryCode);
     }
 
     // ── Remote Commands ─────────────────────────────────────────────────
@@ -1988,6 +2021,11 @@ public final class BydCloudClient {
      * Port of: pyBYD _api/cn_envelope.build_cn_token_outer_envelope.
      */
     private TokenEnvelope buildCnTokenOuterEnvelope(long nowMs, BydCloudSession s, JSONObject inner) {
+        return buildCnTokenOuterEnvelope(nowMs, s, inner, this.isShared || config.isShared);
+    }
+
+    private TokenEnvelope buildCnTokenOuterEnvelope(
+            long nowMs, BydCloudSession s, JSONObject inner, boolean shared) {
         try {
             String reqTimestamp = String.valueOf(nowMs);
             String contentKey = s.contentKey();
@@ -1998,7 +2036,6 @@ public final class BydCloudClient {
 
             String vin = inner.optString("vin", "");
             boolean hasVin = !vin.isEmpty();
-            boolean shared = this.isShared || config.isShared;
             int idType = hasVin ? (shared ? 1 : 0) : 2;
             String targetBrand = getTargetBrand();
 

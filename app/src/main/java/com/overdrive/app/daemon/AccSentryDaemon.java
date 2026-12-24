@@ -7174,15 +7174,38 @@ public class AccSentryDaemon {
                 && isCellularKeepAliveHealthy()) {
             return;
         }
-        ShellResult result = execShellResult(
-                CMD_DATA_ENABLE() + "; " + CMD_DATA_ALWAYS_ON(),
-                DEFAULT_SHELL_TIMEOUT_MS,
-                () -> isKeepAliveCommitCurrent(transitionGeneration));
-        if (result.success) {
-            lastMobileDataAssertElapsedMs = android.os.SystemClock.elapsedRealtime();
-        } else if (!result.canceled) {
-            log("Mobile-data keepalive command failed: " + result.describeFailure());
+        long deadline = nowElapsed + DEFAULT_SHELL_TIMEOUT_MS;
+        ShellOwnership ownership = () -> isKeepAliveCommitCurrent(transitionGeneration)
+                && !com.overdrive.app.config.UnifiedConfigManager.isDataKeepAliveSuppressed();
+        ShellResult enable = execShellResult(CMD_DATA_ENABLE(), DEFAULT_SHELL_TIMEOUT_MS, ownership);
+        if (!enable.success && !enable.canceled) {
+            log("Mobile-data keepalive (svc data enable) failed: " + enable.describeFailure());
         }
+        // A normal failure of the first command must not hide or skip the second.
+        long remaining = deadline - android.os.SystemClock.elapsedRealtime();
+        boolean alwaysOnSucceeded = false;
+        if (shouldRunMobileDataAlwaysOn(
+                enable.canceled, remaining, isShellOwnershipCurrent(ownership))) {
+            ShellResult alwaysOn = execShellResult(CMD_DATA_ALWAYS_ON(), remaining, ownership);
+            alwaysOnSucceeded = alwaysOn.success;
+            if (!alwaysOn.success && !alwaysOn.canceled) {
+                log("Mobile-data keepalive (mobile_data_always_on) failed: "
+                        + alwaysOn.describeFailure());
+            }
+        }
+        if (shouldRecordMobileDataKeepAliveSuccess(enable.success, alwaysOnSucceeded)) {
+            lastMobileDataAssertElapsedMs = android.os.SystemClock.elapsedRealtime();
+        }
+    }
+
+    static boolean shouldRunMobileDataAlwaysOn(
+            boolean enableCanceled, long remainingMs, boolean ownershipCurrent) {
+        return !enableCanceled && remainingMs > 0L && ownershipCurrent;
+    }
+
+    static boolean shouldRecordMobileDataKeepAliveSuccess(
+            boolean enableSuccess, boolean alwaysOnSuccess) {
+        return enableSuccess && alwaysOnSuccess;
     }
 
     /** Uses the existing parked maintenance cadence and authenticated app bridge. */

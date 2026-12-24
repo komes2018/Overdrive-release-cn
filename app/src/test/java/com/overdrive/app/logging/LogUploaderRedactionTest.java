@@ -109,4 +109,94 @@ public class LogUploaderRedactionTest {
         Files.write(log.toPath(), (raw + "\nready\n").getBytes(StandardCharsets.UTF_8));
         assertEquals("ready\n", LogUploader.readRedactedTail(log.getPath(), 12));
     }
+
+    @Test
+    public void masksUrlsWithoutBreakingJsonEscapedQuotes() throws Exception {
+        String raw = "{\"error\":\"Get \\\"https://example.invalid/path?a=1\\u0026b=2\\\": timeout\"}\n"
+                + "{\"msg\":\"sharing target: 'https://example.invalid/path'\"}\n";
+        String expected = "{\"error\":\"Get \\\"[REDACTED_URL]\\\": timeout\"}\n"
+                + "{\"msg\":\"sharing target: '[REDACTED_URL]'\"}\n";
+        String redacted = LogUploader.redact(raw);
+        assertEquals(expected, redacted);
+        assertEquals(expected, LogUploader.redact(redacted));
+        assertEquals("Get \"[REDACTED_URL]\": timeout",
+                new org.json.JSONObject(redacted.split("\n")[0]).getString("error"));
+    }
+
+    @Test
+    public void masksBothEndpointsOfJsonEscapedSocketArrows() {
+        String raw = "{\"error\":\"read tcp 192.0.2.10:12345-\\u003e198.51.100.20:443: EOF\"}\n"
+                + "{\"error\":\"read tcp 192.0.2.10:12345-\\u003E203.0.113.5:443: EOF\"}\n"
+                + "identifier=build192.0.2.10 version=63.4.1\n";
+        String expected = "{\"error\":\"read tcp [REDACTED_IP]:12345-\\u003e[REDACTED_IP]:443: EOF\"}\n"
+                + "{\"error\":\"read tcp [REDACTED_IP]:12345-\\u003E[REDACTED_IP]:443: EOF\"}\n"
+                + "identifier=build192.0.2.10 version=63.4.1\n";
+        assertEquals(expected, LogUploader.redact(raw));
+        assertEquals(expected, LogUploader.redact(expected));
+    }
+
+    @Test
+    public void masksCloudAccountTopicsAndTunnelIdentifiers() {
+        String raw = "CloudMqttSub: Connecting topic=oversea/res/123456 proxy=false\n"
+                + "CloudMqttSub: messageArrived: topic=dynasty/res/demo-account bytes=42\n"
+                + "{\"sessionId\":\"sample-session-id\",\"error\":\"channel closed\"}\n"
+                + "{\"serviceName\":\"sample-share\",\"msg\":\"failed to close listener\"}\n"
+                + "{\"serviceName\":\"escaped\\\"name\",\"connId\":1}\n"
+                + "{\"otherServiceName\":\"keep\",\"msg\":\"ordinary log\"}\n";
+        String expected = "CloudMqttSub: Connecting topic=oversea/res/[REDACTED] proxy=false\n"
+                + "CloudMqttSub: messageArrived: topic=dynasty/res/[REDACTED] bytes=42\n"
+                + "{\"sessionId\":\"[REDACTED]\",\"error\":\"channel closed\"}\n"
+                + "{\"serviceName\":\"[REDACTED]\",\"msg\":\"failed to close listener\"}\n"
+                + "{\"serviceName\":\"[REDACTED]\",\"connId\":1}\n"
+                + "{\"otherServiceName\":\"keep\",\"msg\":\"ordinary log\"}\n";
+        assertEquals(expected, LogUploader.redact(raw));
+        assertEquals(expected, LogUploader.redact(expected));
+    }
+
+    @Test
+    public void masksOpenZitiServiceAndSessionIdsInMessages() {
+        String raw = "{\"func\":\"github.com/openziti/sdk-golang/ziti.refresh\","
+                + "\"msg\":\"failed to to refresh session sample-session\",\"service\":\"sample-share\","
+                + "\"sessionId\":\"sample-session\"}\n"
+                + "{\"msg\":\"failure creating Bind session to service sample-share\"}\n"
+                + "{\"service\":\"ordinary-service\",\"msg\":\"service started\"}\n";
+        String expected = "{\"func\":\"github.com/openziti/sdk-golang/ziti.refresh\","
+                + "\"msg\":\"failed to to refresh session [REDACTED]\",\"service\":\"[REDACTED]\","
+                + "\"sessionId\":\"[REDACTED]\"}\n"
+                + "{\"msg\":\"failure creating Bind session to service [REDACTED]\"}\n"
+                + "{\"service\":\"ordinary-service\",\"msg\":\"service started\"}\n";
+        assertEquals(expected, LogUploader.redact(raw));
+        assertEquals(expected, LogUploader.redact(expected));
+    }
+
+    @Test
+    public void masksBuildMachineHomeAccountInJsonSourcePaths() throws Exception {
+        String raw = "{\"file\":\"/Users/example-builder/Downloads/zrok/cmd/main.go:132\",\"msg\":\"started\"}\n"
+                + "{\"file\":\"/home/build-user/src/cmd/main.go:42\"}\n"
+                + "{\"file\":\"/usr/local/go/src/runtime/main.go:10\"}\n";
+        String expected = "{\"file\":\"/Users/[REDACTED]/Downloads/zrok/cmd/main.go:132\",\"msg\":\"started\"}\n"
+                + "{\"file\":\"/home/[REDACTED]/src/cmd/main.go:42\"}\n"
+                + "{\"file\":\"/usr/local/go/src/runtime/main.go:10\"}\n";
+        String redacted = LogUploader.redact(raw);
+        assertEquals(expected, redacted);
+        assertEquals(redacted, LogUploader.redact(redacted));
+        assertEquals("/Users/[REDACTED]/Downloads/zrok/cmd/main.go:132",
+                new org.json.JSONObject(redacted.split("\n")[0]).getString("file"));
+    }
+
+    @Test
+    public void masksFullVehicleIdentificationNumbersWithoutTouchingMaskedValues() {
+        String raw = "BydDataCollector: VIN: LGX00000000000001\n"
+                + "{\"vin\":\"lgx00000000000002\"}\n"
+                + "Control PIN verified for VIN=***6789\n"
+                + "vin=unknown; driving=LGX00000000000003\n"
+                + "vin=LGX00000000000001EXTRA\n";
+        String expected = "BydDataCollector: VIN: [REDACTED_VIN]\n"
+                + "{\"vin\":\"[REDACTED_VIN]\"}\n"
+                + "Control PIN verified for VIN=***6789\n"
+                + "vin=unknown; driving=LGX00000000000003\n"
+                + "vin=LGX00000000000001EXTRA\n";
+        assertEquals(expected, LogUploader.redact(raw));
+        assertEquals(expected, LogUploader.redact(expected));
+    }
 }

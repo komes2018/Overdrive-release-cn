@@ -70,14 +70,14 @@ public class SentryDaemonExecShellSafetyTest {
 
         String restartMethod = methodBody(source, "private static void restartLocationService()");
         int amStart = restartMethod.indexOf("LocationStarterActivity");
-        int timeoutAbort = restartMethod.indexOf("if (isExecTimeout(result))", amStart);
-        int serviceCheck = restartMethod.indexOf("if (isLocationServiceRunning())", timeoutAbort);
+        int unavailableAbort = restartMethod.indexOf("if (isActivityManagerUnavailable(result))", amStart);
+        int serviceCheck = restartMethod.indexOf("if (stopLocationRestart())", unavailableAbort);
         int fgBackup = restartMethod.indexOf("LocationSidecarService", serviceCheck);
         int broadcastBackup = restartMethod.indexOf("android.intent.action.BOOT_COMPLETED", fgBackup);
 
         assertTrue(amStart >= 0);
-        assertTrue(timeoutAbort > amStart);
-        assertTrue(serviceCheck > timeoutAbort);
+        assertTrue(unavailableAbort > amStart);
+        assertTrue(serviceCheck > unavailableAbort);
         assertTrue(fgBackup > serviceCheck);
         assertTrue(broadcastBackup > fgBackup);
     }

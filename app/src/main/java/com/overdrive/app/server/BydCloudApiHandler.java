@@ -299,7 +299,7 @@ public class BydCloudApiHandler {
             // Save with VIN, energyType, isShared, targetBrand
             BydCloudConfig.saveCredentials(username, loginKey, signPassword,
                     commandPwd, rawPasswordForSave, vin, countryCode, language, region,
-                    energyType, mergeToggle, isShared, targetBrand);
+                    energyType, mergeToggle, isShared || client.isSharedVehicle(), targetBrand);
 
             // Reset deterrent so it picks up new credentials
             BydCloudDeterrent.getInstance().reset();

@@ -524,7 +524,7 @@ BYD.roadSense = {
         this._bsHighlightMergeMode(c.bsMergeMode);
         // PER-SIDE rotation: normalise + reflect left (view 7) and right (view 8)
         // independently. The mirror-imaged cameras each carry their own angle + auto base.
-        var _normRot = function (v) { return (v === 0 || v === 90 || v === 180 || v === 270 || v === 'auto') ? v : 0; };
+        var _normRot = function (v) { return (v === 0 || v === 40 || v === 90 || v === 180 || v === 270 || v === 310 || v === 'auto') ? v : 0; };
         var _normBase = function (v) { return (v === 0 || v === 90 || v === 180 || v === 270) ? v : 0; };
         c.bsRotationLeft = _normRot(c.bsRotationLeft);
         c.bsRotationRight = _normRot(c.bsRotationRight);

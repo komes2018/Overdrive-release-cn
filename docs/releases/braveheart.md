@@ -1,10 +1,21 @@
-<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 转向盲区原车 360 自动避让、驻车耗电修正与 DiLink 4 驻车唤醒优化 -->
+<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 一键上传脱敏诊断包、日志脱敏补强与 8 项稳定性修复 -->
 
 ## OverDrive 尝鲜版（braveheart-v{{VERSION}} · 滚动预览通道）
 
 > 本通道用于提前体验主线已通过 CI 回归测试的新特性与修复，稳定版车友可继续停留在稳定版通道。
 
 ### ✨ 本次尝鲜亮点（`versionName={{VERSION}}` · `versionCode={{VERSION_CODE}}` · `UPDATE_CHANNEL=braveheart`）
+- **一键上传脱敏诊断包与提取码管理（`f8044e22e`）**：车机「诊断」页与 Web「关于」页支持一键打包脱敏后的各守护进程日志与白名单环境摘要（`env.json`，绝不包含密钥、Webhook、账号与安全围栏坐标），上传至国内边缘节点返回提取码便于排障反馈；守护进程不可用时支持 App 进程兜底直传。
+- **转向盲区 `40°/310°` 角度预设保留**：修复 `_normRot` 校验将 `40°/310°` 重置为 `0°` 的问题（`road-sense.js?v=native360_2`）。
+- **PHEV 剩余电量异常值校验（上游 `#2626`）**：收紧 `getBatteryPowerHEV` / `getBatteryCapacity` 需 `SOC > 5%` 校验，本周期无新读数且旧 `remainKwh` 不匹配电池包时自动丢弃回退 SOC 估算。
+- **桌面玻璃小组件遇弹窗/输入法自动隐藏（上游 `#2623`）**：系统弹窗（如 Wi-Fi 列表）或软键盘覆盖桌面时自动避让隐藏，无障碍服务断开时保持 Fail-Open。
+- **`SentryDaemon` 控制端口防泄漏与定位状态精细判定（上游 `#2490` + `#2381`）**：控制 Socket 改用 `try-with-resources` 并严格校验 `OK:PONG`；区分 `RUNNING / MISSING / UNKNOWN`，`ActivityManager` 不可用或超时时不再盲目触发多级重拉。
+- **日志上传脱敏补强（上游 `#2380`、`#2422`、`#2462`、`#2463`、`#2643` + VIN 边界）**：完善 JSON 转义引号 URL、`\u003e` 箭头 IPv4、云端 MQTT topic、`serviceName`/`sessionId`、构建机路径用户名及 OpenZiti 字段脱敏，同时保留国行 `[REDACTED_VIN]` / `[REDACTED_PHONE]`。
+- **Web 仪表盘驻车耗电超时保护与焦点恢复（上游 `#2504`）**：增加 15 秒请求超时与 `AbortController` 释放，防止挂起阻塞后续轮询；补充 `pageshow`/`focus` 回到前台即刷新，保留实时与「上次驻车」文案区分。
+- **国行比亚迪云端共享车 PIN `240` 自动重试与核心能力集（上游 `e3a7a65f5` 安全子集）**：国行云端 PIN 校验遇到 `240`（需车主认证）时刷新时间戳与随机数自动以共享车身份（`identifierType=1`）重试一次并在非 `240` 响应时持久化；新增 `CloudCapabilities.chinaCoreFunctions()`。
+- **`AccSentryDaemon` 移动数据保活双命令拆分（上游 `#2509`）**：拆分 `svc data enable` 与 `mobile_data_always_on` 在同一超时预算下顺序执行并独立记录失败原因，仅双命令均成功时刷新健康时间戳。
+
+### 📦 保留 `v50.2.7` / `v50.2.6` 及此前尝鲜特性
 - **转向盲区影像新增「原车 360 影像界面自动隐藏」开关（默认开启，仅中控大屏生效）**：
   - 在「转向盲区影像 → 呈现时机与触发条件」新增 `suppressInNative360` 开关（默认 `true`，实时保存热生效）；中控屏弹出原车 360 全景影像（含低速转弯自动触发）时自动隐藏盲区影像浮窗，避免画面冲突；
   - **仅对中控大屏（`head_unit`）生效**，投屏至液晶仪表盘（`cluster`）时互不遮挡、豁免照常显示；校准预览（`debugPreview`）保持豁免；
@@ -17,8 +28,6 @@
 - **停止 360 无供电车型夜间 `CameraDaemon` 无限重启与前摄空转耗电**：
   - 当 ACC OFF 期间 `CALLBACK_FIRST` 从未出帧、无有效驻车兼容策略且所有 5 次重开（含全部回退策略）均 0 帧时，`PanoramicCameraGpu` 将驻车电源轨标记为已耗尽并暂停驻车自救直至下次 ACC ON，不再反复触发进程级重启；
   - `OemDashcamApiHandler` 新增 `shouldKeepWarmOemForParkedSmart(...)`，在 360 驻车无供电时自动停止 `surv=smart` 的 1080p@30fps 热备空转编码，避免白白耗电；手动「连续录像（`surv=continuous`）」与实时查看（View 6）不受影响，待 ACC ON 恢复出帧后自动重新计算生命周期。
-
-### 📦 保留 `v50.2.6` / `v50.2.5` 及此前尝鲜特性
 - **优化 DiLink 4 驻车黑屏响应（消除两次“等满 2 分钟才暗”）**：`StealthPanel.noteAccOffObserved()` 立即清除上一轮 ACC ON 遗留的 120s 抑制时间戳，熄屏失败改为 `5s → 15s → 120s` 渐进重试（零 `SurfaceControl.setDisplayPowerMode`、零 `screen_brightness` 写入红线不变）；
 - **修补 DiLink 4 零帧自救的 ACC ON 误锁漏点**：拆分 ACC ON / ACC OFF 的 `CALLBACK_FIRST` 出帧闸门，并记住驻车实测有效的兼容策略（`dilink4WorkingAccOffFallback`）；
 - **消除「实时监控」/「仪表盘」进页面 5～7 秒绿圈空转**：`live-view.html` 与 `index.html` 将 `BYD.map.init()` 推迟至 `window.load` 之后异步执行；

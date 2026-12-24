@@ -791,8 +791,7 @@ public class SentryDaemon {
                 log("Control socket listening on port " + CONTROL_PORT);
                 
                 while (running) {
-                    try {
-                        java.net.Socket client = controlSocket.accept();
+                    try (java.net.Socket client = controlSocket.accept()) {
                         client.setSoTimeout(5000);
                         
                         BufferedReader reader = new BufferedReader(
@@ -836,8 +835,6 @@ public class SentryDaemon {
                                     writer.println("ERROR:UNKNOWN_COMMAND");
                             }
                         }
-                        
-                        client.close();
                     } catch (java.net.SocketTimeoutException e) {
                         // Ignore timeout
                     } catch (Exception e) {
@@ -986,21 +983,8 @@ public class SentryDaemon {
                         return;
                     }
 
-                    // One binder call answers "running" without a shell; only a negative
-                    // (or no ActivityManager) pays for the dumpsys check before any restart.
-                    boolean isRunning = isLocationServiceListedRunning();
-                    if (!isRunning) {
-                        String result = execShell("dumpsys activity services " + LOCATION_SERVICE_NAME + " 2>/dev/null");
-                        isRunning = result.contains("ServiceRecord") &&
-                                    result.contains("app=ProcessRecord") &&
-                                    !result.contains("app=null");
-                        if (isRunning && !binderMissLogged) {
-                            binderMissLogged = true;
-                            log("Location Monitor: ActivityManager list misses the location service; using dumpsys");
-                        }
-                    }
-
-                    if (!isRunning) {
+                    LocationServiceState state = getLocationServiceState();
+                    if (state == LocationServiceState.MISSING) {
                         // GATE (G6): in "Vehicle ON only" mode, don't re-exec shell +
                         // restart the location sidecar while the car is OFF — that keeps
                         // the parked system busy every 15s. Only suppress the RESTART
@@ -1108,27 +1092,25 @@ public class SentryDaemon {
             "-f 0x10800000 " +
             "2>&1");
         log("Location restart (silent activity): " + result);
-        if (isExecTimeout(result)) {
-            log("Location Monitor: skipping fallback launches because system_server timed out");
+        if (isActivityManagerUnavailable(result)) {
+            log("Location Monitor: skipping fallback launches because ActivityManager is unavailable");
             return;
         }
 
         try { Thread.sleep(1000); } catch (Exception e) {}
-        if (isLocationServiceRunning()) {
-            log("Location Monitor: Location service restarted successfully!");
+        if (stopLocationRestart()) {
             return;
         }
         
         // Method 2: Start foreground service directly (backup)
         String fgResult = execShell("am start-foreground-service -n " + APP_PKG() + "/.services.LocationSidecarService 2>&1");
-        if (isExecTimeout(fgResult)) {
-            log("Location Monitor: skipping broadcast fallback because foreground start timed out");
+        if (isActivityManagerUnavailable(fgResult)) {
+            log("Location Monitor: skipping broadcast fallback because ActivityManager is unavailable");
             return;
         }
 
         try { Thread.sleep(1000); } catch (Exception e) {}
-        if (isLocationServiceRunning()) {
-            log("Location Monitor: Location service restarted successfully!");
+        if (stopLocationRestart()) {
             return;
         }
         
@@ -1139,16 +1121,61 @@ public class SentryDaemon {
         // Wait and verify
         try { Thread.sleep(1500); } catch (Exception e) {}
         
-        if (isLocationServiceRunning()) {
-            log("Location Monitor: Location service restarted successfully!");
-        } else {
+        if (!stopLocationRestart()) {
             log("Location Monitor: Location service restart pending");
         }
     }
 
-    private static boolean isLocationServiceRunning() {
-        String verify = execShell("dumpsys activity services " + LOCATION_SERVICE_NAME + " 2>/dev/null");
-        return verify.contains("ServiceRecord") && !verify.contains("app=null");
+    enum LocationServiceState { RUNNING, MISSING, UNKNOWN }
+
+    private static LocationServiceState getLocationServiceState() {
+        // A positive binder answer avoids a shell call; a negative answer is not proof of absence.
+        if (isLocationServiceListedRunning()) return LocationServiceState.RUNNING;
+        String result = execShell("dumpsys activity services " + LOCATION_SERVICE_NAME + " 2>&1");
+        LocationServiceState state = locationServiceStateFromDumpsys(result);
+        if (state == LocationServiceState.RUNNING && !binderMissLogged) {
+            binderMissLogged = true;
+            log("Location Monitor: ActivityManager list misses the location service; using dumpsys");
+        }
+        return state;
+    }
+
+    static LocationServiceState locationServiceStateFromDumpsys(String output) {
+        if (output == null || output.trim().isEmpty() || isActivityManagerUnavailable(output)) {
+            return LocationServiceState.UNKNOWN;
+        }
+        boolean missing = false;
+        boolean sidecarRecord = false;
+        for (String rawLine : output.split("\\r?\\n")) {
+            String line = rawLine.trim();
+            if (line.startsWith("* ServiceRecord{") || line.startsWith("ServiceRecord{")) {
+                sidecarRecord = line.contains(LOCATION_SERVICE_NAME + "}")
+                        || line.contains(LOCATION_SERVICE_NAME + " ");
+            } else if (sidecarRecord && line.startsWith("app=ProcessRecord{")) {
+                return LocationServiceState.RUNNING;
+            } else if (sidecarRecord && line.equals("app=null")) {
+                missing = true;
+            } else if (line.equals("(nothing)") || line.startsWith("No services match:")) {
+                missing = true;
+            }
+        }
+        return missing ? LocationServiceState.MISSING : LocationServiceState.UNKNOWN;
+    }
+
+    private static boolean stopLocationRestart() {
+        LocationServiceState state = getLocationServiceState();
+        if (state == LocationServiceState.RUNNING) {
+            log("Location Monitor: Location service restarted successfully!");
+        } else if (state == LocationServiceState.UNKNOWN) {
+            log("Location Monitor: service status unavailable; deferring fallback to next check");
+        }
+        return state != LocationServiceState.MISSING;
+    }
+
+    static boolean isActivityManagerUnavailable(String output) {
+        return output != null && (output.startsWith("ERROR:")
+                || output.contains("Can't find service: activity")
+                || output.contains("Failure calling service activity"));
     }
 
     static boolean isExecTimeout(String output) {
@@ -1186,17 +1213,21 @@ public class SentryDaemon {
      */
     public static boolean isDaemonRunning() {
         try {
-            java.net.Socket socket = new java.net.Socket("127.0.0.1", CONTROL_PORT);
-            socket.setSoTimeout(2000);
-            
-            java.io.PrintWriter writer = new java.io.PrintWriter(socket.getOutputStream(), true);
-            BufferedReader reader = new BufferedReader(new InputStreamReader(socket.getInputStream()));
-            
+            return pingControlSocket(new java.net.Socket("127.0.0.1", CONTROL_PORT));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Owns the probe socket even when the peer stalls or disconnects. */
+    static boolean pingControlSocket(java.net.Socket socket) {
+        try (java.net.Socket client = socket) {
+            client.setSoTimeout(2000);
+            java.io.PrintWriter writer = new java.io.PrintWriter(client.getOutputStream(), true);
+            BufferedReader reader = new BufferedReader(new InputStreamReader(client.getInputStream()));
             writer.println("PING");
             String response = reader.readLine();
-            
-            socket.close();
-            return response != null && response.contains("PONG");
+            return "OK:PONG".equals(response);
         } catch (Exception e) {
             return false;
         }

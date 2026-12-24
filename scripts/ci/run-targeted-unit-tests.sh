@@ -194,6 +194,12 @@ TESTS=(
   --tests "com.overdrive.app.surveillance.Native360VisibilityProbeTest"
   --tests "com.overdrive.app.logging.DiagnosticBundleBuilderTest"
   --tests "com.overdrive.app.logging.LogUploaderBundleContractTest"
+  --tests "com.overdrive.app.byd.BydDataCollectorPhevEnergyTest"
+  --tests "com.overdrive.app.overlay.GlassHomeRuleTest"
+  --tests "com.overdrive.app.daemon.SentryControlSocketTest"
+  --tests "com.overdrive.app.daemon.SentryDaemonExecShellSafetyTest"
+  --tests "com.overdrive.app.byd.cloud.ChinaSharedPinRetryTest"
+  --tests "com.overdrive.app.daemon.AccMobileDataKeepAliveTest"
 )
 
 if [ "$#" -eq 0 ]; then
