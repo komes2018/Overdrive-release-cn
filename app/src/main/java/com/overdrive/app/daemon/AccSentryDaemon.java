@@ -7184,7 +7184,7 @@ public class AccSentryDaemon {
         // A normal failure of the first command must not hide or skip the second.
         long remaining = deadline - android.os.SystemClock.elapsedRealtime();
         boolean alwaysOnSucceeded = false;
-        if (shouldRunMobileDataAlwaysOn(
+        if (MobileDataKeepAlivePolicy.shouldRunAlwaysOn(
                 enable.canceled, remaining, isShellOwnershipCurrent(ownership))) {
             ShellResult alwaysOn = execShellResult(CMD_DATA_ALWAYS_ON(), remaining, ownership);
             alwaysOnSucceeded = alwaysOn.success;
@@ -7193,19 +7193,9 @@ public class AccSentryDaemon {
                         + alwaysOn.describeFailure());
             }
         }
-        if (shouldRecordMobileDataKeepAliveSuccess(enable.success, alwaysOnSucceeded)) {
+        if (MobileDataKeepAlivePolicy.shouldRecordSuccess(enable.success, alwaysOnSucceeded)) {
             lastMobileDataAssertElapsedMs = android.os.SystemClock.elapsedRealtime();
         }
-    }
-
-    static boolean shouldRunMobileDataAlwaysOn(
-            boolean enableCanceled, long remainingMs, boolean ownershipCurrent) {
-        return !enableCanceled && remainingMs > 0L && ownershipCurrent;
-    }
-
-    static boolean shouldRecordMobileDataKeepAliveSuccess(
-            boolean enableSuccess, boolean alwaysOnSuccess) {
-        return enableSuccess && alwaysOnSuccess;
     }
 
     /** Uses the existing parked maintenance cadence and authenticated app bridge. */
