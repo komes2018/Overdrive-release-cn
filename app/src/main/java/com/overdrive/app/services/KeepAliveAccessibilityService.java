@@ -259,10 +259,18 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
         if (pkg == null || pkg.isEmpty()) return;
         boolean is360 = com.overdrive.app.surveillance.Native360VisibilityProbe
                 .isNative360Package(pkg);
-        if (!is360 && (pkg.equals(getPackageName())
-                || "com.android.systemui".equals(pkg)
-                || pkg.equals(imePackage()))) {
-            return;
+        if (!is360) {
+            if ("com.android.systemui".equals(pkg) || pkg.equals(imePackage())) {
+                return;
+            }
+            if (event != null) {
+                String cls = stringValue(event.getClassName());
+                if (cls == null || cls.isEmpty() || !isActivityWindow(pkg, cls)) {
+                    return;
+                }
+            } else if (pkg.equals(getPackageName())) {
+                return;
+            }
         }
         if (is360 == lastReportedNative360) return;
         lastReportedNative360 = is360;

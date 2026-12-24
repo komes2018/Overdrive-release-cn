@@ -95,6 +95,12 @@ public final class Native360VisibilityProbe {
             Pattern.compile("\\bshown\\s*=\\s*true\\b");
     private static final Pattern SHOWN_FALSE_PATTERN =
             Pattern.compile("\\bshown\\s*=\\s*false\\b");
+    private static final Pattern BASE_APP_TYPE_PATTERN =
+            Pattern.compile("\\bty=BASE_APPLICATION\\b");
+    private static final Pattern ANIMATING_EXIT_PATTERN =
+            Pattern.compile("\\bmAnimatingExit\\s*=\\s*true\\b");
+    private static final Pattern APP_STOPPED_PATTERN =
+            Pattern.compile("\\bmAppStopped\\s*=\\s*true\\b");
 
     private static final Object STATE_LOCK = new Object();
     private static boolean a11yActive = false;
@@ -105,6 +111,7 @@ public final class Native360VisibilityProbe {
     private static long lastWindowProbeKickAtMs = Long.MIN_VALUE;
     private static String binderTopPkg = null;
     private static long binderUpdatedAtMs = Long.MIN_VALUE;
+    private static boolean lastBinderWas360 = false;
 
     private static final AtomicBoolean windowProbeInFlight = new AtomicBoolean(false);
     private static final ExecutorService WINDOW_PROBE_EXEC =
@@ -140,6 +147,11 @@ public final class Native360VisibilityProbe {
         return suppressEnabled && !isClusterTarget && native360Visible;
     }
 
+    /** Gate reasons that must hide an already-visible blind-spot card immediately. */
+    public static boolean shouldHideImmediatelyForGateReason(String reason) {
+        return "native360".equals(reason) || "reverse".equals(reason);
+    }
+
     /** Update the Accessibility overlay hint (channel B1). */
     public static void onAccessibilityHint(boolean active, String pkg) {
         recordA11yHint(active, pkg, SystemClock.elapsedRealtime());
@@ -168,6 +180,7 @@ public final class Native360VisibilityProbe {
     public static boolean isNative360Visible(boolean allowAsyncWindowProbe) {
         long nowMs = SystemClock.elapsedRealtime();
         String topPkg = readDisplay0TopPackageCached(nowMs, allowAsyncWindowProbe);
+        observeBinderTopPackage(topPkg, nowMs);
         if (isNative360Package(topPkg)) {
             return true;
         }
@@ -175,6 +188,24 @@ public final class Native360VisibilityProbe {
             maybeKickAsyncWindowProbe(nowMs);
         }
         return evaluateCombined(topPkg, nowMs);
+    }
+
+    static void observeBinderTopPackage(String topPkg, long nowMs) {
+        if (topPkg == null || topPkg.trim().isEmpty()) {
+            return;
+        }
+        boolean now360 = isNative360Package(topPkg);
+        synchronized (STATE_LOCK) {
+            if (lastBinderWas360 && !now360) {
+                windowProbeResult = null;
+                windowProbeCompletedAtMs = 0L;
+                if (a11yActive && a11yUpdatedAtMs <= nowMs) {
+                    a11yActive = false;
+                    a11yPkg = null;
+                }
+            }
+            lastBinderWas360 = now360;
+        }
     }
 
     static void recordA11yHint(boolean active, String pkg, long nowMs) {
@@ -240,6 +271,7 @@ public final class Native360VisibilityProbe {
             lastWindowProbeKickAtMs = Long.MIN_VALUE;
             binderTopPkg = null;
             binderUpdatedAtMs = Long.MIN_VALUE;
+            lastBinderWas360 = false;
         }
         windowProbeInFlight.set(false);
     }
@@ -258,10 +290,13 @@ public final class Native360VisibilityProbe {
         }
         boolean sawMarker = false;
         int currentDisplayId = 0;
+        boolean sawVisibleNon360BaseApp = false;
 
         boolean inBlock = false;
         int blockDisplayId = 0;
         boolean blockIs360 = false;
+        boolean blockIsBaseApp = false;
+        boolean blockExiting = false;
         boolean viewVisible = false;
         boolean hasSurfaceTrue = false;
         boolean readyForDisplayTrue = false;
@@ -274,11 +309,17 @@ public final class Native360VisibilityProbe {
             Matcher dispMatcher = DISPLAY_HEADER_PATTERN.matcher(line);
             if (dispMatcher.find() && !line.trim().startsWith("Window #")) {
                 if (inBlock) {
-                    if (isVisible360Block(
-                            blockIs360, blockDisplayId, viewVisible,
+                    if (isBlockVisibleOnDisplay0(
+                            blockDisplayId, viewVisible, blockExiting,
                             hasSurfaceTrue, readyForDisplayTrue, readyForDisplayFalse,
                             shownTrue, shownFalse)) {
-                        return Boolean.TRUE;
+                        if (blockIs360) {
+                            if (!(blockIsBaseApp && sawVisibleNon360BaseApp)) {
+                                return Boolean.TRUE;
+                            }
+                        } else if (blockIsBaseApp) {
+                            sawVisibleNon360BaseApp = true;
+                        }
                     }
                     inBlock = false;
                 }
@@ -300,16 +341,24 @@ public final class Native360VisibilityProbe {
             Matcher blockMatcher = WINDOW_BLOCK_PATTERN.matcher(line);
             if (blockMatcher.find()) {
                 sawMarker = true;
-                if (inBlock && isVisible360Block(
-                        blockIs360, blockDisplayId, viewVisible,
+                if (inBlock && isBlockVisibleOnDisplay0(
+                        blockDisplayId, viewVisible, blockExiting,
                         hasSurfaceTrue, readyForDisplayTrue, readyForDisplayFalse,
                         shownTrue, shownFalse)) {
-                    return Boolean.TRUE;
+                    if (blockIs360) {
+                        if (!(blockIsBaseApp && sawVisibleNon360BaseApp)) {
+                            return Boolean.TRUE;
+                        }
+                    } else if (blockIsBaseApp) {
+                        sawVisibleNon360BaseApp = true;
+                    }
                 }
                 inBlock = true;
                 blockDisplayId = currentDisplayId;
                 String tokenPkg = extractPackageFromWindowToken(blockMatcher.group(1));
                 blockIs360 = isNative360Package(tokenPkg);
+                blockIsBaseApp = false;
+                blockExiting = false;
                 viewVisible = false;
                 hasSurfaceTrue = false;
                 readyForDisplayTrue = false;
@@ -333,6 +382,13 @@ public final class Native360VisibilityProbe {
                     blockIs360 = true;
                 }
             }
+            if (BASE_APP_TYPE_PATTERN.matcher(line).find()) {
+                blockIsBaseApp = true;
+            }
+            if (ANIMATING_EXIT_PATTERN.matcher(line).find()
+                    || APP_STOPPED_PATTERN.matcher(line).find()) {
+                blockExiting = true;
+            }
             if (VIEW_VISIBLE_PATTERN.matcher(line).find()) {
                 viewVisible = true;
             }
@@ -353,25 +409,27 @@ public final class Native360VisibilityProbe {
             }
         }
 
-        if (inBlock && isVisible360Block(
-                blockIs360, blockDisplayId, viewVisible,
+        if (inBlock && isBlockVisibleOnDisplay0(
+                blockDisplayId, viewVisible, blockExiting,
                 hasSurfaceTrue, readyForDisplayTrue, readyForDisplayFalse,
                 shownTrue, shownFalse)) {
-            return Boolean.TRUE;
+            if (blockIs360 && !(blockIsBaseApp && sawVisibleNon360BaseApp)) {
+                return Boolean.TRUE;
+            }
         }
         return sawMarker ? Boolean.FALSE : null;
     }
 
-    private static boolean isVisible360Block(
-            boolean blockIs360,
+    private static boolean isBlockVisibleOnDisplay0(
             int blockDisplayId,
             boolean viewVisible,
+            boolean blockExiting,
             boolean hasSurfaceTrue,
             boolean readyForDisplayTrue,
             boolean readyForDisplayFalse,
             boolean shownTrue,
             boolean shownFalse) {
-        if (!blockIs360 || blockDisplayId != 0 || !viewVisible) {
+        if (blockDisplayId != 0 || !viewVisible || blockExiting) {
             return false;
         }
         return readyForDisplayTrue

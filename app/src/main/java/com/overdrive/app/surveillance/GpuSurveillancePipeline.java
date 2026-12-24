@@ -8834,7 +8834,9 @@ public class GpuSurveillancePipeline {
                 // is — the lamp reads 0 on every blink off-phase, which would otherwise
                 // clear the dismiss mid-session and pop the card straight back up.
                 if (sessionEnded) bsUserDismissed = false;
-                if (bsLayerVisible && (now - bsLastTurnOnMs) >= BS_OFF_DEBOUNCE_MS) {
+                boolean immediateGateHide = !gateOk
+                        && Native360VisibilityProbe.shouldHideImmediatelyForGateReason(bsGateReason);
+                if (bsLayerVisible && (immediateGateHide || (now - bsLastTurnOnMs) >= BS_OFF_DEBOUNCE_MS)) {
                     setBlindSpotVisible(false);
                     if (cluster) {
                         // Hide the card now; restore the gauges after the linger window

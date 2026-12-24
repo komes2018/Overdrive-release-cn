@@ -51,6 +51,12 @@ public class Native360VisibilityProbeTest {
         assertFalse(Native360VisibilityProbe.shouldSuppressForNative360(false, false, true));
         assertFalse(Native360VisibilityProbe.shouldSuppressForNative360(true, false, false));
         assertFalse(Native360VisibilityProbe.shouldSuppressForNative360(false, true, false));
+
+        assertTrue(Native360VisibilityProbe.shouldHideImmediatelyForGateReason("native360"));
+        assertTrue(Native360VisibilityProbe.shouldHideImmediatelyForGateReason("reverse"));
+        assertFalse(Native360VisibilityProbe.shouldHideImmediatelyForGateReason("below min 30"));
+        assertFalse(Native360VisibilityProbe.shouldHideImmediatelyForGateReason(""));
+        assertFalse(Native360VisibilityProbe.shouldHideImmediatelyForGateReason(null));
     }
 
     @Test
@@ -104,6 +110,74 @@ public class Native360VisibilityProbeTest {
                 Boolean.FALSE,
                 Native360VisibilityProbe.parseNative360FromWindowDump(secondaryDisplayOnly));
 
+        String occludedExiting360BelowForegroundApp = ""
+                + "  Window #0 Window{aa0011 u0 com.dy.launcher}:\n"
+                + "    mDisplayId=0 package=com.dy.launcher\n"
+                + "    ty=APPLICATION_OVERLAY\n"
+                + "    mViewVisibility=0x0 mHasSurface=true isReadyForDisplay()=true shown=true\n"
+                + "  Window #1 Window{bb2233 u0 com.overdrive.app/com.overdrive.app.ui.MainActivity}:\n"
+                + "    mDisplayId=0 package=com.overdrive.app\n"
+                + "    ty=BASE_APPLICATION\n"
+                + "    mViewVisibility=0x0 mHasSurface=true isReadyForDisplay()=true shown=true\n"
+                + "  Window #2 Window{cc4455 u0 com.byd.avc/com.byd.avc.AutoVideoActivity}:\n"
+                + "    mDisplayId=0 package=com.byd.avc\n"
+                + "    ty=BASE_APPLICATION\n"
+                + "    mViewVisibility=0x0 mHasSurface=true isReadyForDisplay()=true shown=true\n";
+        assertEquals(
+                Boolean.FALSE,
+                Native360VisibilityProbe.parseNative360FromWindowDump(
+                        occludedExiting360BelowForegroundApp));
+
+        String animatingExit360 = ""
+                + "  Window #0 Window{cc4455 u0 com.byd.avc/com.byd.avc.AutoVideoActivity}:\n"
+                + "    mDisplayId=0 package=com.byd.avc\n"
+                + "    ty=BASE_APPLICATION mAnimatingExit=true\n"
+                + "    mViewVisibility=0x0 mHasSurface=true isReadyForDisplay()=true shown=true\n";
+        assertEquals(
+                Boolean.FALSE,
+                Native360VisibilityProbe.parseNative360FromWindowDump(animatingExit360));
+
+        String appStopped360 = ""
+                + "  Window #0 Window{cc4455 u0 com.byd.avc/com.byd.avc.AutoVideoActivity}:\n"
+                + "    mDisplayId=0 package=com.byd.avc\n"
+                + "    ty=BASE_APPLICATION mAppStopped=true\n"
+                + "    mViewVisibility=0x0 mHasSurface=true isReadyForDisplay()=true shown=true\n";
+        assertEquals(
+                Boolean.FALSE,
+                Native360VisibilityProbe.parseNative360FromWindowDump(appStopped360));
+
+        String foreground360BelowOverlayAboveHiddenApp = ""
+                + "  Window #0 Window{aa0011 u0 com.dy.launcher}:\n"
+                + "    mDisplayId=0 package=com.dy.launcher\n"
+                + "    ty=APPLICATION_OVERLAY\n"
+                + "    mViewVisibility=0x0 mHasSurface=true isReadyForDisplay()=true shown=true\n"
+                + "  Window #1 Window{cc4455 u0 com.byd.avc/com.byd.avc.AutoVideoActivity}:\n"
+                + "    mDisplayId=0 package=com.byd.avc\n"
+                + "    ty=BASE_APPLICATION\n"
+                + "    mViewVisibility=0x0 mHasSurface=true isReadyForDisplay()=true shown=true\n"
+                + "  Window #2 Window{bb2233 u0 com.overdrive.app/com.overdrive.app.ui.MainActivity}:\n"
+                + "    mDisplayId=0 package=com.overdrive.app\n"
+                + "    ty=BASE_APPLICATION\n"
+                + "    mViewVisibility=0x8 mHasSurface=false isReadyForDisplay()=false shown=false\n";
+        assertEquals(
+                Boolean.TRUE,
+                Native360VisibilityProbe.parseNative360FromWindowDump(
+                        foreground360BelowOverlayAboveHiddenApp));
+
+        String floating360OverlayAboveVisibleMap = ""
+                + "  Window #0 Window{cc4455 u0 com.byd.avc}:\n"
+                + "    mDisplayId=0 package=com.byd.avc\n"
+                + "    ty=APPLICATION_OVERLAY\n"
+                + "    mViewVisibility=0x0 mHasSurface=true isReadyForDisplay()=true shown=true\n"
+                + "  Window #1 Window{ee33ff u0 com.autonavi.amapauto/com.autonavi.amapauto.MainMapActivity}:\n"
+                + "    mDisplayId=0 package=com.autonavi.amapauto\n"
+                + "    ty=BASE_APPLICATION\n"
+                + "    mViewVisibility=0x0 mHasSurface=true isReadyForDisplay()=true shown=true\n";
+        assertEquals(
+                Boolean.TRUE,
+                Native360VisibilityProbe.parseNative360FromWindowDump(
+                        floating360OverlayAboveVisibleMap));
+
         assertNull(Native360VisibilityProbe.parseNative360FromWindowDump(null));
         assertNull(Native360VisibilityProbe.parseNative360FromWindowDump(""));
         assertNull(Native360VisibilityProbe.parseNative360FromWindowDump("permission denied"));
@@ -150,6 +224,31 @@ public class Native360VisibilityProbeTest {
         assertFalse(Native360VisibilityProbe.evaluateCombined(
                 "com.autonavi.amapauto",
                 t0 + 40_100L + Native360VisibilityProbe.WINDOW_CACHE_TTL_MS + 1L));
+
+        // Binder leaving a fullscreen 360 activity clears cached TRUE probe and stale a11y hint.
+        Native360VisibilityProbe.resetForTests();
+        Native360VisibilityProbe.observeBinderTopPackage("com.byd.avc", t0);
+        Native360VisibilityProbe.recordA11yHint(true, "com.byd.avc", t0 + 100L);
+        Native360VisibilityProbe.recordWindowProbeResult(Boolean.TRUE, t0 + 100L, t0 + 200L);
+        assertTrue(Native360VisibilityProbe.evaluateCombined("com.overdrive.app", t0 + 300L));
+        Native360VisibilityProbe.observeBinderTopPackage("com.overdrive.app", t0 + 400L);
+        assertFalse(Native360VisibilityProbe.evaluateCombined("com.overdrive.app", t0 + 400L));
+
+        // Transient null Binder read must NOT clear an active 360 state.
+        Native360VisibilityProbe.resetForTests();
+        Native360VisibilityProbe.observeBinderTopPackage("com.byd.avc", t0);
+        Native360VisibilityProbe.recordA11yHint(true, "com.byd.avc", t0 + 100L);
+        Native360VisibilityProbe.recordWindowProbeResult(Boolean.TRUE, t0 + 100L, t0 + 200L);
+        Native360VisibilityProbe.observeBinderTopPackage(null, t0 + 300L);
+        assertTrue(Native360VisibilityProbe.evaluateCombined("com.overdrive.app", t0 + 300L));
+
+        // Non-360 -> non-360 Binder ticks preserve floating-overlay 360 hints and probes.
+        Native360VisibilityProbe.resetForTests();
+        Native360VisibilityProbe.observeBinderTopPackage("com.autonavi.amapauto", t0);
+        Native360VisibilityProbe.recordA11yHint(true, "com.byd.avc", t0 + 100L);
+        Native360VisibilityProbe.recordWindowProbeResult(Boolean.TRUE, t0 + 100L, t0 + 200L);
+        Native360VisibilityProbe.observeBinderTopPackage("com.autonavi.amapauto", t0 + 300L);
+        assertTrue(Native360VisibilityProbe.evaluateCombined("com.autonavi.amapauto", t0 + 300L));
     }
 
     @Test
@@ -165,6 +264,8 @@ public class Native360VisibilityProbeTest {
         assertTrue(pipeline.contains("Native360VisibilityProbe.shouldSuppressForNative360("));
         assertTrue(pipeline.contains("!clusterTarget"));
         assertTrue(pipeline.contains("return \"native360\";"));
+        assertTrue(pipeline.contains(
+                "Native360VisibilityProbe.shouldHideImmediatelyForGateReason(bsGateReason)"));
 
         String api = readRepoFile(
                 "app/src/main/java/com/overdrive/app/server/StreamingApiHandler.java");
@@ -175,6 +276,10 @@ public class Native360VisibilityProbeTest {
                 "app/src/main/java/com/overdrive/app/services/KeepAliveAccessibilityService.java");
         assertTrue(a11y.contains("notifyNative360WindowState(windowPkg, event)"));
         assertTrue(a11y.contains("/api/bs/native360?active="));
+        int notifyStart = a11y.indexOf("private void notifyNative360WindowState(");
+        int notifyEnd = a11y.indexOf("private void postNative360State(", notifyStart);
+        assertTrue(notifyStart >= 0 && notifyEnd > notifyStart);
+        assertTrue(a11y.substring(notifyStart, notifyEnd).contains("isActivityWindow(pkg, cls)"));
 
         String probe = readRepoFile(
                 "app/src/main/java/com/overdrive/app/surveillance/Native360VisibilityProbe.java");
