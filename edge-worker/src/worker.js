@@ -4,6 +4,26 @@ const MAX_PING_BYTES = 2048;
 const MAX_RELEASE_BODY_CHARS = 4096;
 const COOKIE_NAME = "od_stats_token";
 
+export const LOG_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const MAX_LOG_UPLOAD_BYTES = 2 * 1024 * 1024;
+export const LOG_CHUNK_RAW_BYTES = 384 * 1024;
+export const MAX_STORED_LOGS = 300;
+export const MAX_LOGS_PER_HOUR = 60;
+export const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const CODE_CHAR_SET = new Set(CODE_ALPHABET.split(""));
+const DAEMON_KEY_RE = /^[a-z0-9._-]{1,32}$/;
+const APP_VERSION_RE = /^[A-Za-z0-9._+ -]{1,48}$/;
+const ISSUE_TAG_ALLOWLIST = new Set(["sentry", "camera", "liveview", "tunnel", "charging", "other", ""]);
+const ISSUE_LABELS_ZH = {
+  sentry: "驻车哨兵",
+  camera: "摄像头/拼接",
+  liveview: "实时监控/延迟",
+  tunnel: "内网穿透/网络",
+  charging: "充电/电量统计",
+  other: "其他/综合排查",
+  "": "未选择",
+};
+
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TAG_RE = /^[A-Za-z0-9._-]{1,64}$/;
@@ -273,7 +293,7 @@ export function parseAdminToken(request) {
   if (request.method === "GET") {
     try {
       const url = new URL(request.url);
-      if (url.pathname === "/stats") {
+      if (url.pathname === "/stats" || url.pathname === "/logs") {
         const qToken = url.searchParams.get("token");
         if (qToken && qToken.trim()) {
           return { token: qToken.trim(), source: "query" };
@@ -768,7 +788,223 @@ async function queryStatsPayload(env, daysParam, now = new Date()) {
   };
 }
 
-function renderLoginHtml(errorMessage = "") {
+export function generateLogCode(randomBytesFn) {
+  const bytes = new Uint8Array(8);
+  if (typeof randomBytesFn === "function") {
+    const provided = randomBytesFn(8);
+    for (let i = 0; i < 8; i++) bytes[i] = provided[i] & 0xff;
+  } else {
+    crypto.getRandomValues(bytes);
+  }
+  let raw = "";
+  for (let i = 0; i < 8; i++) {
+    raw += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  }
+  return `${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
+}
+
+export function normalizeLogCode(raw) {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw.trim().toUpperCase().replace(/[\s-]+/g, "");
+  if (cleaned.length !== 8) return null;
+  for (let i = 0; i < cleaned.length; i++) {
+    if (!CODE_CHAR_SET.has(cleaned[i])) return null;
+  }
+  return `${cleaned.slice(0, 4)}-${cleaned.slice(4, 8)}`;
+}
+
+export function sanitizeLogHeaders(headers) {
+  const get = (name) => {
+    if (!headers) return "";
+    if (typeof headers.get === "function") return String(headers.get(name) || "").trim();
+    const target = name.toLowerCase();
+    for (const k of Object.keys(headers)) {
+      if (k.toLowerCase() === target) return String(headers[k] || "").trim();
+    }
+    return "";
+  };
+
+  const contentTypeRaw = get("Content-Type").toLowerCase();
+  const rawKind = get("X-Overdrive-Kind").toLowerCase();
+  let kind = rawKind === "bundle" || rawKind === "single" ? rawKind : "";
+  if (!kind) {
+    kind = contentTypeRaw.includes("application/zip") ? "bundle" : "single";
+  }
+
+  let daemon = get("X-Overdrive-Daemon").toLowerCase();
+  if (!daemon) daemon = kind === "bundle" ? "all" : "unknown";
+  if (!DAEMON_KEY_RE.test(daemon)) daemon = kind === "bundle" ? "all" : "unknown";
+
+  let appVersion = get("X-Overdrive-Version");
+  if (!APP_VERSION_RE.test(appVersion)) {
+    appVersion = appVersion.replace(/[^A-Za-z0-9._+ -]/g, "").slice(0, 48).trim();
+  }
+
+  let dilinkGen = get("X-Overdrive-Dilink").toLowerCase();
+  if (!DILINK_ALLOWLIST.has(dilinkGen)) dilinkGen = "";
+
+  let vehicleModel = get("X-Overdrive-Model").toLowerCase();
+  if (!MODEL_RE.test(vehicleModel)) vehicleModel = "";
+
+  let androidSdk = 0;
+  const sdkRaw = get("X-Overdrive-Sdk");
+  if (sdkRaw) {
+    const parsed = Number(sdkRaw);
+    if (Number.isFinite(parsed) && Math.trunc(parsed) > 0) {
+      androidSdk = Math.min(60, Math.max(21, Math.trunc(parsed)));
+    }
+  }
+
+  let issueTag = get("X-Overdrive-Issue").toLowerCase();
+  if (!ISSUE_TAG_ALLOWLIST.has(issueTag)) issueTag = "";
+
+  let encoding = get("X-Overdrive-Encoding").toLowerCase();
+  if (encoding !== "gzip") encoding = "";
+
+  const contentType =
+    kind === "bundle"
+      ? "application/zip"
+      : encoding === "gzip"
+        ? "application/octet-stream"
+        : "text/plain; charset=utf-8";
+
+  return {
+    kind,
+    daemon,
+    appVersion,
+    dilinkGen,
+    vehicleModel,
+    androidSdk,
+    issueTag,
+    encoding,
+    contentType,
+  };
+}
+
+export function bytesToBase64(uint8) {
+  const bytes = uint8 instanceof Uint8Array ? uint8 : new Uint8Array(uint8);
+  const blockSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += blockSize) {
+    const slice = bytes.subarray(i, Math.min(i + blockSize, bytes.length));
+    binary += String.fromCharCode.apply(null, slice);
+  }
+  return btoa(binary);
+}
+
+export function base64ToBytes(b64) {
+  const binary = atob(String(b64 || ""));
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+export function validateLogPayload(bytes, kind, encoding, contentType = "") {
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
+  if (arr.byteLength === 0) {
+    return { ok: false, status: 400, error: "Empty log payload" };
+  }
+  if (arr.byteLength > MAX_LOG_UPLOAD_BYTES) {
+    return { ok: false, status: 413, error: "Log payload exceeds 2 MiB limit" };
+  }
+  const ct = String(contentType || "").toLowerCase();
+  if (kind === "bundle" || ct.includes("application/zip")) {
+    const isZip =
+      arr.byteLength >= 4 &&
+      arr[0] === 0x50 &&
+      arr[1] === 0x4b &&
+      arr[2] === 0x03 &&
+      arr[3] === 0x04;
+    if (!isZip) {
+      return { ok: false, status: 400, error: "Invalid ZIP bundle header" };
+    }
+  } else if (encoding === "gzip") {
+    const isGzip = arr.byteLength >= 2 && arr[0] === 0x1f && arr[1] === 0x8b;
+    if (!isGzip) {
+      return { ok: false, status: 400, error: "Invalid GZIP header" };
+    }
+  }
+  return { ok: true };
+}
+
+async function pruneExpiredLogs(db, nowMs) {
+  if (!db) return;
+  try {
+    await db
+      .prepare(
+        "DELETE FROM support_log_chunks WHERE code IN (SELECT code FROM support_logs WHERE expires_at <= ?1)",
+      )
+      .bind(nowMs)
+      .run();
+    await db.prepare("DELETE FROM support_logs WHERE expires_at <= ?1").bind(nowMs).run();
+  } catch {
+    // Best-effort cleanup
+  }
+}
+
+async function enforceStoredLogCap(db) {
+  if (!db) return;
+  try {
+    const row = await db.prepare("SELECT COUNT(*) AS c FROM support_logs").bind().first();
+    const total = Number(row?.c || 0);
+    if (total <= MAX_STORED_LOGS) return;
+    const excess = total - MAX_STORED_LOGS;
+    const oldest = await db
+      .prepare("SELECT code FROM support_logs ORDER BY created_at ASC LIMIT ?1")
+      .bind(excess)
+      .all();
+    for (const item of oldest?.results || []) {
+      if (!item?.code) continue;
+      await db.prepare("DELETE FROM support_log_chunks WHERE code = ?1").bind(item.code).run();
+      await db.prepare("DELETE FROM support_logs WHERE code = ?1").bind(item.code).run();
+    }
+  } catch {
+    // Best-effort cap enforcement
+  }
+}
+
+function formatSupportLogRow(row) {
+  const vehicleKey = row.vehicle_model || "";
+  const dilinkKey = row.dilink_gen || "";
+  const issueKey = row.issue_tag || "";
+  const sdkNum = Number(row.android_sdk || 0);
+  return {
+    code: row.code,
+    kind: row.kind || "bundle",
+    daemon: row.daemon || "all",
+    appVersion: row.app_version || "",
+    dilinkGen: dilinkKey,
+    dilinkLabel: dilinkKey ? DILINK_LABELS_ZH[dilinkKey] || dilinkKey : "—",
+    vehicleModel: vehicleKey,
+    vehicleLabel: vehicleKey ? VEHICLE_LABELS_ZH[vehicleKey] || vehicleKey : "—",
+    androidSdk: sdkNum,
+    androidLabel: sdkNum > 0 ? ANDROID_SDK_LABELS[sdkNum] || `API ${sdkNum}` : "—",
+    issueTag: issueKey,
+    issueLabel: ISSUE_LABELS_ZH[issueKey] || issueKey || "未选择",
+    contentType: row.content_type || "application/zip",
+    contentEncoding: row.content_encoding || "",
+    byteSize: Number(row.byte_size || 0),
+    chunkCount: Number(row.chunk_count || 0),
+    createdAt: Number(row.created_at || 0),
+    expiresAt: Number(row.expires_at || 0),
+  };
+}
+
+function safeNextPath(rawNext) {
+  return rawNext === "/logs" ? "/logs" : "/stats";
+}
+
+function renderLoginHtml(errorMessage = "", nextPath = "/stats") {
+  const target = safeNextPath(nextPath);
+  const titleText = target === "/logs" ? "OverDrive 诊断日志 — 登录" : "OverDrive 装车统计 — 登录";
+  const headingText = target === "/logs" ? "OverDrive 诊断日志管理" : "OverDrive 装车统计看板";
+  const descText =
+    target === "/logs"
+      ? "请输入管理员访问令牌（ADMIN_TOKEN）以检索和下载脱敏诊断包。"
+      : "请输入管理员访问令牌（ADMIN_TOKEN）以查看聚合统计数据。";
+  const btnText = target === "/logs" ? "登录日志台" : "登录看板";
   const errBanner = errorMessage
     ? `<div class="err">${errorMessage}</div>`
     : "";
@@ -778,7 +1014,7 @@ function renderLoginHtml(errorMessage = "") {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex,nofollow" />
-  <title>OverDrive 装车统计 — 登录</title>
+  <title>${titleText}</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -819,12 +1055,244 @@ function renderLoginHtml(errorMessage = "") {
 </head>
 <body>
   <form class="box" method="POST" action="/stats/login">
-    <h1>OverDrive 装车统计看板</h1>
-    <p>请输入管理员访问令牌（ADMIN_TOKEN）以查看聚合统计数据。</p>
+    <h1>${headingText}</h1>
+    <p>${descText}</p>
     ${errBanner}
+    <input type="hidden" name="next" value="${target}" />
     <input type="password" name="token" placeholder="粘贴 ADMIN_TOKEN" autocomplete="current-password" required autofocus />
-    <button type="submit">登录看板</button>
+    <button type="submit">${btnText}</button>
   </form>
+</body>
+</html>`;
+}
+
+export function renderLogsHtml() {
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>OverDrive 诊断日志管理</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f6f8; --card: #ffffff; --text: #111827; --muted: #6b7280;
+      --border: #e5e7eb; --primary: #00876c; --accent: #3b82f6; --danger: #dc2626;
+      --code-bg: #eef2f6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1116; --card: #131c24; --text: #f3f4f6; --muted: #9ca3af;
+        --border: #23303d; --primary: #10b981; --accent: #60a5fa; --danger: #f87171;
+        --code-bg: #1c2834;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px 16px 40px; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      margin-bottom: 18px;
+    }
+    h1 { margin: 0; font-size: 22px; }
+    .sub { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      padding: 7px 13px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 13px; cursor: pointer;
+      text-decoration: none; display: inline-flex; align-items: center;
+    }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+    .btn-danger { color: var(--danger); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 16px 18px; margin-bottom: 16px;
+    }
+    .search-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .search-row input {
+      flex: 1; min-width: 200px; padding: 9px 12px; border-radius: 9px;
+      border: 1px solid var(--border); background: transparent; color: var(--text);
+      font-size: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: 0.06em; text-transform: uppercase;
+    }
+    .msg { margin-top: 10px; font-size: 13px; color: var(--muted); min-height: 18px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { font-size: 12px; color: var(--muted); font-weight: 600; }
+    tr:last-child td { border-bottom: 0; }
+    .code-pill {
+      display: inline-block; padding: 3px 8px; border-radius: 7px;
+      background: var(--code-bg); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700; letter-spacing: 0.05em;
+    }
+    .empty { font-size: 13px; color: var(--muted); padding: 20px 0; text-align: center; }
+    footer {
+      margin-top: 18px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--card); font-size: 12px; color: var(--muted);
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>OverDrive 诊断日志管理</h1>
+        <p class="sub" id="metaLine">7 天自动过期 · 仅管理员可检索下载</p>
+      </div>
+      <div class="actions">
+        <a class="btn" href="/stats">装车统计</a>
+        <button class="btn" type="button" onclick="loadLogs()">刷新列表</button>
+        <form method="POST" action="/stats/logout" style="margin:0">
+          <button class="btn" type="submit">退出登录</button>
+        </form>
+      </div>
+    </header>
+
+    <section class="card">
+      <form class="search-row" onsubmit="event.preventDefault(); lookupAndDownload(false);">
+        <input id="codeInput" type="text" placeholder="输入或粘贴 8 位提取码，如 7F3K-9QX2" maxlength="16" />
+        <button class="btn btn-primary" type="submit">检索</button>
+        <button class="btn" type="button" onclick="lookupAndDownload(true)">直接下载</button>
+        <button class="btn" type="button" onclick="document.getElementById('codeInput').value=''; loadLogs();">显示全部</button>
+      </form>
+      <div class="msg" id="msgLine">支持大小写与无连字符粘贴（如 7f3k9qx2）。</div>
+    </section>
+
+    <section class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>提取码</th>
+              <th>类型 / 进程</th>
+              <th>现象标签</th>
+              <th>车型</th>
+              <th>DiLink / 系统</th>
+              <th>版本</th>
+              <th>大小</th>
+              <th>上传时间 (UTC+8)</th>
+              <th>剩余有效</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="logsBody">
+            <tr><td colspan="10" class="empty">正在加载…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      <span>零 IP 存储 · 端侧已脱敏 · D1 分片自动过期销毁</span>
+      <span>overdrive.komes2018.cloud</span>
+    </footer>
+  </div>
+
+  <script>
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+    function fmtSize(n) {
+      n = Number(n || 0);
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+      return (n / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+    function fmtTime(ms) {
+      if (!ms) return '—';
+      var pad = function (v) { return String(v).padStart(2, '0'); };
+      var bj = new Date(Number(ms) + 8 * 3600 * 1000);
+      return bj.getUTCFullYear() + '-' + pad(bj.getUTCMonth() + 1) + '-' + pad(bj.getUTCDate()) +
+        ' ' + pad(bj.getUTCHours()) + ':' + pad(bj.getUTCMinutes());
+    }
+    function fmtRemain(expMs) {
+      var diff = Number(expMs || 0) - Date.now();
+      if (diff <= 0) return '即将过期';
+      var hours = Math.floor(diff / 3600000);
+      if (hours >= 24) return Math.floor(hours / 24) + ' 天 ' + (hours % 24) + ' 小时';
+      if (hours >= 1) return hours + ' 小时';
+      return Math.max(1, Math.floor(diff / 60000)) + ' 分钟';
+    }
+    function renderRows(logs) {
+      var tbody = document.getElementById('logsBody');
+      if (!logs || !logs.length) {
+        tbody.innerHTML = '<tr><td colspan="10" class="empty">暂无匹配的诊断包</td></tr>';
+        return;
+      }
+      tbody.innerHTML = logs.map(function (r) {
+        var kindText = r.kind === 'bundle' ? '整包 ZIP' : ('单日志 · ' + r.daemon);
+        return '<tr>' +
+          '<td><span class="code-pill">' + esc(r.code) + '</span></td>' +
+          '<td>' + esc(kindText) + '</td>' +
+          '<td>' + esc(r.issueLabel || '未选择') + '</td>' +
+          '<td>' + esc(r.vehicleLabel || '—') + '</td>' +
+          '<td>' + esc((r.dilinkLabel || '—') + (r.androidSdk ? ' / API ' + r.androidSdk : '')) + '</td>' +
+          '<td>' + esc(r.appVersion || '—') + '</td>' +
+          '<td>' + esc(fmtSize(r.byteSize)) + '</td>' +
+          '<td>' + esc(fmtTime(r.createdAt)) + '</td>' +
+          '<td>' + esc(fmtRemain(r.expiresAt)) + '</td>' +
+          '<td>' +
+            '<a class="btn btn-primary btn-sm" href="/api/logs/' + encodeURIComponent(r.code) + '/download">下载</a> ' +
+            '<button class="btn btn-danger btn-sm" type="button" onclick="deleteLog(\\'' + esc(r.code) + '\\')">删除</button>' +
+          '</td>' +
+        '</tr>';
+      }).join('');
+    }
+    async function loadLogs(code) {
+      var url = code ? '/api/logs?code=' + encodeURIComponent(code) : '/api/logs';
+      var resp = await fetch(url, { cache: 'no-store' });
+      if (resp.status === 401) { location.reload(); return; }
+      var data = await resp.json();
+      if (!resp.ok) {
+        document.getElementById('msgLine').textContent = data.error || ('查询失败 HTTP ' + resp.status);
+        renderRows([]);
+        return;
+      }
+      document.getElementById('metaLine').textContent = '共 ' + (data.logs ? data.logs.length : 0) + ' 条有效记录 · 7 天自动过期';
+      document.getElementById('msgLine').textContent = code ? ('已筛选提取码：' + (data.logs[0]?.code || code)) : '显示最近上传的有效诊断包。';
+      renderRows(data.logs || []);
+    }
+    async function lookupAndDownload(directDownload) {
+      var raw = document.getElementById('codeInput').value.trim();
+      if (!raw) { loadLogs(); return; }
+      var resp = await fetch('/api/logs?code=' + encodeURIComponent(raw), { cache: 'no-store' });
+      if (resp.status === 401) { location.reload(); return; }
+      var data = await resp.json();
+      if (!resp.ok) {
+        document.getElementById('msgLine').textContent = data.error || '提取码格式无效';
+        renderRows([]);
+        return;
+      }
+      var logs = data.logs || [];
+      renderRows(logs);
+      if (!logs.length) {
+        document.getElementById('msgLine').textContent = '未找到该提取码（可能已过期或已删除）。';
+        return;
+      }
+      document.getElementById('msgLine').textContent = '已找到：' + logs[0].code;
+      if (directDownload) {
+        location.href = '/api/logs/' + encodeURIComponent(logs[0].code) + '/download';
+      }
+    }
+    async function deleteLog(code) {
+      if (!confirm('确认删除诊断包 ' + code + ' ？')) return;
+      var resp = await fetch('/api/logs/' + encodeURIComponent(code), { method: 'DELETE', cache: 'no-store' });
+      if (resp.status === 401) { location.reload(); return; }
+      var data = await resp.json();
+      document.getElementById('msgLine').textContent = data.ok ? ('已删除 ' + code) : (data.error || '删除失败');
+      loadLogs();
+    }
+    loadLogs();
+  </script>
 </body>
 </html>`;
 }
@@ -913,6 +1381,7 @@ export function renderDashboardHtml() {
         <button class="btn" data-days="7" onclick="setDays(7)">近 7 天</button>
         <button class="btn active" data-days="30" onclick="setDays(30)">近 30 天</button>
         <button class="btn" data-days="90" onclick="setDays(90)">近 90 天</button>
+        <a class="btn" href="/logs" style="text-decoration:none">诊断日志</a>
         <button class="btn" onclick="loadStats()">刷新</button>
         <form method="POST" action="/stats/logout" style="margin:0">
           <button class="btn" type="submit">退出登录</button>
@@ -1130,8 +1599,136 @@ export default {
         ok: true,
         service: "overdrive-edge",
         repo,
-        endpoints: ["/ping", "/releases", "/releases/latest", "/releases/tags/:tag", "/stats"],
+        endpoints: ["/ping", "/releases", "/releases/latest", "/releases/tags/:tag", "/logs/upload", "/logs", "/api/logs", "/stats"],
       });
+    }
+
+    if ((path === "/logs/upload" || path === "/upload") && method === "POST") {
+      if (!env.DB) {
+        return jsonResponse({ error: "D1 binding missing" }, 500, { "Cache-Control": "no-store" });
+      }
+      const contentLength = Number(request.headers.get("Content-Length") || "0");
+      if (Number.isFinite(contentLength) && contentLength > MAX_LOG_UPLOAD_BYTES) {
+        return jsonResponse({ error: "Log payload exceeds 2 MiB limit" }, 413, {
+          "Cache-Control": "no-store",
+        });
+      }
+      const meta = sanitizeLogHeaders(request.headers);
+      const rawBuf = await request.arrayBuffer();
+      const bytes = new Uint8Array(rawBuf);
+      const check = validateLogPayload(
+        bytes,
+        meta.kind,
+        meta.encoding,
+        request.headers.get("Content-Type") || "",
+      );
+      if (!check.ok) {
+        return jsonResponse({ error: check.error }, check.status, {
+          "Cache-Control": "no-store",
+        });
+      }
+
+      const nowMs = Date.now();
+      await pruneExpiredLogs(env.DB, nowMs);
+
+      const hourAgo = nowMs - 3600 * 1000;
+      const rateRow = await env.DB
+        .prepare("SELECT COUNT(*) AS c FROM support_logs WHERE created_at >= ?1")
+        .bind(hourAgo)
+        .first();
+      if (Number(rateRow?.c || 0) >= MAX_LOGS_PER_HOUR) {
+        return jsonResponse({ error: "Upload rate limit reached, please try again later" }, 429, {
+          "Cache-Control": "no-store",
+        });
+      }
+
+      const expiresAt = nowMs + LOG_TTL_MS;
+      const chunks = [];
+      for (let off = 0; off < bytes.byteLength; off += LOG_CHUNK_RAW_BYTES) {
+        chunks.push(bytesToBase64(bytes.subarray(off, Math.min(off + LOG_CHUNK_RAW_BYTES, bytes.byteLength))));
+      }
+
+      let code = "";
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const candidate = generateLogCode();
+        const existing = await env.DB
+          .prepare("SELECT code FROM support_logs WHERE code = ?1")
+          .bind(candidate)
+          .first();
+        if (!existing) {
+          code = candidate;
+          break;
+        }
+      }
+      if (!code) {
+        return jsonResponse({ error: "Could not allocate retrieval code" }, 503, {
+          "Cache-Control": "no-store",
+        });
+      }
+
+      await env.DB
+        .prepare(
+          `INSERT INTO support_logs
+            (code, kind, daemon, app_version, dilink_gen, vehicle_model, android_sdk, issue_tag,
+             content_type, content_encoding, byte_size, chunk_count, created_at, expires_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
+        )
+        .bind(
+          code,
+          meta.kind,
+          meta.daemon,
+          meta.appVersion,
+          meta.dilinkGen,
+          meta.vehicleModel,
+          meta.androidSdk,
+          meta.issueTag,
+          meta.contentType,
+          meta.encoding,
+          bytes.byteLength,
+          chunks.length,
+          nowMs,
+          expiresAt,
+        )
+        .run();
+
+      try {
+        for (let i = 0; i < chunks.length; i++) {
+          await env.DB
+            .prepare(
+              "INSERT INTO support_log_chunks (code, chunk_index, data_b64) VALUES (?1, ?2, ?3)",
+            )
+            .bind(code, i, chunks[i])
+            .run();
+        }
+      } catch {
+        await env.DB.prepare("DELETE FROM support_log_chunks WHERE code = ?1").bind(code).run();
+        await env.DB.prepare("DELETE FROM support_logs WHERE code = ?1").bind(code).run();
+        return jsonResponse({ error: "Failed to persist log chunks" }, 500, {
+          "Cache-Control": "no-store",
+        });
+      }
+
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(enforceStoredLogCap(env.DB));
+      } else {
+        await enforceStoredLogCap(env.DB);
+      }
+
+      return jsonResponse(
+        {
+          ok: true,
+          code,
+          kind: meta.kind,
+          daemon: meta.daemon,
+          size: bytes.byteLength,
+          expiresAt,
+        },
+        200,
+        {
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+        },
+      );
     }
 
     if (path === "/ping") {
@@ -1314,10 +1911,12 @@ export default {
       const adminToken = typeof env.ADMIN_TOKEN === "string" ? env.ADMIN_TOKEN.trim() : "";
       const contentType = (request.headers.get("Content-Type") || "").toLowerCase();
       let candidate = "";
+      let nextPath = "/stats";
       if (contentType.includes("application/json")) {
         try {
           const parsed = await request.json();
           candidate = typeof parsed?.token === "string" ? parsed.token.trim() : "";
+          nextPath = safeNextPath(typeof parsed?.next === "string" ? parsed.next.trim() : "");
         } catch {
           candidate = "";
         }
@@ -1325,12 +1924,13 @@ export default {
         const text = await request.text();
         const params = new URLSearchParams(text);
         candidate = (params.get("token") || "").trim();
+        nextPath = safeNextPath((params.get("next") || "").trim());
       }
       if (!adminToken || !constantTimeEqual(candidate, adminToken)) {
         if (contentType.includes("application/json")) {
           return jsonResponse({ error: "Unauthorized" }, 401, { "Cache-Control": "no-store" });
         }
-        return new Response(renderLoginHtml("访问令牌错误，请重试。"), {
+        return new Response(renderLoginHtml("访问令牌错误，请重试。", nextPath), {
           status: 401,
           headers: {
             "Content-Type": "text/html; charset=utf-8",
@@ -1341,7 +1941,7 @@ export default {
       }
       const cookie = buildAuthCookie(candidate);
       if (contentType.includes("application/json")) {
-        return jsonResponse({ ok: true }, 200, {
+        return jsonResponse({ ok: true, next: nextPath }, 200, {
           "Set-Cookie": cookie,
           "Cache-Control": "no-store",
         });
@@ -1349,7 +1949,7 @@ export default {
       return new Response(null, {
         status: 302,
         headers: {
-          Location: "/stats",
+          Location: nextPath,
           "Set-Cookie": cookie,
           "Cache-Control": "no-store",
         },
@@ -1426,6 +2026,218 @@ export default {
         200,
         { "Cache-Control": "no-store" },
       );
+    }
+
+    if (path === "/api/logs" && method === "GET") {
+      const auth = await handleStatsAuth(request, env);
+      if (!auth.authorized) {
+        return jsonResponse({ error: auth.reason }, auth.status, {
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+        });
+      }
+      if (!env.DB) {
+        return jsonResponse({ error: "D1 binding missing" }, 500, { "Cache-Control": "no-store" });
+      }
+      const nowMs = Date.now();
+      await pruneExpiredLogs(env.DB, nowMs);
+      const qCode = url.searchParams.get("code");
+      if (qCode !== null && qCode.trim() !== "") {
+        const norm = normalizeLogCode(qCode);
+        if (!norm) {
+          return jsonResponse({ error: "Invalid retrieval code format" }, 400, {
+            "Cache-Control": "no-store",
+          });
+        }
+        const row = await env.DB
+          .prepare("SELECT * FROM support_logs WHERE code = ?1 AND expires_at > ?2")
+          .bind(norm, nowMs)
+          .first();
+        return jsonResponse(
+          { ok: true, logs: row ? [formatSupportLogRow(row)] : [] },
+          200,
+          {
+            "Cache-Control": "no-store",
+            "X-Robots-Tag": "noindex, nofollow",
+            "Referrer-Policy": "no-referrer",
+          },
+        );
+      }
+      const res = await env.DB
+        .prepare("SELECT * FROM support_logs WHERE expires_at > ?1 ORDER BY created_at DESC LIMIT 100")
+        .bind(nowMs)
+        .all();
+      return jsonResponse(
+        { ok: true, logs: (res?.results || []).map(formatSupportLogRow) },
+        200,
+        {
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+          "Referrer-Policy": "no-referrer",
+        },
+      );
+    }
+
+    if (path.startsWith("/api/logs/") && path.endsWith("/download") && method === "GET") {
+      const auth = await handleStatsAuth(request, env);
+      if (!auth.authorized) {
+        return jsonResponse({ error: auth.reason }, auth.status, {
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+        });
+      }
+      if (!env.DB) {
+        return jsonResponse({ error: "D1 binding missing" }, 500, { "Cache-Control": "no-store" });
+      }
+      let rawCode = "";
+      try {
+        rawCode = decodeURIComponent(path.slice("/api/logs/".length, -"/download".length));
+      } catch {
+        return jsonResponse({ error: "Invalid retrieval code encoding" }, 400, {
+          "Cache-Control": "no-store",
+        });
+      }
+      const code = normalizeLogCode(rawCode);
+      if (!code) {
+        return jsonResponse({ error: "Invalid retrieval code format" }, 400, {
+          "Cache-Control": "no-store",
+        });
+      }
+      const nowMs = Date.now();
+      await pruneExpiredLogs(env.DB, nowMs);
+      const row = await env.DB
+        .prepare("SELECT * FROM support_logs WHERE code = ?1 AND expires_at > ?2")
+        .bind(code, nowMs)
+        .first();
+      if (!row) {
+        return jsonResponse({ error: "Log not found or expired" }, 404, {
+          "Cache-Control": "no-store",
+        });
+      }
+      const chunksRes = await env.DB
+        .prepare("SELECT chunk_index, data_b64 FROM support_log_chunks WHERE code = ?1 ORDER BY chunk_index ASC")
+        .bind(code)
+        .all();
+      const parts = (chunksRes?.results || []).map((c) => base64ToBytes(c.data_b64));
+      let totalLen = 0;
+      for (const p of parts) totalLen += p.byteLength;
+      const rawBytes = new Uint8Array(totalLen);
+      let pos = 0;
+      for (const p of parts) {
+        rawBytes.set(p, pos);
+        pos += p.byteLength;
+      }
+
+      const commonHeaders = {
+        "Cache-Control": "no-store",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Referrer-Policy": "no-referrer",
+      };
+      if ((row.kind || "bundle") === "bundle") {
+        return new Response(rawBytes, {
+          status: 200,
+          headers: {
+            ...commonHeaders,
+            "Content-Type": "application/zip",
+            "Content-Disposition": `attachment; filename="overdrive-diag-${code}.zip"`,
+          },
+        });
+      }
+      const safeDaemon = String(row.daemon || "daemon").replace(/[^a-z0-9._-]/gi, "_");
+      if (row.content_encoding === "gzip") {
+        const decompressedStream = new Response(rawBytes).body.pipeThrough(
+          new DecompressionStream("gzip"),
+        );
+        return new Response(decompressedStream, {
+          status: 200,
+          headers: {
+            ...commonHeaders,
+            "Content-Type": "text/plain; charset=utf-8",
+            "Content-Disposition": `attachment; filename="overdrive-${safeDaemon}-${code}.txt"`,
+          },
+        });
+      }
+      return new Response(rawBytes, {
+        status: 200,
+        headers: {
+          ...commonHeaders,
+          "Content-Type": "text/plain; charset=utf-8",
+          "Content-Disposition": `attachment; filename="overdrive-${safeDaemon}-${code}.txt"`,
+        },
+      });
+    }
+
+    if (path.startsWith("/api/logs/") && method === "DELETE") {
+      const auth = await handleStatsAuth(request, env);
+      if (!auth.authorized) {
+        return jsonResponse({ error: auth.reason }, auth.status, {
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+        });
+      }
+      if (!env.DB) {
+        return jsonResponse({ error: "D1 binding missing" }, 500, { "Cache-Control": "no-store" });
+      }
+      let rawCode = "";
+      try {
+        rawCode = decodeURIComponent(path.slice("/api/logs/".length));
+      } catch {
+        return jsonResponse({ error: "Invalid retrieval code encoding" }, 400, {
+          "Cache-Control": "no-store",
+        });
+      }
+      const code = normalizeLogCode(rawCode);
+      if (!code) {
+        return jsonResponse({ error: "Invalid retrieval code format" }, 400, {
+          "Cache-Control": "no-store",
+        });
+      }
+      const existing = await env.DB
+        .prepare("SELECT code FROM support_logs WHERE code = ?1")
+        .bind(code)
+        .first();
+      await env.DB.prepare("DELETE FROM support_log_chunks WHERE code = ?1").bind(code).run();
+      await env.DB.prepare("DELETE FROM support_logs WHERE code = ?1").bind(code).run();
+      return jsonResponse(
+        { ok: true, code, deleted: Boolean(existing) },
+        200,
+        { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" },
+      );
+    }
+
+    if (path === "/logs" && method === "GET") {
+      const auth = await handleStatsAuth(request, env);
+      if (!auth.authorized) {
+        return new Response(renderLoginHtml("", "/logs"), {
+          status: auth.status,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Robots-Tag": "noindex, nofollow",
+            "Referrer-Policy": "no-referrer",
+          },
+        });
+      }
+      if (auth.source === "query") {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: "/logs",
+            "Set-Cookie": buildAuthCookie(auth.token),
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+          },
+        });
+      }
+      return new Response(renderLogsHtml(), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+          "Referrer-Policy": "no-referrer",
+        },
+      });
     }
 
     if (path === "/api/stats" && method === "GET") {

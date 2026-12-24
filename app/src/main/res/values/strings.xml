@@ -922,10 +922,23 @@
     <string name="logs_uploading_title">Uploading log…</string>
     <string name="logs_uploading_subtitle">Redacting secrets and sending securely</string>
     <string name="logs_uploaded_title">Log uploaded</string>
-    <string name="logs_uploaded_instructions">Share this code with us, along with a note on what you were doing when it broke. Post it on GitHub Issues — link is on the About screen.</string>
-    <string name="logs_uploaded_privacy">Secrets redacted · the log auto-expires</string>
+    <string name="logs_uploaded_instructions">Send this code via Xiaohongshu DM or GitHub Issues, along with a note on what happened.</string>
+    <string name="logs_uploaded_privacy">Secrets redacted · auto-expires in 7 days</string>
     <string name="logs_copy_code">Copy code</string>
     <string name="logs_done">Done</string>
+    <string name="diagnostics_upload_bundle_title">One-tap upload diagnostic logs</string>
+    <string name="diagnostics_upload_bundle_subtitle">Packs redacted daemon logs and device summary into one ZIP and returns an 8-character code</string>
+    <string name="logs_bundle_dialog_title">Upload diagnostic bundle</string>
+    <string name="logs_bundle_dialog_desc">Redacts tokens, webhooks, VIN, coordinates, IPs, and phone numbers, compresses all logs with device metadata, and returns a short retrieval code.</string>
+    <string name="logs_bundle_issue_label">Issue category (optional)</string>
+    <string name="logs_bundle_issue_sentry">Parked sentry</string>
+    <string name="logs_bundle_issue_camera">Camera / stitch</string>
+    <string name="logs_bundle_issue_liveview">Live view / latency</string>
+    <string name="logs_bundle_issue_tunnel">Tunnel / network</string>
+    <string name="logs_bundle_issue_charging">Charging / energy stats</string>
+    <string name="logs_bundle_issue_other">Other / general</string>
+    <string name="logs_bundle_confirm_upload">Pack &amp; upload</string>
+    <string name="logs_bundle_uploading_subtitle">Redacting, compressing all logs, and uploading securely</string>
     <string name="placeholder_dash">—</string>
     <string name="errors_network">Network error</string>
 

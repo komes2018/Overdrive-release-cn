@@ -3223,18 +3223,20 @@
     },
     "logs": {
         "section_title": "Diagnostics",
-        "section_sub": "Hit a bug? Send a daemon's log here — you'll get a short code, then share it with us on GitHub Issues and tell us what went wrong.",
+        "section_sub": "Hit a bug? Tap Upload all logs to pack redacted daemon logs with device info and get an 8-character retrieval code to share via Xiaohongshu DM or GitHub Issues.",
         "send": "Send",
         "download": "Download",
         "download_all": "Download all",
+        "upload_all": "Upload all logs",
         "downloading": "Downloading…",
         "download_started": "Download started",
         "download_failed": "Download failed",
         "uploading": "Uploading…",
         "upload_failed": "Upload failed",
         "uploaded_title": "Log uploaded",
-        "uploaded_body": "Share this code with the maintainer, along with what you were doing when it broke:",
-        "uploaded_where": "Post it on GitHub Issues:",
+        "uploaded_body": "Share this 8-character code with the maintainer and briefly describe the issue:",
+        "uploaded_where": "Send via Xiaohongshu DM or GitHub Issues:",
+        "uploaded_privacy": "Secrets redacted · auto-expires in 7 days",
         "copy_code": "Copy code"
     },
     "vehicle": {

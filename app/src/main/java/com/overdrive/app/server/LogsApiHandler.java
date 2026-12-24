@@ -39,6 +39,10 @@ public class LogsApiHandler {
             handleAvailable(out);
             return true;
         }
+        if (path.startsWith("/api/logs/upload-bundle") && method.equals("POST")) {
+            handleUploadBundle(path, body, out);
+            return true;
+        }
         if (path.startsWith("/api/logs/upload") && method.equals("POST")) {
             handleUpload(path, out);
             return true;
@@ -57,7 +61,9 @@ public class LogsApiHandler {
     private static void handleAvailable(OutputStream out) throws Exception {
         JSONObject r = new JSONObject();
         try {
-            r.put("available", LogUploader.isUploadConfigured());
+            boolean uploadConfigured = LogUploader.isUploadConfigured();
+            r.put("available", uploadConfigured);
+            r.put("bundleUploadAvailable", uploadConfigured);
             // Daemon log files are written only in debug and LOG_CAPTURE (braveheart) builds.
             r.put("downloadAvailable", com.overdrive.app.BuildConfig.DEBUG || com.overdrive.app.BuildConfig.LOG_CAPTURE);
             JSONArray arr = new JSONArray();
@@ -133,6 +139,37 @@ public class LogsApiHandler {
                 out, "application/zip", "overdrive-logs-" + date + ".zip");
         out.write(bytes.toByteArray());
         out.flush();
+    }
+
+    private static void handleUploadBundle(String path, String body, OutputStream out) throws Exception {
+        if (CameraDaemon.isPublicMode()) {
+            HttpResponse.sendJsonError(out, Messages.get("errors.update_disabled_in_public_mode"));
+            return;
+        }
+        if (!LogUploader.isUploadConfigured()) {
+            HttpResponse.sendJsonError(out, Messages.get("errors.logs_upload_unavailable"));
+            return;
+        }
+        String issue = queryParam(path, "issue");
+        if ((issue == null || issue.trim().isEmpty()) && body != null && !body.trim().isEmpty()) {
+            try {
+                issue = new JSONObject(body).optString("issue", "");
+            } catch (Exception ignored) {}
+        }
+        String version = AppUpdater.getDisplayVersionFromFile();
+        LogUploader.Result res = LogUploader.uploadBundle(issue, version);
+        if (res.ok) {
+            JSONObject r = new JSONObject();
+            r.put("code", res.code);
+            r.put("daemon", "all");
+            r.put("kind", "bundle");
+            r.put("sizeBytes", res.sizeBytes);
+            r.put("daemonCount", res.daemonCount);
+            r.put("expiresAt", res.expiresAt);
+            HttpResponse.sendJson(out, r.toString());
+        } else {
+            HttpResponse.sendJsonError(out, res.error != null ? res.error : "upload failed");
+        }
     }
 
     private static void handleUpload(String path, OutputStream out) throws Exception {

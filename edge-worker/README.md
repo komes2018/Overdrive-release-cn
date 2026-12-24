@@ -11,6 +11,10 @@
    - 预留 `R2_PUBLIC_BASE_URL` 环境变量钩子，后续开通 Cloudflare R2 后可零改代码将 `.apk` 下载地址切至自有域名直出。
 3. **私有统计看板（`GET /stats`、`GET /api/stats`）**
    - 仅限管理员持有 `ADMIN_TOKEN` Secret 登录查看，展示 DAU / WAU / MAU、累计去重装车数、版本分布、DiLink 代际分布、车型分布与 Android 系统分布。
+4. **诊断日志包收集与管理（`POST /logs/upload`、`GET /logs`、`GET /api/logs`、`GET /api/logs/:code/download`、`DELETE /api/logs/:code`）**
+   - 车机端上传端侧已脱敏的 `.zip` 诊断包（或 gzip 单日志），Worker 按 384 KiB 分片存入 D1，返回 `XXXX-XXXX` 8 位短提取码（去易混字符）。
+   - 硬上限 2 MiB、小时全局写入限流 60 条、最多保留 300 条、**7 天自动过期销毁**；不采集或存储客户端 IP / UA / 设备 ID。
+   - `/logs` 与 `/api/logs*` 复用 `ADMIN_TOKEN` 鉴权，仅管理员可按提取码检索、下载或删除。
 
 ## 本地测试
 

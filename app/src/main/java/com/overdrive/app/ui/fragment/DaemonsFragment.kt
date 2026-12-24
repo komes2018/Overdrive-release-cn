@@ -757,9 +757,9 @@ class DaemonsFragment : Fragment() {
                 put("command", "UPLOAD_LOG")
                 put("daemon", daemonKey)
             }
-            // 35s > LogUploader worst case (proxy 12s + direct-retry 12s = 24s)
+            // 45s > LogUploader worst case (proxy 18s + direct-retry 18s = 36s)
             // so the IPC read never races a still-running upload.
-            val resp = com.overdrive.app.server.DaemonIpcClient.send(req, 35_000)
+            val resp = com.overdrive.app.server.DaemonIpcClient.send(req, 45_000)
             activity?.runOnUiThread {
                 progressDialog.dismiss()
                 if (!isAdded) return@runOnUiThread

@@ -449,7 +449,7 @@
                          build). Populated by send-logs.js. -->
                     <section class="about-section" id="diagSection" style="display:none">
                         <h3 class="about-subhead" data-i18n="logs.section_title">诊断</h3>
-                        <p class="about-section-sub" data-i18n="logs.section_sub">遇到问题？在此上传守护进程的日志 — 你将获得一个简短的提取码，然后在 GitHub Issues 上把它分享给我们，并说明出现了什么问题。</p>
+                        <p class="about-section-sub" data-i18n="logs.section_sub">遇到问题？点击「一键上传全部日志」，自动脱敏打包所有守护进程日志与环境摘要并生成 8 位提取码，通过小红书私信或 GitHub Issues 发给我们即可。</p>
                         <div class="diag-toolbar" id="diagToolbar"></div>
                         <div class="credits-card" id="diagDaemonList"></div>
                     </section>
@@ -526,7 +526,7 @@
     <script src="../shared/core.js?v=20"></script>
     <script src="../shared/update-flow.js"></script>
     <script src="../shared/backup-flow.js?v=2"></script>
-    <script src="../shared/send-logs.js?v=8"></script>
+    <script src="../shared/send-logs.js?v=9"></script>
     <script>
         function toggleSidebar() {
             document.getElementById('sidebar').classList.toggle('open');

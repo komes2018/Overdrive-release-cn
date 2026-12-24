@@ -192,6 +192,8 @@ TESTS=(
   --tests "com.overdrive.app.ui.ProjectionAppListPolicyTest"
   --tests "com.overdrive.app.server.AutomationSchemaChineseLocaleTest"
   --tests "com.overdrive.app.surveillance.Native360VisibilityProbeTest"
+  --tests "com.overdrive.app.logging.DiagnosticBundleBuilderTest"
+  --tests "com.overdrive.app.logging.LogUploaderBundleContractTest"
 )
 
 if [ "$#" -eq 0 ]; then

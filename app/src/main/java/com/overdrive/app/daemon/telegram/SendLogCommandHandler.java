@@ -23,10 +23,10 @@ public class SendLogCommandHandler implements TelegramCommandHandler {
     private static final int CAMERA_IPC_PORT = 19877;
     private static final String GITHUB_URL =
             "https://github.com/komes2018/Overdrive-release-cn/issues";
-    // Upload is network-bound (read log → POST to CF). 35s sits above
-    // LogUploader's bounded worst case (proxy 12s + direct-retry 12s = 24s,
+    // Upload is network-bound (read log → gzip → POST to CF). 45s sits above
+    // LogUploader's bounded worst case (proxy 18s + direct-retry 18s = 36s,
     // via its callTimeout) so the IPC read never races a still-running upload.
-    private static final int UPLOAD_TIMEOUT_MS = 35_000;
+    private static final int UPLOAD_TIMEOUT_MS = 45_000;
 
     @Override
     public boolean canHandle(String command) {

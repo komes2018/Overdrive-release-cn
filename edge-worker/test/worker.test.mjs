@@ -10,12 +10,24 @@ import worker, {
   constantTimeEqual,
   parseAdminToken,
   renderDashboardHtml,
+  renderLogsHtml,
+  generateLogCode,
+  normalizeLogCode,
+  sanitizeLogHeaders,
+  validateLogPayload,
+  bytesToBase64,
+  base64ToBytes,
+  LOG_CHUNK_RAW_BYTES,
+  MAX_LOG_UPLOAD_BYTES,
+  MAX_LOGS_PER_HOUR,
 } from "../src/worker.js";
 
 function createMockDb() {
   const dailyPings = new Map(); // `${day}::${install_id}` -> row
   const updateChecks = new Map(); // `${day}::${endpoint}` -> hits
   const releaseCache = new Map(); // cache_key -> { cache_key, body, etag, updated_at }
+  const supportLogs = new Map(); // code -> row
+  const supportLogChunks = new Map(); // `${code}::${chunk_index}` -> { code, chunk_index, data_b64 }
 
   function prepare(sql) {
     const normalized = sql.replace(/\s+/g, " ").trim();
@@ -62,11 +74,89 @@ function createMockDb() {
               updateChecks.set(key, (updateChecks.get(key) || 0) + 1);
               return { success: true };
             }
+            if (normalized.startsWith("INSERT INTO support_logs")) {
+              const [
+                code, kind, daemon, appVersion, dilinkGen, vehicleModel, androidSdk,
+                issueTag, contentType, contentEncoding, byteSize, chunkCount, createdAt, expiresAt,
+              ] = args;
+              supportLogs.set(code, {
+                code,
+                kind,
+                daemon,
+                app_version: appVersion,
+                dilink_gen: dilinkGen,
+                vehicle_model: vehicleModel,
+                android_sdk: androidSdk,
+                issue_tag: issueTag,
+                content_type: contentType,
+                content_encoding: contentEncoding,
+                byte_size: byteSize,
+                chunk_count: chunkCount,
+                created_at: createdAt,
+                expires_at: expiresAt,
+              });
+              return { success: true };
+            }
+            if (normalized.startsWith("INSERT INTO support_log_chunks")) {
+              const [code, chunkIndex, dataB64] = args;
+              supportLogChunks.set(`${code}::${chunkIndex}`, {
+                code,
+                chunk_index: chunkIndex,
+                data_b64: dataB64,
+              });
+              return { success: true };
+            }
+            if (normalized === "DELETE FROM support_log_chunks WHERE code IN (SELECT code FROM support_logs WHERE expires_at <= ?1)") {
+              const cutoff = args[0];
+              const expiredCodes = new Set();
+              for (const row of supportLogs.values()) {
+                if (row.expires_at <= cutoff) expiredCodes.add(row.code);
+              }
+              for (const [k, chunk] of supportLogChunks.entries()) {
+                if (expiredCodes.has(chunk.code)) supportLogChunks.delete(k);
+              }
+              return { success: true };
+            }
+            if (normalized === "DELETE FROM support_logs WHERE expires_at <= ?1") {
+              const cutoff = args[0];
+              for (const [code, row] of supportLogs.entries()) {
+                if (row.expires_at <= cutoff) supportLogs.delete(code);
+              }
+              return { success: true };
+            }
+            if (normalized === "DELETE FROM support_log_chunks WHERE code = ?1") {
+              const code = args[0];
+              for (const [k, chunk] of supportLogChunks.entries()) {
+                if (chunk.code === code) supportLogChunks.delete(k);
+              }
+              return { success: true };
+            }
+            if (normalized === "DELETE FROM support_logs WHERE code = ?1") {
+              supportLogs.delete(args[0]);
+              return { success: true };
+            }
             throw new Error("Unexpected run SQL: " + normalized);
           },
           async first() {
             if (normalized.startsWith("SELECT cache_key, body, etag, updated_at FROM release_cache")) {
               return releaseCache.get(args[0]) || null;
+            }
+            if (normalized === "SELECT COUNT(*) AS c FROM support_logs WHERE created_at >= ?1") {
+              const since = args[0];
+              let c = 0;
+              for (const row of supportLogs.values()) if (row.created_at >= since) c++;
+              return { c };
+            }
+            if (normalized === "SELECT COUNT(*) AS c FROM support_logs") {
+              return { c: supportLogs.size };
+            }
+            if (normalized === "SELECT code FROM support_logs WHERE code = ?1") {
+              const row = supportLogs.get(args[0]);
+              return row ? { code: row.code } : null;
+            }
+            if (normalized === "SELECT * FROM support_logs WHERE code = ?1 AND expires_at > ?2") {
+              const row = supportLogs.get(args[0]);
+              return row && row.expires_at > args[1] ? row : null;
             }
             if (normalized === "SELECT COUNT(*) AS c FROM daily_pings WHERE day = ?1") {
               const day = args[0];
@@ -163,6 +253,33 @@ function createMockDb() {
                   .map(([key, count]) => ({ key, count })),
               };
             }
+            if (normalized === "SELECT code FROM support_logs ORDER BY created_at ASC LIMIT ?1") {
+              const limit = args[0];
+              return {
+                results: [...supportLogs.values()]
+                  .sort((a, b) => a.created_at - b.created_at)
+                  .slice(0, limit)
+                  .map((r) => ({ code: r.code })),
+              };
+            }
+            if (normalized === "SELECT * FROM support_logs WHERE expires_at > ?1 ORDER BY created_at DESC LIMIT 100") {
+              const nowMs = args[0];
+              return {
+                results: [...supportLogs.values()]
+                  .filter((r) => r.expires_at > nowMs)
+                  .sort((a, b) => b.created_at - a.created_at)
+                  .slice(0, 100),
+              };
+            }
+            if (normalized === "SELECT chunk_index, data_b64 FROM support_log_chunks WHERE code = ?1 ORDER BY chunk_index ASC") {
+              const code = args[0];
+              return {
+                results: [...supportLogChunks.values()]
+                  .filter((c) => c.code === code)
+                  .sort((a, b) => a.chunk_index - b.chunk_index)
+                  .map((c) => ({ chunk_index: c.chunk_index, data_b64: c.data_b64 })),
+              };
+            }
             throw new Error("Unexpected all SQL: " + normalized);
           },
     });
@@ -187,6 +304,8 @@ function createMockDb() {
     _dailyPings: dailyPings,
     _updateChecks: updateChecks,
     _releaseCache: releaseCache,
+    _supportLogs: supportLogs,
+    _supportLogChunks: supportLogChunks,
   };
 }
 
@@ -868,4 +987,302 @@ test("GitHub token header and admin /api/cache/releases push and force refresh",
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test("log code helpers, header sanitization, base64 roundtrip, and payload validation", () => {
+  const code = generateLogCode(() => new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]));
+  assert.match(code, /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}$/);
+  assert.equal(normalizeLogCode("  7f3k9qx2 "), "7F3K-9QX2");
+  assert.equal(normalizeLogCode("7f3k-9qx2"), "7F3K-9QX2");
+  assert.equal(normalizeLogCode("0O1I-LLLL"), null);
+  assert.equal(normalizeLogCode("ABC"), null);
+
+  const meta = sanitizeLogHeaders(
+    new Headers({
+      "Content-Type": "application/zip",
+      "X-Overdrive-Kind": "bundle",
+      "X-Overdrive-Daemon": "ALL",
+      "X-Overdrive-Version": "braveheart-v50.2.7",
+      "X-Overdrive-Dilink": "DiLink4",
+      "X-Overdrive-Model": "SealUDmi",
+      "X-Overdrive-Sdk": "29",
+      "X-Overdrive-Issue": "SENTRY",
+    }),
+  );
+  assert.equal(meta.kind, "bundle");
+  assert.equal(meta.daemon, "all");
+  assert.equal(meta.dilinkGen, "dilink4");
+  assert.equal(meta.vehicleModel, "sealudmi");
+  assert.equal(meta.androidSdk, 29);
+  assert.equal(meta.issueTag, "sentry");
+
+  const sample = new Uint8Array(64 * 1024);
+  for (let i = 0; i < sample.length; i++) sample[i] = i & 0xff;
+  assert.deepEqual(base64ToBytes(bytesToBase64(sample)), sample);
+
+  assert.equal(validateLogPayload(new Uint8Array(0), "bundle", "", "application/zip").status, 400);
+  assert.equal(validateLogPayload(new Uint8Array([1, 2, 3, 4]), "bundle", "", "application/zip").status, 400);
+  assert.equal(validateLogPayload(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), "bundle", "", "application/zip").ok, true);
+  assert.equal(validateLogPayload(new Uint8Array([1, 2]), "single", "gzip", "application/octet-stream").status, 400);
+  assert.equal(validateLogPayload(new Uint8Array([0x1f, 0x8b, 0x08]), "single", "gzip", "application/octet-stream").ok, true);
+  assert.equal(
+    validateLogPayload(new Uint8Array(MAX_LOG_UPLOAD_BYTES + 1), "single", "", "text/plain").status,
+    413,
+  );
+});
+
+test("POST /logs/upload stores chunked ZIP bundles and serves authenticated download/query/delete", async () => {
+  const db = createMockDb();
+  const env = { DB: db, ADMIN_TOKEN: "admin-log-secret" };
+  const ctx = makeCtx();
+
+  // Build > 1 chunk fake ZIP (> 384 KiB) with valid PK\x03\x04 magic
+  const zipBytes = new Uint8Array(LOG_CHUNK_RAW_BYTES + 5000);
+  zipBytes[0] = 0x50;
+  zipBytes[1] = 0x4b;
+  zipBytes[2] = 0x03;
+  zipBytes[3] = 0x04;
+  for (let i = 4; i < zipBytes.length; i++) zipBytes[i] = (i * 31) & 0xff;
+
+  const uploadResp = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/logs/upload", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/zip",
+        "X-Overdrive-Kind": "bundle",
+        "X-Overdrive-Daemon": "all",
+        "X-Overdrive-Version": "v50.2.7",
+        "X-Overdrive-Dilink": "dilink4",
+        "X-Overdrive-Model": "sealudmi",
+        "X-Overdrive-Sdk": "29",
+        "X-Overdrive-Issue": "sentry",
+        "CF-Connecting-IP": "1.2.3.4",
+      },
+      body: zipBytes,
+    }),
+    env,
+    ctx,
+  );
+  await ctx.flush();
+  assert.equal(uploadResp.status, 200);
+  const uploadJson = await uploadResp.json();
+  assert.equal(uploadJson.ok, true);
+  assert.equal(uploadJson.kind, "bundle");
+  assert.equal(uploadJson.size, zipBytes.byteLength);
+  assert.ok(normalizeLogCode(uploadJson.code));
+  assert.equal(db._supportLogChunks.size, 2);
+
+  // Unauthenticated reads/deletes must return 401
+  assert.equal(
+    (await worker.fetch(new Request("https://overdrive.komes2018.cloud/api/logs"), env, ctx)).status,
+    401,
+  );
+  assert.equal(
+    (await worker.fetch(new Request(`https://overdrive.komes2018.cloud/api/logs/${uploadJson.code}/download`), env, ctx)).status,
+    401,
+  );
+  assert.equal(
+    (await worker.fetch(new Request(`https://overdrive.komes2018.cloud/api/logs/${uploadJson.code}`, { method: "DELETE" }), env, ctx)).status,
+    401,
+  );
+
+  // Lookup accepts lowercase without hyphen
+  const looseCode = uploadJson.code.replace("-", "").toLowerCase();
+  const listResp = await worker.fetch(
+    new Request(`https://overdrive.komes2018.cloud/api/logs?code=${looseCode}`, {
+      headers: { Authorization: "Bearer admin-log-secret" },
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(listResp.status, 200);
+  const listJson = await listResp.json();
+  assert.equal(listJson.logs.length, 1);
+  assert.equal(listJson.logs[0].code, uploadJson.code);
+  assert.equal(listJson.logs[0].issueLabel, "驻车哨兵");
+  assert.equal(listJson.logs[0].dilinkLabel, "DiLink 4.0");
+  assert.equal(listJson.logs[0].vehicleLabel, "宋 PLUS DM-i (Seal U DM-i)");
+
+  // Download returns exact byte-for-byte ZIP payload
+  const dlResp = await worker.fetch(
+    new Request(`https://overdrive.komes2018.cloud/api/logs/${looseCode}/download`, {
+      headers: { Authorization: "Bearer admin-log-secret" },
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(dlResp.status, 200);
+  assert.equal(dlResp.headers.get("Content-Type"), "application/zip");
+  assert.match(dlResp.headers.get("Content-Disposition") || "", new RegExp(`overdrive-diag-${uploadJson.code}\\.zip`));
+  const dlBytes = new Uint8Array(await dlResp.arrayBuffer());
+  assert.deepEqual(dlBytes, zipBytes);
+
+  // Delete removes both metadata and chunks
+  const badEncDl = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/api/logs/%E0%A4%A/download", {
+      headers: { Authorization: "Bearer admin-log-secret" },
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(badEncDl.status, 400);
+  const badEncDel = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/api/logs/%E0%A4%A", {
+      method: "DELETE",
+      headers: { Authorization: "Bearer admin-log-secret" },
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(badEncDel.status, 400);
+
+  const delResp = await worker.fetch(
+    new Request(`https://overdrive.komes2018.cloud/api/logs/${looseCode}`, {
+      method: "DELETE",
+      headers: { Authorization: "Bearer admin-log-secret" },
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(delResp.status, 200);
+  assert.equal((await delResp.json()).deleted, true);
+  assert.equal(db._supportLogs.size, 0);
+  assert.equal(db._supportLogChunks.size, 0);
+});
+
+test("POST /upload supports gzip single logs with streaming decompression on download, expiry pruning, and rate limit", async () => {
+  const db = createMockDb();
+  const env = { DB: db, ADMIN_TOKEN: "admin-log-secret" };
+  const ctx = makeCtx();
+
+  const rawText = "2026-12-24 camera ok\nsecond line 中文测试\n";
+  const gzBuf = await new Response(
+    new Response(rawText).body.pipeThrough(new CompressionStream("gzip")),
+  ).arrayBuffer();
+
+  // Compat /upload endpoint
+  const up = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/upload", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Overdrive-Kind": "single",
+        "X-Overdrive-Encoding": "gzip",
+        "X-Overdrive-Daemon": "camera",
+      },
+      body: gzBuf,
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(up.status, 200);
+  const upJson = await up.json();
+
+  const dl = await worker.fetch(
+    new Request(`https://overdrive.komes2018.cloud/api/logs/${upJson.code}/download`, {
+      headers: { Authorization: "Bearer admin-log-secret" },
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(dl.status, 200);
+  assert.equal(dl.headers.get("Content-Type"), "text/plain; charset=utf-8");
+  assert.equal(await dl.text(), rawText);
+
+  // Expired record is pruned on next query
+  db._supportLogs.set("AAAA-BBBB", {
+    code: "AAAA-BBBB",
+    kind: "bundle",
+    daemon: "all",
+    created_at: Date.now() - 8 * 24 * 3600 * 1000,
+    expires_at: Date.now() - 1000,
+  });
+  db._supportLogChunks.set("AAAA-BBBB::0", { code: "AAAA-BBBB", chunk_index: 0, data_b64: "AAAA" });
+  const listAfterPrune = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/api/logs", {
+      headers: { Authorization: "Bearer admin-log-secret" },
+    }),
+    env,
+    ctx,
+  );
+  assert.equal((await listAfterPrune.json()).logs.length, 1);
+  assert.equal(db._supportLogs.has("AAAA-BBBB"), false);
+  assert.equal(db._supportLogChunks.has("AAAA-BBBB::0"), false);
+
+  // Hourly rate limit (60 total)
+  const now = Date.now();
+  for (let i = 0; i < MAX_LOGS_PER_HOUR; i++) {
+    db._supportLogs.set(`RL-${i}`, { code: `RL-${i}`, created_at: now - 1000, expires_at: now + 3600_000 });
+  }
+  const limited = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/logs/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/zip", "X-Overdrive-Kind": "bundle" },
+      body: new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00]),
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(limited.status, 429);
+});
+
+test("/logs page auth redirect, next whitelist, and rendered HTML links", async () => {
+  const db = createMockDb();
+  const env = { DB: db, ADMIN_TOKEN: "admin-log-secret" };
+  const ctx = makeCtx();
+
+  const unauthPage = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/logs"),
+    env,
+    ctx,
+  );
+  assert.equal(unauthPage.status, 401);
+  const loginHtml = await unauthPage.text();
+  assert.ok(loginHtml.includes('name="next" value="/logs"'));
+
+  const loginOk = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/stats/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "token=admin-log-secret&next=/logs",
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(loginOk.status, 302);
+  assert.equal(loginOk.headers.get("Location"), "/logs");
+
+  const loginBadNext = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/stats/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "token=admin-log-secret&next=https://evil.example",
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(loginBadNext.status, 302);
+  assert.equal(loginBadNext.headers.get("Location"), "/stats");
+
+  const queryAuth = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/logs?token=admin-log-secret"),
+    env,
+    ctx,
+  );
+  assert.equal(queryAuth.status, 302);
+  assert.equal(queryAuth.headers.get("Location"), "/logs");
+  assert.match(queryAuth.headers.get("Set-Cookie") || "", /od_stats_token=/);
+
+  const logsPage = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/logs", {
+      headers: { Authorization: "Bearer admin-log-secret" },
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(logsPage.status, 200);
+  const html = await logsPage.text();
+  assert.equal(html, renderLogsHtml());
+  assert.ok(html.includes('href="/stats"'));
+  assert.ok(renderDashboardHtml().includes('href="/logs"'));
 });

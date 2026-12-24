@@ -984,6 +984,10 @@ public class SurveillanceIpcServer implements Runnable {
                     handleUploadLog(request, response);
                     break;
 
+                case "UPLOAD_DIAGNOSTIC_BUNDLE":
+                    handleUploadDiagnosticBundle(request, response);
+                    break;
+
                 case "PARKING_STATUS":
                     // Telegram /where: the open (or latest) parking session.
                     // Same JSON the HTTP API serves, so both surfaces agree.
@@ -2764,7 +2768,11 @@ public class SurveillanceIpcServer implements Runnable {
             response.put("error", "Log upload is not available in this build");
             return;
         }
-        String daemon = request.optString("daemon", "");
+        String daemon = request.optString("daemon", "").trim().toLowerCase(java.util.Locale.US);
+        if ("all".equals(daemon) || "bundle".equals(daemon)) {
+            handleUploadDiagnosticBundle(request, response);
+            return;
+        }
         String path = com.overdrive.app.logging.DaemonLogPaths.pathFor(daemon);
         if (path == null) {
             response.put("success", false);
@@ -2779,6 +2787,31 @@ public class SurveillanceIpcServer implements Runnable {
         if (res.ok) {
             response.put("code", res.code);
             response.put("daemon", daemon);
+            response.put("sizeBytes", res.sizeBytes);
+            response.put("expiresAt", res.expiresAt);
+        } else {
+            response.put("error", res.error != null ? res.error : "upload failed");
+        }
+    }
+
+    private void handleUploadDiagnosticBundle(JSONObject request, JSONObject response) throws Exception {
+        if (!com.overdrive.app.logging.LogUploader.isUploadConfigured()) {
+            response.put("success", false);
+            response.put("error", "Log upload is not available in this build");
+            return;
+        }
+        String issue = request.optString("issue", "");
+        String version = com.overdrive.app.updater.AppUpdater.getDisplayVersionFromFile();
+        com.overdrive.app.logging.LogUploader.Result res =
+                com.overdrive.app.logging.LogUploader.uploadBundle(issue, version);
+        response.put("success", res.ok);
+        if (res.ok) {
+            response.put("code", res.code);
+            response.put("daemon", "all");
+            response.put("kind", "bundle");
+            response.put("sizeBytes", res.sizeBytes);
+            response.put("daemonCount", res.daemonCount);
+            response.put("expiresAt", res.expiresAt);
         } else {
             response.put("error", res.error != null ? res.error : "upload failed");
         }

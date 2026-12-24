@@ -560,10 +560,23 @@
     <string name="logs_uploading_title">正在上傳日誌…</string>
     <string name="logs_uploading_subtitle">正在隱藏機密資訊並安全傳送</string>
     <string name="logs_uploaded_title">日誌已上傳</string>
-    <string name="logs_uploaded_instructions">請與我們分享此代碼，並附註發生問題時您正在進行的操作。將其發佈到 GitHub Issues — 連結位於「關於」畫面。</string>
-    <string name="logs_uploaded_privacy">已遮蔽機密 · 記錄會自動過期</string>
+    <string name="logs_uploaded_instructions">請將此 8 位代碼透過小紅書私訊或 GitHub Issues 傳送給我們，並簡述遇到的問題現象。</string>
+    <string name="logs_uploaded_privacy">已遮蔽機密 · 7 天後自動過期銷毀</string>
     <string name="logs_copy_code">複製代碼</string>
     <string name="logs_done">完成</string>
+    <string name="diagnostics_upload_bundle_title">一鍵上傳診斷日誌</string>
+    <string name="diagnostics_upload_bundle_subtitle">自動遮蔽並打包所有守護程式日誌與環境摘要，產生 8 位代碼方便回報</string>
+    <string name="logs_bundle_dialog_title">一鍵上傳診斷包</string>
+    <string name="logs_bundle_dialog_desc">將自動遮蔽金鑰、Webhook、VIN、座標、IP 與手機號碼，將各守護程式日誌及裝置摘要壓縮上傳，並回傳 8 位代碼。</string>
+    <string name="logs_bundle_issue_label">問題分類（選填）</string>
+    <string name="logs_bundle_issue_sentry">駐車哨兵</string>
+    <string name="logs_bundle_issue_camera">攝影機 / 拼接</string>
+    <string name="logs_bundle_issue_liveview">即時監控 / 延遲</string>
+    <string name="logs_bundle_issue_tunnel">內網穿透 / 網路</string>
+    <string name="logs_bundle_issue_charging">充電 / 電量統計</string>
+    <string name="logs_bundle_issue_other">其他 / 綜合排查</string>
+    <string name="logs_bundle_confirm_upload">打包並上傳</string>
+    <string name="logs_bundle_uploading_subtitle">正在遮蔽打包全部日誌並壓縮上傳</string>
     <string name="placeholder_dash">—</string>
     <string name="errors_network">網路錯誤</string>
     <!-- Recording controls -->

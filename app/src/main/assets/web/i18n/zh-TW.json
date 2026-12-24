@@ -2093,18 +2093,20 @@
     },
     "logs": {
         "section_title": "診斷",
-        "section_sub": "遇到錯誤？在此傳送守護程式日誌 — 您將會收到一個簡短代碼，然後在 GitHub Issues 上與我們分享，並告知我們發生了什麼問題。",
+        "section_sub": "遇到問題？點擊「一鍵上傳全部日誌」，自動遮蔽並打包所有守護程式日誌與環境摘要並產生 8 位代碼，透過小紅書私訊或 GitHub Issues 傳送給我們即可。",
         "send": "傳送",
         "download": "下載",
         "download_all": "全部下載",
+        "upload_all": "一鍵上傳全部日誌",
         "downloading": "正在下載…",
         "download_started": "已開始下載",
         "download_failed": "下載失敗",
         "uploading": "正在上傳…",
         "upload_failed": "上傳失敗",
         "uploaded_title": "日誌已上傳",
-        "uploaded_body": "與維護者分享此代碼，並說明發生問題時您正在做什麼：",
-        "uploaded_where": "在 GitHub Issues 上回報：",
+        "uploaded_body": "請將此 8 位代碼傳送給維護者，並簡述遇到的問題現象：",
+        "uploaded_where": "可透過小紅書私訊或 GitHub Issues 回報：",
+        "uploaded_privacy": "已遮蔽機密 · 7 天後自動過期銷毀",
         "copy_code": "複製代碼"
     },
     "vehicle": {

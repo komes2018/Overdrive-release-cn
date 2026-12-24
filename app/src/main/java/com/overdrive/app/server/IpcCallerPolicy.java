@@ -21,11 +21,11 @@ final class IpcCallerPolicy {
             "SET_CONFIG", "STATUS", "POWER_NOTICE",
             "START", "STOP", "PARKING_STATUS",
             "CHECK_UPDATE", "LIST_VERSIONS", "SET_CHANNEL", "INSTALL_UPDATE",
-            "EXPORT_CONFIG", "UPLOAD_LOG", "FEATURE_COMMAND")));
+            "EXPORT_CONFIG", "UPLOAD_LOG", "UPLOAD_DIAGNOSTIC_BUNDLE", "FEATURE_COMMAND")));
 
     static final Set<String> SHELL_COMMANDS_NEEDING_SESSION = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            "INSTALL_UPDATE", "SET_CHANNEL", "EXPORT_CONFIG", "UPLOAD_LOG", "START", "STOP", "PARKING_STATUS",
-            "FEATURE_COMMAND")));
+            "INSTALL_UPDATE", "SET_CHANNEL", "EXPORT_CONFIG", "UPLOAD_LOG", "UPLOAD_DIAGNOSTIC_BUNDLE",
+            "START", "STOP", "PARKING_STATUS", "FEATURE_COMMAND")));
 
     static final Set<String> SHELL_SET_CONFIG_KEYS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "enabled", "stopSurveillance", "accOff", "accEdgeElapsedMs", "heldStateReplay")));

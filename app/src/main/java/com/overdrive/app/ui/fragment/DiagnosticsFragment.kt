@@ -134,6 +134,14 @@ class DiagnosticsFragment : Fragment() {
         view.findViewById<View>(R.id.cardAux12vHealth)?.setOnClickListener {
             findNavController().navigateDrillDown(R.id.diagnosticsAux12vHistoryFragment)
         }
+        view.findViewById<View>(R.id.cardUploadDiagBundle)?.let { card ->
+            if (com.overdrive.app.logging.LogUploader.isUploadConfigured()) {
+                card.visibility = View.VISIBLE
+                card.setOnClickListener { showUploadBundleDialog() }
+            } else {
+                card.visibility = View.GONE
+            }
+        }
 
         // ===== Network tile bindings =====
         tvNetworkValue = view.findViewById(R.id.tvNetworkValue)
@@ -601,7 +609,118 @@ class DiagnosticsFragment : Fragment() {
         }
     }
 
+    // ============== One-tap diagnostic bundle upload ==============
+
+    private fun showUploadBundleDialog() {
+        val ctx = context ?: return
+        val dialogView = LayoutInflater.from(ctx).inflate(R.layout.dialog_upload_bundle, null)
+        val rgIssue = dialogView.findViewById<android.widget.RadioGroup>(R.id.rgIssueTag)
+
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(
+            ctx, R.style.Theme_Overdrive_M3_Dialog
+        )
+            .setView(dialogView)
+            .setPositiveButton(R.string.logs_bundle_confirm_upload) { _, _ ->
+                val issueTag = when (rgIssue?.checkedRadioButtonId) {
+                    R.id.rbIssueSentry -> "sentry"
+                    R.id.rbIssueCamera -> "camera"
+                    R.id.rbIssueLiveview -> "liveview"
+                    R.id.rbIssueTunnel -> "tunnel"
+                    R.id.rbIssueCharging -> "charging"
+                    else -> "other"
+                }
+                uploadDiagnosticBundle(issueTag)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun uploadDiagnosticBundle(issueTag: String) {
+        val ctx = context ?: return
+        val progressView = LayoutInflater.from(ctx).inflate(R.layout.dialog_log_uploading, null)
+        progressView.findViewById<TextView>(R.id.uploadingSubtitle)?.setText(
+            R.string.logs_bundle_uploading_subtitle
+        )
+        val progressDialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(
+            ctx, R.style.Theme_Overdrive_M3_Dialog
+        )
+            .setView(progressView)
+            .setCancelable(false)
+            .show()
+
+        Thread {
+            val req = org.json.JSONObject().apply {
+                put("command", "UPLOAD_DIAGNOSTIC_BUNDLE")
+                put("issue", issueTag)
+            }
+            // Prefer daemon-side upload (UID 2000 owns /data/local/tmp and proxy vantage);
+            // fall back to direct app-process upload when CameraDaemon is down/unresponsive.
+            var ok = false
+            var code = ""
+            var error = ""
+            val resp = com.overdrive.app.server.DaemonIpcClient.send(req, UPLOAD_BUNDLE_IPC_TIMEOUT_MS)
+            if (resp != null) {
+                ok = resp.optBoolean("success", false)
+                code = resp.optString("code", "")
+                error = resp.optString("error", "")
+            } else {
+                val version = try {
+                    com.overdrive.app.updater.AppUpdater.getDisplayVersion(ctx.applicationContext)
+                } catch (_: Throwable) {
+                    com.overdrive.app.updater.AppUpdater.getDisplayVersionFromFile()
+                }
+                val direct = com.overdrive.app.logging.LogUploader.uploadBundle(issueTag, version)
+                ok = direct.ok
+                code = direct.code ?: ""
+                error = direct.error ?: ""
+            }
+
+            activity?.runOnUiThread {
+                try {
+                    progressDialog.dismiss()
+                } catch (_: Throwable) {}
+                if (!isAdded) return@runOnUiThread
+                val ctx2 = context ?: return@runOnUiThread
+                if (!ok || code.isEmpty()) {
+                    val detail = if (error.isNotEmpty()) error else getString(R.string.errors_network)
+                    android.widget.Toast.makeText(
+                        ctx2,
+                        getString(R.string.toast_log_save_failed, detail),
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                    return@runOnUiThread
+                }
+                showLogUploadedDialog(ctx2, code)
+            }
+        }.start()
+    }
+
+    private fun showLogUploadedDialog(ctx: Context, code: String) {
+        val view = LayoutInflater.from(ctx).inflate(R.layout.dialog_log_uploaded, null)
+        view.findViewById<TextView>(R.id.uploadedCode)?.text = code
+
+        fun copyCode() {
+            val clip = ctx.getSystemService(Context.CLIPBOARD_SERVICE)
+                as? android.content.ClipboardManager
+            clip?.setPrimaryClip(android.content.ClipData.newPlainText("log code", code))
+            android.widget.Toast.makeText(
+                ctx, R.string.toast_url_copied_short, android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(
+            ctx, R.style.Theme_Overdrive_M3_Dialog
+        )
+            .setView(view)
+            .setPositiveButton(R.string.logs_copy_code) { _, _ -> copyCode() }
+            .setNegativeButton(R.string.logs_done, null)
+            .show()
+
+        view.findViewById<View>(R.id.codeCard)?.setOnClickListener { copyCode() }
+    }
+
     companion object {
         private const val SSID_REFRESH_INTERVAL_MS = 5_000L
+        private const val UPLOAD_BUNDLE_IPC_TIMEOUT_MS = 45_000
     }
 }

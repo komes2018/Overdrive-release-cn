@@ -40,6 +40,7 @@
             '.diag-toolbar:empty{display:none;}' +
             '.diag-btn{display:inline-block;padding:7px 12px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--text-primary);font-size:13px;font-weight:600;font-family:inherit;cursor:pointer;white-space:nowrap;}' +
             '.diag-btn + .diag-btn{margin-left:8px;}' +
+            '.diag-btn.diag-btn-primary{background:var(--brand-primary,#3b82f6);border-color:var(--brand-primary,#3b82f6);color:#fff;}' +
             '.diag-btn.busy{opacity:0.6;pointer-events:none;}' +
             '.diag-row.busy{opacity:0.6;pointer-events:none;}' +
             '.diag-code{font-family:ui-monospace,monospace;font-size:18px;font-weight:700;letter-spacing:1px;color:var(--brand-primary);}';
@@ -146,6 +147,32 @@
             });
     }
 
+    function uploadBundle(btn) {
+        if (btn.className.indexOf('busy') >= 0) return;
+        var oldLabel = btn.textContent;
+        btn.className = 'diag-btn diag-btn-primary busy';
+        btn.textContent = t('logs.uploading', 'Uploading…');
+
+        fetch('/api/logs/upload-bundle', { method: 'POST', credentials: 'same-origin' })
+            .then(function (r) { return r.text().then(function (txt) { return { ok: r.ok, body: txt }; }); })
+            .then(function (resp) {
+                btn.className = 'diag-btn diag-btn-primary';
+                btn.textContent = oldLabel;
+                var res = null;
+                try { res = resp.body ? JSON.parse(resp.body) : null; } catch (e) {}
+                if (!res || res.error || !res.code) {
+                    toast(t('logs.upload_failed', 'Upload failed') + ': ' + ((res && res.error) || ('HTTP ' + (resp.ok ? '?' : 'error'))), 'error');
+                    return;
+                }
+                showCode(t('logs.upload_all', 'All diagnostic logs'), res.code);
+            })
+            .catch(function (e) {
+                btn.className = 'diag-btn diag-btn-primary';
+                btn.textContent = oldLabel;
+                toast(t('logs.upload_failed', 'Upload failed') + ': ' + ((e && e.message) || t('errors.network', 'Network error')), 'error');
+            });
+    }
+
     function uploadDaemon(btn, rowEl, key) {
         if (rowEl.className.indexOf('busy') >= 0) return;
         rowEl.className = 'diag-row busy';
@@ -197,7 +224,10 @@
         // Where to report — the community links the user shares the code on.
         var whereEl = document.createElement('div');
         whereEl.style.cssText = 'font-size:12px;color:#9aa6b3;margin:0 0 8px;line-height:1.5;';
-        whereEl.textContent = t('logs.uploaded_where', 'Post it on GitHub Issues:');
+        whereEl.textContent = t('logs.uploaded_where', 'Send this code via Xiaohongshu DM or GitHub Issues:');
+        var privacyEl = document.createElement('div');
+        privacyEl.style.cssText = 'font-size:11px;color:#7e8b99;margin:0 0 12px;line-height:1.4;';
+        privacyEl.textContent = t('logs.uploaded_privacy', 'Secrets redacted · auto-expires in 7 days');
         var linkRow = document.createElement('div');
         linkRow.style.cssText = 'margin:0 0 18px;';
         var rdefs = [
@@ -233,7 +263,7 @@
         btnRow.appendChild(copyBtn);
         btnRow.appendChild(closeBtn);
         card.appendChild(h); card.appendChild(p); card.appendChild(codeEl);
-        card.appendChild(whereEl); card.appendChild(linkRow); card.appendChild(btnRow);
+        card.appendChild(privacyEl); card.appendChild(whereEl); card.appendChild(linkRow); card.appendChild(btnRow);
         bg.appendChild(card);
         bg.addEventListener('click', function (e) { if (e.target === bg) document.body.removeChild(bg); });
         document.body.appendChild(bg);
@@ -247,6 +277,17 @@
         var toolbar = $('diagToolbar');
         if (toolbar) {
             toolbar.innerHTML = '';
+            if (uploadAvailable) {
+                var uploadAllBtn = document.createElement('button');
+                uploadAllBtn.type = 'button';
+                uploadAllBtn.className = 'diag-btn diag-btn-primary';
+                uploadAllBtn.textContent = t('logs.upload_all', 'Upload all logs');
+                uploadAllBtn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    uploadBundle(uploadAllBtn);
+                });
+                toolbar.appendChild(uploadAllBtn);
+            }
             if (downloadAvailable) {
                 var allBtn = document.createElement('button');
                 allBtn.type = 'button';

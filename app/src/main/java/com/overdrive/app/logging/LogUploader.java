@@ -6,11 +6,16 @@ import com.overdrive.app.BuildConfig;
 
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.GZIPOutputStream;
 
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -41,11 +46,12 @@ public final class LogUploader {
     /** Tail cap: last N bytes of the log. Keeps uploads small + the Worker
      *  body well under its cap. The tail is where a fresh repro lives. */
     private static final long MAX_TAIL_BYTES = 1_500_000; // ~1.5 MB
-    private static final MediaType TEXT = MediaType.parse("text/plain; charset=utf-8");
+    private static final MediaType OCTET_STREAM = MediaType.parse("application/octet-stream");
+    private static final MediaType ZIP = MediaType.parse("application/zip");
 
     private LogUploader() {}
 
-    /** True when this build has a Worker URL configured (braveheart). */
+    /** True when this build has a Worker URL configured. */
     public static boolean isUploadConfigured() {
         return BuildConfig.LOG_UPLOAD_URL != null && !BuildConfig.LOG_UPLOAD_URL.isEmpty();
     }
@@ -54,15 +60,32 @@ public final class LogUploader {
         public final boolean ok;
         public final String code;   // e.g. "7F3K-9QX2" on success
         public final String error;  // non-null on failure
+        public final int sizeBytes;
+        public final int daemonCount;
+        public final long expiresAt;
+
         private Result(boolean ok, String code, String error) {
-            this.ok = ok; this.code = code; this.error = error;
+            this(ok, code, error, 0, 0, 0L);
         }
+
+        private Result(boolean ok, String code, String error, int sizeBytes, int daemonCount, long expiresAt) {
+            this.ok = ok;
+            this.code = code;
+            this.error = error;
+            this.sizeBytes = sizeBytes;
+            this.daemonCount = daemonCount;
+            this.expiresAt = expiresAt;
+        }
+
         static Result success(String code) { return new Result(true, code, null); }
+        static Result success(String code, int sizeBytes, int daemonCount, long expiresAt) {
+            return new Result(true, code, null, sizeBytes, daemonCount, expiresAt);
+        }
         static Result failure(String error) { return new Result(false, null, error); }
     }
 
     /**
-     * Read → redact → upload, synchronously. Call OFF the main thread.
+     * Read → redact → gzip → upload a single daemon log, synchronously. Call OFF the main thread.
      *
      * @param logFilePath absolute path of the daemon log (e.g. /data/local/tmp/cam_daemon.log)
      * @param daemonLabel short label for the Worker key/metadata (e.g. "camera")
@@ -84,11 +107,63 @@ public final class LogUploader {
         content = redact(content);
 
         try {
-            return doUpload(content, daemonLabel, appVersion);
+            byte[] gzBytes = gzipBytes(content.getBytes(StandardCharsets.UTF_8));
+            Map<String, String> headers = new LinkedHashMap<>();
+            headers.put("X-Overdrive-Kind", "single");
+            headers.put("X-Overdrive-Encoding", "gzip");
+            headers.put("X-Overdrive-Daemon", daemonLabel != null ? daemonLabel : "unknown");
+            if (appVersion != null && !appVersion.isEmpty()) {
+                headers.put("X-Overdrive-Version", appVersion);
+            }
+            Result res = doUploadBytes(gzBytes, "application/octet-stream", headers);
+            if (!res.ok) return res;
+            return Result.success(res.code, gzBytes.length, 1, res.expiresAt);
         } catch (Exception e) {
             Log.w(TAG, "Upload failed: " + e.getMessage());
             return Result.failure(e.getMessage() != null ? e.getMessage() : "upload failed");
         }
+    }
+
+    /**
+     * Bundle all redacted daemon logs + allowlisted env snapshot into a single ZIP and upload it.
+     * Synchronous; call OFF the main thread.
+     */
+    public static Result uploadBundle(String issueTag, String appVersion) {
+        if (!isUploadConfigured()) {
+            return Result.failure("Upload not configured in this build");
+        }
+        DiagnosticBundleBuilder.BundleResult bundle;
+        try {
+            bundle = DiagnosticBundleBuilder.buildDefaultBundle(issueTag, appVersion);
+        } catch (Exception e) {
+            Log.w(TAG, "Bundle build failed: " + e.getMessage());
+            return Result.failure("Could not build diagnostic bundle: " + e.getMessage());
+        }
+        try {
+            Map<String, String> headers = new LinkedHashMap<>();
+            headers.put("X-Overdrive-Kind", "bundle");
+            headers.put("X-Overdrive-Daemon", "all");
+            if (!bundle.appVersion.isEmpty()) headers.put("X-Overdrive-Version", bundle.appVersion);
+            if (!bundle.dilinkGen.isEmpty()) headers.put("X-Overdrive-Dilink", bundle.dilinkGen);
+            if (!bundle.vehicleModel.isEmpty()) headers.put("X-Overdrive-Model", bundle.vehicleModel);
+            if (bundle.androidSdk > 0) headers.put("X-Overdrive-Sdk", String.valueOf(bundle.androidSdk));
+            if (!bundle.issueTag.isEmpty()) headers.put("X-Overdrive-Issue", bundle.issueTag);
+
+            Result res = doUploadBytes(bundle.zipBytes, "application/zip", headers);
+            if (!res.ok) return res;
+            return Result.success(res.code, bundle.zipBytes.length, bundle.daemonCount, res.expiresAt);
+        } catch (Exception e) {
+            Log.w(TAG, "Bundle upload failed: " + e.getMessage());
+            return Result.failure(e.getMessage() != null ? e.getMessage() : "upload failed");
+        }
+    }
+
+    static byte[] gzipBytes(byte[] raw) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        try (GZIPOutputStream gos = new GZIPOutputStream(bos)) {
+            gos.write(raw);
+        }
+        return bos.toByteArray();
     }
 
     /**
@@ -258,6 +333,12 @@ public final class LogUploader {
             "(?i)(\\bGPS:\\s*)" + COORDINATE + "\\s*,\\s*" + COORDINATE);
     private static final Pattern GPS_FIELD_REDACTOR = Pattern.compile(
             "(?i)(\\b(?:lat(?:itude)?|lon(?:gitude)?|lng)\"?\\s*[:=]\\s*\"?)" + COORDINATE);
+    private static final Pattern VIN_FIELD_REDACTOR = Pattern.compile(
+            "(?i)(\\bvin\"?\\s*[:=]\\s*\"?)[A-HJ-NPR-Z0-9]{11,17}");
+    private static final Pattern PHONE_FIELD_REDACTOR = Pattern.compile(
+            "(?i)(\\b(?:phone|mobile|tel|phoneNumber|mobileNumber)\"?\\s*[:=]\\s*\"?)(?:\\+?\\d[\\d\\-]{6,15})");
+    private static final Pattern QUERY_KEY_REDACTOR = Pattern.compile(
+            "(?i)([?&](?:key|webhook_key|access_token)=)[A-Za-z0-9._~-]{8,}");
 
     // Validate colon-separated candidates without DNS or confusing timestamps/MACs with IPv6.
     private static String redactIpv6(String text) {
@@ -302,6 +383,9 @@ public final class LogUploader {
         out = PROSE_DEVICE_ID_REDACTOR.matcher(out).replaceAll("$1$2[REDACTED]");
         // Query-param thumb tokens → keep the key, mask the value.
         out = QUERY_TOKEN_REDACTOR.matcher(out).replaceAll("$1[REDACTED]");
+        out = QUERY_KEY_REDACTOR.matcher(out).replaceAll("$1[REDACTED]");
+        out = VIN_FIELD_REDACTOR.matcher(out).replaceAll("$1[REDACTED_VIN]");
+        out = PHONE_FIELD_REDACTOR.matcher(out).replaceAll("$1[REDACTED_PHONE]");
         out = GPS_PAIR_REDACTOR.matcher(out).replaceAll("$1[REDACTED_COORDINATE]");
         return GPS_FIELD_REDACTOR.matcher(out).replaceAll("$1[REDACTED_COORDINATE]");
     }
@@ -324,13 +408,22 @@ public final class LogUploader {
      * @return redacted log text, or null when empty/missing
      */
     public static String readRedactedForSupport(String logFilePath) throws Exception {
-        String content = readTailWithPrevious(logFilePath, MAX_TAIL_BYTES);
+        return readRedactedTailWithPrevious(logFilePath, MAX_TAIL_BYTES);
+    }
+
+    /**
+     * Package-private helper reused by {@link DiagnosticBundleBuilder} so per-file budgets
+     * still stitch the previous log generation and apply identical redaction.
+     */
+    static String readRedactedTailWithPrevious(String logFilePath, long maxBytes) throws Exception {
+        long clamped = Math.max(1L, Math.min(maxBytes, MAX_TAIL_BYTES));
+        String content = readTailWithPrevious(logFilePath, clamped);
         if (content == null || content.trim().isEmpty()) return null;
         return redact(content);
     }
 
-    private static Result doUpload(String content, String daemonLabel, String appVersion)
-            throws Exception {
+    private static Result doUploadBytes(
+            byte[] body, String contentType, Map<String, String> headers) throws Exception {
         String url = BuildConfig.LOG_UPLOAD_URL;
         if (url.endsWith("/")) url = url.substring(0, url.length() - 1);
         url = url + "/upload";
@@ -344,47 +437,49 @@ public final class LogUploader {
         java.net.Proxy proxy = com.overdrive.app.mqtt.ProxyHelper.getHttpProxy();
         boolean usedProxy = proxy != null && proxy.type() != java.net.Proxy.Type.DIRECT;
         try {
-            return postOnce(url, content, daemonLabel, appVersion, proxy);
+            return uploadBytesToUrl(url, body, contentType, headers, proxy);
         } catch (Exception primary) {
             if (!usedProxy) throw primary;
             Log.w(TAG, "Upload via proxy failed (" + primary.getMessage() + "); retrying direct");
             com.overdrive.app.mqtt.ProxyHelper.invalidateCache();
             try {
-                return postOnce(url, content, daemonLabel, appVersion, java.net.Proxy.NO_PROXY);
+                return uploadBytesToUrl(url, body, contentType, headers, java.net.Proxy.NO_PROXY);
             } catch (Exception retry) {
-                // Surface the proxy-attempt error (what the user is likelier to
-                // recognize) with the direct-retry detail appended.
                 throw new java.io.IOException(
                         primary.getMessage() + " (direct retry: " + retry.getMessage() + ")");
             }
         }
     }
 
-    /** Single POST attempt with an explicit proxy (or NO_PROXY). */
-    private static Result postOnce(String url, String content, String daemonLabel,
-                                   String appVersion, java.net.Proxy proxy) throws Exception {
-        // callTimeout bounds the WHOLE attempt (connect+write+read) so the
-        // daemon always replies within the IPC client's read window. Two
-        // attempts max (proxy → direct retry) → ≤ 2×callTimeout must stay under
-        // the IPC read timeout (UPLOAD_IPC_TIMEOUT_MS, 30s). 12s × 2 = 24s < 30s.
-        // The per-phase timeouts are kept as inner bounds.
+    /** Single POST attempt with an explicit URL and proxy (package-private for loopback tests). */
+    static Result uploadBytesToUrl(
+            String uploadEndpointUrl,
+            byte[] content,
+            String contentType,
+            Map<String, String> headers,
+            java.net.Proxy proxy) throws Exception {
+        // Two attempts max (proxy → direct retry): 18s × 2 = 36s < IPC timeout (45s).
         OkHttpClient.Builder b = new OkHttpClient.Builder()
-                .callTimeout(12, TimeUnit.SECONDS)
-                .connectTimeout(8, TimeUnit.SECONDS)
-                .writeTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(12, TimeUnit.SECONDS)
+                .callTimeout(18, TimeUnit.SECONDS)
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .writeTimeout(18, TimeUnit.SECONDS)
+                .readTimeout(18, TimeUnit.SECONDS)
                 .followRedirects(true);
         if (proxy != null && proxy.type() != java.net.Proxy.Type.DIRECT) {
             b.proxy(proxy);
         }
         OkHttpClient client = b.build();
 
+        MediaType mediaType = "application/zip".equalsIgnoreCase(contentType) ? ZIP : OCTET_STREAM;
         Request.Builder rb = new Request.Builder()
-                .url(url)
-                .post(RequestBody.create(content, TEXT))
-                .header("X-Overdrive-Daemon", daemonLabel != null ? daemonLabel : "unknown");
-        if (appVersion != null && !appVersion.isEmpty()) {
-            rb.header("X-Overdrive-Version", appVersion);
+                .url(uploadEndpointUrl)
+                .post(RequestBody.create(content, mediaType));
+        if (headers != null) {
+            for (Map.Entry<String, String> h : headers.entrySet()) {
+                if (h.getKey() != null && h.getValue() != null && !h.getValue().isEmpty()) {
+                    rb.header(h.getKey(), h.getValue());
+                }
+            }
         }
 
         try (Response resp = client.newCall(rb.build()).execute()) {
@@ -399,9 +494,12 @@ public final class LogUploader {
                 // failure — don't trigger the direct-retry for it.
                 return Result.failure(err);
             }
-            String code = new JSONObject(body).optString("code", "");
+            JSONObject json = new JSONObject(body);
+            String code = json.optString("code", "");
             if (code.isEmpty()) return Result.failure("No code returned");
-            return Result.success(code);
+            int size = json.optInt("size", content != null ? content.length : 0);
+            long expiresAt = json.optLong("expiresAt", 0L);
+            return Result.success(code, size, 0, expiresAt);
         }
     }
 }

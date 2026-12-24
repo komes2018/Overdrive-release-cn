@@ -310,11 +310,14 @@ android {
         externalNativeBuild { cmake { cppFlags += "-std=c++17" } }
 
         // Default diagnostics fields (overridden per buildType). LOG_CAPTURE gates the
-        // in-app log-upload UI; LOG_UPLOAD_URL is the Cloudflare Worker endpoint. Both
-        // OFF/empty by default (release/debug); braveheart flips them on. Restored from
-        // the working build's generated BuildConfig (default-config fields).
+        // in-app file logging; LOG_UPLOAD_URL is the Cloudflare Worker endpoint for
+        // one-tap diagnostic bundle uploads. Defaults to overdrive.komes2018.cloud/logs
+        // so debug/release/braveheart builds all support retrieval-code uploads; pass
+        // -PoverdriveLogUploadUrl="" to opt out.
+        val defaultLogUploadUrl = (project.findProperty("overdriveLogUploadUrl") as? String)?.trim()
+            ?: "https://overdrive.komes2018.cloud/logs"
         buildConfigField("boolean", "LOG_CAPTURE", "false")
-        buildConfigField("String", "LOG_UPLOAD_URL", "\"\"")
+        buildConfigField("String", "LOG_UPLOAD_URL", "\"$defaultLogUploadUrl\"")
     }
 
     buildFeatures {
@@ -412,12 +415,12 @@ android {
             // Rolling channel + diagnostics on.
             buildConfigField("String", "UPDATE_CHANNEL", "\"braveheart\"")
             buildConfigField("boolean", "LOG_CAPTURE", "true")
-            // Cloudflare Worker that stashes an uploaded daemon log and returns a short
-            // retrieval code. Supplied at build time (-PoverdriveLogUploadUrl=…) rather
-            // than hardcoded, so this tree carries no deployment-specific endpoint.
-            // Empty → the in-app log upload is disabled, same as release/debug.
-            buildConfigField("String", "LOG_UPLOAD_URL",
-                "\"${project.findProperty("overdriveLogUploadUrl") as? String ?: ""}\"")
+            // Cloudflare Worker that stashes an uploaded diagnostic bundle and returns a
+            // short retrieval code. Keep in sync with defaultConfig so braveheart does
+            // not blank out the default endpoint when no Gradle property is passed.
+            val braveheartLogUploadUrl = (project.findProperty("overdriveLogUploadUrl") as? String)?.trim()
+                ?: "https://overdrive.komes2018.cloud/logs"
+            buildConfigField("String", "LOG_UPLOAD_URL", "\"$braveheartLogUploadUrl\"")
         }
     }
     
