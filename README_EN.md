@@ -84,7 +84,7 @@
   - **Telegram & WebPush**: supported out of the box alongside domestic webhooks.
 - **Ultra-Low Parked Power (~7–12W) & Dual Battery Protection**:
   - Real backlight power-off (not dim-to-zero), idle frame-rate drop, and 5-minute dual WakeLock renewal.
-  - Validated on real vehicles since `v49.9.37` through `v50.x`: ~**7W** static overnight average (~0.18 kWh over 26 h ≈ **1% SOC on an 18.3 kWh battery**; actual % varies by battery pack size).
+  - Validated on real vehicles since `v49.9.37` through `v51.x`: ~**7W** static overnight average (~0.18 kWh over 26 h ≈ **1% SOC on an 18.3 kWh battery**; actual % varies by battery pack size).
   - Dual protection via BYD's OEM HV-to-12V smart top-up (`13.0–13.8V` overnight) and built-in `SocCutoffMonitor` (default **10%** SOC cutoff with 60 s debounce while not charging).
 - **5 Remote Access Channels**: **LAN**, **Tailscale** (with HTTPS & remote ADB), **WireGuard / EasyTier** (including ADB 5555 mapping), **Zrok**, and **Cloudflare Tunnel**.
 - **Blind-Spot View, SafeKeep & Quality-of-Life**:
@@ -112,7 +112,7 @@
 ## Quick Start
 
 1. **Download the APK** from [**komes2018.cloud**](https://komes2018.cloud/) (fast mirror in China) or [**GitHub Releases**](https://github.com/komes2018/Overdrive-release-cn/releases):
-   - **Stable (recommended for daily use)**: latest `Overdrive-v50.x-cn-sec.apk` (`v*-cn-sec` tags).
+   - **Stable (recommended for daily use)**: latest `Overdrive-v51.x-cn-sec.apk` (`v*-cn-sec` tags).
    - **Preview (`braveheart` pre-release)**: early access to new features; switch channels anytime under **Settings → About → Update channel**.
 2. **Enable USB debugging & install**: turn on **USB debugging** in head-unit Developer Options, then install via USB flash drive or `adb install -r`.
 3. **First-launch authorization & hard reboot**:

@@ -584,7 +584,7 @@
               <p class="m-path">路径：<span>车机 App 设置 → 转向盲区影像</span> 或 <span>Web 侧边栏 → 盲区影像</span>（<code>/blindspot</code>）</p>
               <ul class="m-list">
                 <li>拨动左右转向灯自动弹出侧后方低延迟画面，支持 <strong>中控大屏</strong> 或 <strong>液晶仪表盘</strong> 显示，并默认支持 <strong>「倒车时自动隐藏」</strong>。</li>
-                <li><strong>低速转弯与原车 360 弹窗冲突</strong>：可将 <strong>「触发车速区间 → 最低车速」</strong> 调高至原车自动弹 360 的车速以上；<strong>Braveheart 尝鲜版 / 后续稳定版</strong>另新增默认开启的 <strong>「原车 360 影像界面自动隐藏」</strong> 开关（仅中控大屏生效，仪表盘投屏不受影响）。</li>
+                <li><strong>低速转弯与原车 360 弹窗冲突</strong>：现已内置默认开启的 <strong>「原车 360 影像界面自动隐藏」</strong> 开关（仅中控大屏生效，仪表盘投屏不受影响）；也可按需将 <strong>「触发车速区间 → 最低车速」</strong> 调高至原车自动弹 360 的车速以上。</li>
                 <li>老款 DiLink 3 车机如感觉倒车或转弯原厂 360 变卡，可随时关闭盲区影像热备。</li>
               </ul>
             </article>
@@ -644,13 +644,17 @@
                       <td>按顺序查：已停用流量监控并硬重启 → 摄像头 / Web 守护进程正在运行 → 局域网或 Tailscale 两端均在线。</td>
                     </tr>
                     <tr>
+                      <td>底部导航栏需上滑才显示</td>
+                      <td>升级至最新正式版会自动自愈，也可直接点车机 <code>诊断 → 恢复底部导航栏</code> 一键恢复。</td>
+                    </tr>
+                    <tr>
                       <td>忘记 App PIN 锁密码</td>
                       <td>电脑通过 USB 调试执行 <code>adb shell touch /data/local/tmp/.overdrive_pin_reset</code> 清除，无需重装。</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
-              <p class="m-tip"><strong>仍未解决？</strong>请在车机 <strong>「诊断」</strong> 或 Web <strong>「关于」</strong> 一键导出脱敏诊断日志（<strong>Braveheart 尝鲜版 / 后续稳定版</strong>支持一键上传生成 <strong>8 位提取码</strong>，自动擦除 VIN、手机号、IP、坐标与 Webhook），附车型年份与截图私信小红书 <strong>66慢点长大</strong>（<a href="#contact">查看联系方式</a>）或提交 <a href="https://github.com/komes2018/Overdrive-release-cn/issues" target="_blank" rel="noopener">GitHub Issues</a>。</p>
+              <p class="m-tip"><strong>仍未解决？</strong>请在车机 <strong>「诊断」</strong> 或 Web <strong>「关于」</strong> 一键上传脱敏诊断日志生成 <strong>8 位提取码</strong>（自动擦除 VIN、手机号、IP、坐标与 Webhook），附车型年份与截图私信小红书 <strong>66慢点长大</strong>（<a href="#contact">查看联系方式</a>）或提交 <a href="https://github.com/komes2018/Overdrive-release-cn/issues" target="_blank" rel="noopener">GitHub Issues</a>。</p>
             </article>
           </div>
         </section>

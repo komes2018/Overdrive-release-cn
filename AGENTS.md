@@ -26,7 +26,7 @@
 | compileSdk / buildTools | `36` / `36.0.0` | |
 | **minSdk** | `28` | 需要 `Image.getHardwareBuffer()` 零拷贝相机路径 |
 | **targetSdk** | **25（故意压低）** | 提高会让 `app_process` 守护进程受后台限制，**不要改** |
-| versionCode / versionName | `50201` / `50.2.1` | 以 `app/build.gradle.kts` 当前默认值为准；可用 `-PoverdriveVersionCode=… -PoverdriveVersionName=…` 覆盖 |
+| versionCode / versionName | `51000` / `51.0.0` | 以 `app/build.gradle.kts` 当前默认值为准；可用 `-PoverdriveVersionCode=… -PoverdriveVersionName=…` 覆盖 |
 | NDK / CMake | `26.1.10909125` / `3.22.1` | C++17 |
 | ABI | **无 abiFilters**，用 `splits.abi { include("arm64-v8a") }` | 改打包方式前先想清楚 |
 | Java | 源码/目标 11；**stubs 用 release 17 编译**；CI 用 JDK 17 | |
