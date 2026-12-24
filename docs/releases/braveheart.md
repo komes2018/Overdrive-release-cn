@@ -1,10 +1,17 @@
-<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 一键上传脱敏诊断包、日志脱敏补强与 8 项稳定性修复 -->
+<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 原车 360 自动避让三项实车优化与威慑提示本地化 -->
 
 ## OverDrive 尝鲜版（braveheart-v{{VERSION}} · 滚动预览通道）
 
 > 本通道用于提前体验主线已通过 CI 回归测试的新特性与修复，稳定版车友可继续停留在稳定版通道。
 
 ### ✨ 本次尝鲜亮点（`versionName={{VERSION}}` · `versionCode={{VERSION_CODE}}` · `UPDATE_CHANNEL=braveheart`）
+- **原车 360 自动避让三项实车细节优化（`c919f4a67`）**：
+  - **消除退出 360 后 ~0.5s 误报闪断**：`Native360VisibilityProbe` 在 Binder 栈顶从原车 360 切回非 360 应用时清理残留窗口探针与过期无障碍提示；`dumpsys window` 解析忽略 `mAnimatingExit=true` / `mAppStopped=true` 窗口，并按 Z 序过滤被可见非 360 `BASE_APPLICATION` 遮挡的退场 360 Activity（悬浮窗形态的 360 仍正常识别）；
+  - **过滤第三方悬浮栏干扰**：`KeepAliveAccessibilityService` 仅在真正的 Activity 窗口切到前台时才发 `active=0` 清零无障碍 360 状态，避免嘟嘟桌面等常驻 `APPLICATION_OVERLAY` 栏在 360 期间提前解除隐藏；
+  - **门禁阻断时立即隐藏盲区图层**：因 `native360`（或 `reverse`）阻断时跳过 `BS_OFF_DEBOUNCE_MS`（800ms）防抖，已弹出的盲区卡片在触发原车 360 瞬间立即收起。
+- **中控屏威慑预览提示接入 `server-i18n`（`5bee84e9c`）**：`ScreenDeterrent` 与 `SurveillanceApiHandler` 的预览拦截/失败提示全部接入三语 `server-i18n`（`zh-CN / zh-TW / en`），并明确需熄火驻车条件方可触发预览。
+
+### 📦 保留 `v50.2.8` / `v50.2.7` / `v50.2.6` 及此前尝鲜特性
 - **一键上传脱敏诊断包与提取码管理（`f8044e22e`）**：车机「诊断」页与 Web「关于」页支持一键打包脱敏后的各守护进程日志与白名单环境摘要（`env.json`，绝不包含密钥、Webhook、账号与安全围栏坐标），上传至国内边缘节点返回提取码便于排障反馈；守护进程不可用时支持 App 进程兜底直传。
 - **转向盲区 `40°/310°` 角度预设保留**：修复 `_normRot` 校验将 `40°/310°` 重置为 `0°` 的问题（`road-sense.js?v=native360_2`）。
 - **PHEV 剩余电量异常值校验（上游 `#2626`）**：收紧 `getBatteryPowerHEV` / `getBatteryCapacity` 需 `SOC > 5%` 校验，本周期无新读数且旧 `remainKwh` 不匹配电池包时自动丢弃回退 SOC 估算。
