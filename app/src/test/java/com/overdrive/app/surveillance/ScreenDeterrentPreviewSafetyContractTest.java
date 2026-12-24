@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
+import org.json.JSONObject;
 import org.junit.Test;
 
 public class ScreenDeterrentPreviewSafetyContractTest {
@@ -140,6 +141,55 @@ public class ScreenDeterrentPreviewSafetyContractTest {
         assertTrue(activityEntryEnd > activityEntry);
         assertTrue(manifest.substring(activityEntry, activityEntryEnd).contains(
                 "android:permission=\"android.permission.DUMP\""));
+    }
+
+    @Test
+    public void previewErrorsAreLocalizedViaServerI18n() throws Exception {
+        String deterrent = readRepositoryFile(
+                "app/src/main/java/com/overdrive/app/surveillance/ScreenDeterrent.java");
+        String api = readRepositoryFile(
+                "app/src/main/java/com/overdrive/app/server/SurveillanceApiHandler.java");
+
+        assertTrue(deterrent.contains("Messages.get(\"errors.screen_deterrent_preview_blocked\")"));
+        assertTrue(deterrent.contains("Messages.get(\"errors.screen_deterrent_daemon_not_ready\")"));
+        assertTrue(deterrent.contains("Messages.get(\"errors.screen_deterrent_already_active\")"));
+        assertTrue(deterrent.contains("Messages.get(\"errors.screen_deterrent_stopping\")"));
+        assertTrue(deterrent.contains("Messages.get(\"errors.screen_deterrent_gate_publish_failed\")"));
+        assertTrue(deterrent.contains("Messages.get(\"errors.screen_deterrent_worker_unavailable\")"));
+        assertFalse(deterrent.contains("Preview blocked until the vehicle is safely parked"));
+        assertTrue(api.contains("Messages.get(\"errors.screen_deterrent_trigger_failed_with_detail\""));
+
+        String[] requiredKeys = {
+                "screen_deterrent_preview_blocked",
+                "screen_deterrent_daemon_not_ready",
+                "screen_deterrent_already_active",
+                "screen_deterrent_stopping",
+                "screen_deterrent_gate_publish_failed",
+                "screen_deterrent_worker_unavailable",
+                "screen_deterrent_trigger_failed_with_detail"
+        };
+        String[] locales = {"en", "zh-CN", "zh-TW"};
+        for (String locale : locales) {
+            JSONObject root = new JSONObject(readRepositoryFile(
+                    "app/src/main/assets/server-i18n/" + locale + ".json"));
+            JSONObject errors = root.optJSONObject("errors");
+            assertTrue("Missing errors object in " + locale, errors != null);
+            for (String key : requiredKeys) {
+                String value = errors.optString(key, "");
+                assertFalse("Missing or empty errors." + key + " in " + locale,
+                        value == null || value.trim().isEmpty());
+            }
+            assertTrue("Missing {0} placeholder in " + locale,
+                    errors.optString("screen_deterrent_trigger_failed_with_detail", "")
+                            .contains("{0}"));
+            if ("zh-CN".equals(locale)) {
+                String blocked = errors.optString("screen_deterrent_preview_blocked", "");
+                assertTrue("zh-CN blocked message should mention ACC 关闭",
+                        blocked.contains("ACC 关闭"));
+                assertTrue("zh-CN blocked message should mention 熄火",
+                        blocked.contains("熄火"));
+            }
+        }
     }
 
     private static void assertInputCaptureClosesAfterVisualTeardown(

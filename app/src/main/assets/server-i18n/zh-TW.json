@@ -134,7 +134,14 @@
         "data_quota_invalid_threshold": "預警提醒比例必須是整數",
         "data_quota_threshold_range": "預警提醒比例必須介於 {0} 和 {1}% 之間",
         "data_quota_nothing_to_update": "沒有需要更新的內容",
-        "data_quota_persist_failed": "儲存車機流量上限設定失敗"
+        "data_quota_persist_failed": "儲存車機流量上限設定失敗",
+        "screen_deterrent_preview_blocked": "僅支援在車輛熄火（ACC 關閉）且安全停車後預覽",
+        "screen_deterrent_daemon_not_ready": "攝影機背景服務尚未就緒，暫時無法預覽",
+        "screen_deterrent_already_active": "中控螢幕威懾正在顯示中",
+        "screen_deterrent_stopping": "中控螢幕威懾正在停止，請稍候",
+        "screen_deterrent_gate_publish_failed": "無法寫入預覽安全狀態，請重試",
+        "screen_deterrent_worker_unavailable": "中控螢幕預覽工作執行緒不可用",
+        "screen_deterrent_trigger_failed_with_detail": "觸發中控螢幕威懾失敗：{0}"
     },
     "notifications": {
         "charging_started": "開始充電",

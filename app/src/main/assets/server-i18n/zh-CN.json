@@ -140,7 +140,14 @@
         "data_quota_invalid_threshold": "预警提醒比例必须是整数",
         "data_quota_threshold_range": "预警提醒比例必须介于 {0} 和 {1}% 之间",
         "data_quota_nothing_to_update": "没有需要更新的内容",
-        "data_quota_persist_failed": "保存车机流量限额设置失败"
+        "data_quota_persist_failed": "保存车机流量限额设置失败",
+        "screen_deterrent_preview_blocked": "仅支持在车辆熄火（ACC 关闭）且安全驻车后预览",
+        "screen_deterrent_daemon_not_ready": "摄像头守护进程尚未就绪，暂无法预览",
+        "screen_deterrent_already_active": "中控屏威慑正在显示中",
+        "screen_deterrent_stopping": "中控屏威慑正在停止，请稍候",
+        "screen_deterrent_gate_publish_failed": "无法写入预览安全状态，请重试",
+        "screen_deterrent_worker_unavailable": "中控屏预览工作线程不可用",
+        "screen_deterrent_trigger_failed_with_detail": "触发中控屏威慑失败：{0}"
     },
     "notifications": {
         "charging_started": "开始充电",

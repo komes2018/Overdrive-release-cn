@@ -20,6 +20,7 @@ import com.overdrive.app.byd.routing.DrivingSafetyGuard;
 import com.overdrive.app.config.UnifiedConfigManager;
 import com.overdrive.app.daemon.DaemonBootstrap;
 import com.overdrive.app.logging.DaemonLogger;
+import com.overdrive.app.server.Messages;
 import com.overdrive.app.util.DaemonFonts;
 
 import org.json.JSONObject;
@@ -489,15 +490,15 @@ public final class ScreenDeterrent {
      */
     public String previewNow() {
         if (previewBlocked()) {
-            return "Preview blocked until the vehicle is safely parked";
+            return Messages.get("errors.screen_deterrent_preview_blocked");
         }
         refreshHotCacheFromDisk();
         Context ctx = resolveContext();
         if (ctx == null) {
-            return "Screen preview unavailable until the camera daemon is ready";
+            return Messages.get("errors.screen_deterrent_daemon_not_ready");
         }
         if (!inFlight.compareAndSet(false, true)) {
-            return "Screen deterrent is already active";
+            return Messages.get("errors.screen_deterrent_already_active");
         }
 
         restorePanelAfterSession = false;
@@ -507,7 +508,7 @@ public final class ScreenDeterrent {
         if (terminalStopRequested.get()) {
             inFlight.set(false);
             terminalStopRequested.compareAndSet(true, false);
-            return "Screen deterrent is stopping";
+            return Messages.get("errors.screen_deterrent_stopping");
         }
         final String inputToken = prepareInputCapture();
         previewDeadlineElapsedMs =
@@ -517,7 +518,7 @@ public final class ScreenDeterrent {
             clearSessionGate();
             inFlight.set(false);
             terminalStopRequested.set(false);
-            return "Could not publish the preview safety gate";
+            return Messages.get("errors.screen_deterrent_gate_publish_failed");
         }
 
         try {
@@ -536,7 +537,7 @@ public final class ScreenDeterrent {
             clearSessionGate();
             inFlight.set(false);
             terminalStopRequested.set(false);
-            return "Screen preview worker unavailable";
+            return Messages.get("errors.screen_deterrent_worker_unavailable");
         }
     }
 

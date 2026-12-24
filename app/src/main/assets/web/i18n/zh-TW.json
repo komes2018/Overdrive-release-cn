@@ -1617,6 +1617,8 @@
         "screen_deterrent_timeout": "截止時間上傳",
         "screen_deterrent_remove_title": "移除上傳的圖像?",
         "screen_deterrent_remove_body": "這項措施將會被預設的紅色屏幕重新啟動.",
+        "deterrent_test_ok": "中控螢幕威懾預覽已觸發",
+        "deterrent_test_failed": "觸發中控螢幕威懾預覽失敗",
         "byd_clear_creds_title": "清除BYD雲端的認證?",
         "byd_clear_creds_body": "阻礙器 (閃光燈,喇) 將停止運作,直到您重新設定.",
         "byd_cloud_merge_card": "汽車資料來源",

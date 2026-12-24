@@ -104,7 +104,7 @@ public class SurveillanceApiHandler {
                 if (error == null) HttpResponse.sendJsonSuccess(out);
                 else HttpResponse.sendJsonError(out, error);
             } catch (Exception e) {
-                HttpResponse.sendJsonError(out, "Failed to trigger screen deterrent: " + e.getMessage());
+                HttpResponse.sendJsonError(out, Messages.get("errors.screen_deterrent_trigger_failed_with_detail", e.getMessage()));
             }
             return true;
         }
