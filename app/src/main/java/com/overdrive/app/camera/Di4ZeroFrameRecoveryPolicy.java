@@ -44,4 +44,30 @@ final class Di4ZeroFrameRecoveryPolicy {
                 : everReceivedCallbackFirstAccOn;
         return selectStrategy(everReceivedInCurrentAccState, zeroFrameAttempts);
     }
+
+    static boolean shouldResetRecoveryForAccOn(
+            boolean producerStaleOrNeverDeliveredSinceOpen,
+            boolean parkedRailExhausted) {
+        return producerStaleOrNeverDeliveredSinceOpen || parkedRailExhausted;
+    }
+
+    static boolean shouldBypassReopenFloorOnAccOn(
+            boolean accOff,
+            boolean bypassArmed,
+            long sinceLastAttemptMs,
+            long minIntervalMs) {
+        return !accOff && bypassArmed && sinceLastAttemptMs < minIntervalMs;
+    }
+
+    static boolean shouldPauseParkedRecoveryInsteadOfRestart(
+            boolean accOff,
+            boolean everReceivedAccOffCallbackFirst,
+            boolean hasWorkingAccOffFallback,
+            int reopenAttempts,
+            int maxAttempts) {
+        return accOff
+                && !everReceivedAccOffCallbackFirst
+                && !hasWorkingAccOffFallback
+                && reopenAttempts >= maxAttempts;
+    }
 }

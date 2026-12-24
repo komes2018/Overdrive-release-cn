@@ -1,20 +1,21 @@
-<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 优化 DiLink 4 驻车秒级黑屏、驻车零帧独立自救与实时监控秒开 -->
+<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 消除驻车上车 50 秒冷却转圈并停止无供电车型夜间循环重启与前摄空转 -->
 
 ## OverDrive 尝鲜版（braveheart-v{{VERSION}} · 滚动预览通道）
 
 > 本通道用于提前体验主线已通过 CI 回归测试的新特性与修复，稳定版车友可继续停留在稳定版通道。
 
 ### ✨ 本次尝鲜亮点（`versionName={{VERSION}}` · `versionCode={{VERSION_CODE}}` · `UPDATE_CHANNEL=braveheart`）
-- **优化 DiLink 4 驻车黑屏响应（消除两次“等满 2 分钟才暗”）**：
-  - `StealthPanel` 新增 `noteAccOffObserved()`，在 `AccSentryDaemon.enterSentryMode()` 进入 ACC OFF 时立即清除上一轮 ACC ON 遗留的 120s 抑制时间戳，避免短时开关车后被误拦 2 分钟；
-  - 熄屏失败退避改为渐进重试（第 1 次 5s → 第 2 次 15s → 第 3 次起 120s 冷却），跳过刚锁车瞬间的 `wake-up reason 9` 瞬态冲突（零 `SurfaceControl.setDisplayPowerMode`、零 `screen_brightness` 写入红线保持不变）。
-- **修补 DiLink 4 零帧自救的 ACC ON 误锁漏点**：
-  - `Di4ZeroFrameRecoveryPolicy` 与 `PanoramicCameraGpu` 将 ACC ON 与 ACC OFF 的 `CALLBACK_FIRST` 出帧记录拆分为独立闸门，锁车前 ACC ON 正常出过帧不再锁死驻车 ACC OFF 阶段的阶段 1/2 零帧自救；
-  - 同时锁定驻车阶段实测有效的兼容策略（`dilink4WorkingAccOffFallback`），后续锁车可直接复用；已能在驻车 `CALLBACK_FIRST` 正常出帧的车型零行为变化。
-- **消除「实时监控」/「仪表盘」进页面 5～7 秒绿圈空转**：
-  - `live-view.html` 与 `index.html` 将 `BYD.map.init()` 推迟至 `window.load` 之后异步执行，避免国内/地库环境下 `tile.openstreetmap.de` 瓦片超时拖住 `onPageFinished()` 全屏加载遮罩；视频流初始化保持即时启动。
+- **消除 DiLink 4 锁车后刚上车 ~50 秒无帧转圈（上车即清冷却）**：
+  - `PanoramicCameraGpu` 新增 `onAccOnPowerRailRestored()`，在 `GpuSurveillancePipeline.onAccOn()` 边沿若检测到驻车期间流停滞/零帧或已触发驻车断电挂起，立即取消遗留的延迟重开、重置失败计数并授予一次性 `reopen floor` 跳过权限；
+  - 避免驻车 60 秒冷却窗口拖住上车后的首次重开，刚通电即可快速恢复全景画面与实时监控；健康持续出帧的车型零额外重开。
+- **停止 360 无供电车型夜间 `CameraDaemon` 无限重启与前摄空转耗电**：
+  - 当 ACC OFF 期间 `CALLBACK_FIRST` 从未出帧、无有效驻车兼容策略且所有 5 次重开（含全部回退策略）均 0 帧时，`PanoramicCameraGpu` 将驻车电源轨标记为已耗尽并暂停驻车自救直至下次 ACC ON，不再反复触发进程级重启；
+  - `OemDashcamApiHandler` 新增 `shouldKeepWarmOemForParkedSmart(...)`，在 360 驻车无供电时自动停止 `surv=smart` 的 1080p@30fps 热备空转编码，避免白白耗电；手动「连续录像（`surv=continuous`）」与实时查看（View 6）不受影响，待 ACC ON 恢复出帧后自动重新计算生命周期。
 
-### 📦 保留 `v50.2.5` 及此前尝鲜特性
+### 📦 保留 `v50.2.6` / `v50.2.5` 及此前尝鲜特性
+- **优化 DiLink 4 驻车黑屏响应（消除两次“等满 2 分钟才暗”）**：`StealthPanel.noteAccOffObserved()` 立即清除上一轮 ACC ON 遗留的 120s 抑制时间戳，熄屏失败改为 `5s → 15s → 120s` 渐进重试（零 `SurfaceControl.setDisplayPowerMode`、零 `screen_brightness` 写入红线不变）；
+- **修补 DiLink 4 零帧自救的 ACC ON 误锁漏点**：拆分 ACC ON / ACC OFF 的 `CALLBACK_FIRST` 出帧闸门，并记住驻车实测有效的兼容策略（`dilink4WorkingAccOffFallback`）；
+- **消除「实时监控」/「仪表盘」进页面 5～7 秒绿圈空转**：`live-view.html` 与 `index.html` 将 `BYD.map.init()` 推迟至 `window.load` 之后异步执行；
 - **修复 DiLink 4/5 驻车再上车后持续录像变回未开启**：`RecordingModeManager` 在 ACC OFF 改为仅置 `modeActive = false` 并调用 `reconcileCameraProfile()`，不再清空 `currentMode`；
 - **修复「仅驻车哨兵（省资源）一键方案」回退未启用**：`SurveillanceApiHandler` 统一读写 `surveillanceEnabled`，`recording.js` 轮询同步刷新 `_ecoPreset`，`WebViewFragment` 对 `/api/surveillance/preset` 放宽至 30 秒超时；
 - **增强 DiLink 4 熄屏回退并熔断循环放锁/重锁**：补齐释放锁后 `TurnBacklightOffWithLock(null)` 与 `BYDAutoSettingDevice.turnBacklightOff()` 回退，并输出一次性背光能力诊断日志；

@@ -59,6 +59,22 @@ public class OemDashcamAxisIsolationTest {
     }
 
     @Test
+    public void parkedSmartKeepWarmStopsWhenPanoRailIsUnavailableWithoutAffectingContinuous() {
+        assertTrue(OemDashcamApiHandler.shouldKeepWarmOemForParkedSmart(
+                "smart", false, false, false));
+        assertFalse(OemDashcamApiHandler.shouldKeepWarmOemForParkedSmart(
+                "smart", false, false, true));
+        assertFalse(OemDashcamApiHandler.shouldKeepWarmOemForParkedSmart(
+                "smart", true, false, false));
+        assertFalse(OemDashcamApiHandler.shouldKeepWarmOemForParkedSmart(
+                "smart", false, true, false));
+        assertFalse(OemDashcamApiHandler.shouldKeepWarmOemForParkedSmart(
+                "continuous", false, false, false));
+        assertTrue(OemDashcamApiHandler.shouldRecordOemForAxes(
+                "off", "continuous", false, false, false));
+    }
+
+    @Test
     public void surveillanceQuotaPoolIncludesDvrAndDeleteInvalidatesBothCaches() {
         List<String> survAux = Arrays.asList(StorageManager.auxiliaryPrefixesForCategory("surveillance"));
         assertTrue(survAux.contains("thumb_"));

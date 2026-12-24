@@ -4868,6 +4868,7 @@ public class GpuSurveillancePipeline {
                 // while preserving the AVMCamera handle. Re-arm that handle
                 // in place now, before blind-spot/camera-view becomes visible.
                 if (camera != null) {
+                    camera.onAccOnPowerRailRestored();
                     camera.requestDiLink4ProducerRecovery("acc-on persistent handle");
                 }
             } else {
@@ -10205,6 +10206,11 @@ public class GpuSurveillancePipeline {
         PanoramicCameraGpu current = camera;
         return current != null &&
                 current.isDiLink5SourcePausedForSystemAvm();
+    }
+
+    public boolean isDiLink4ParkedRailExhausted() {
+        PanoramicCameraGpu current = camera;
+        return current != null && current.isDiLink4ParkedRailExhausted();
     }
     
     /**

@@ -566,6 +566,7 @@ public class OemDashcamApiHandler {
         // they never asked for — and conversely a "rec=off, surv=continuous"
         // user got nothing during ACC OFF if rec was the only path checked.
         boolean panoRecording = isPanoDashcamRecording();
+        boolean panoParkedUnavailable = !accOn && isPanoParkedRailUnavailable();
         boolean recordingDesired = shouldRecordOemForAxes(
                 rec, surv, accOn, survSuppressed, panoRecording);
         boolean surveillanceAxis = isSurveillanceRecordingAxis(
@@ -588,7 +589,8 @@ public class OemDashcamApiHandler {
                 + " (persisted rec=" + rec + " surv=" + surv + " accOn=" + accOn
                 + " survSuppressed=" + survSuppressed
                 + " surveillanceAxis=" + surveillanceAxis
-                + " panoRecording=" + panoRecording + ")"
+                + " panoRecording=" + panoRecording
+                + (panoParkedUnavailable ? " panoParkedUnavailable=true" : "") + ")"
                 + (recordingDesired ? " — will write dvr_*.mp4" : ""));
         }
 
@@ -598,7 +600,8 @@ public class OemDashcamApiHandler {
         // ACC phase each axis is dormant — keeping the pipeline up burns 12V
         // and contends with sentry for the AVMCamera handle on single-client HALs.
         boolean keepWarmRec  = "smart".equals(rec)  &&  accOn;
-        boolean keepWarmSurv = "smart".equals(surv) && !accOn && !survSuppressed;
+        boolean keepWarmSurv = shouldKeepWarmOemForParkedSmart(
+                surv, accOn, survSuppressed, panoParkedUnavailable);
         boolean keepWarm = keepWarmRec
             || keepWarmSurv
             || streamingDesired;
@@ -628,6 +631,11 @@ public class OemDashcamApiHandler {
         return !accOn && !survSuppressed && "continuous".equals(surv);
     }
 
+    static boolean shouldKeepWarmOemForParkedSmart(
+            String surv, boolean accOn, boolean survSuppressed, boolean panoParkedUnavailable) {
+        return "smart".equals(surv) && !accOn && !survSuppressed && !panoParkedUnavailable;
+    }
+
     private static boolean isLifecycleRevisionCurrent(long expectedRevision) {
         return lifecycleRevision.get() == expectedRevision;
     }
@@ -638,6 +646,16 @@ public class OemDashcamApiHandler {
                 com.overdrive.app.daemon.CameraDaemon.getGpuPipeline();
             return pano != null && pano.isRecording();
         } catch (Throwable t) { return false; }
+    }
+
+    private static boolean isPanoParkedRailUnavailable() {
+        try {
+            com.overdrive.app.surveillance.GpuSurveillancePipeline pano =
+                com.overdrive.app.daemon.CameraDaemon.getGpuPipeline();
+            return pano != null && pano.isDiLink4ParkedRailExhausted();
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /** True iff the pano pipeline currently has streaming enabled AND view 6 (OEM

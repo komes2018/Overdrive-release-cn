@@ -2536,6 +2536,7 @@ public class PanoramicCameraGpu {
             SurfaceTexture callbackSurface, int callbackEpoch) {
         boolean softRecoverySucceeded;
         boolean deferredReopenCancelled;
+        boolean clearedParkedExhaustion;
         int recoveryCycles;
         String demandReason;
         synchronized (diLink4SurfaceTextureStateLock) {
@@ -2547,6 +2548,9 @@ public class PanoramicCameraGpu {
                 return;
             }
             dilink4LastGenuineFrameArrivalMs = System.currentTimeMillis();
+            dilink4AccOnReopenFloorBypass.set(false);
+            clearedParkedExhaustion = dilink4ParkedRailExhausted;
+            dilink4ParkedRailExhausted = false;
             softRecoverySucceeded =
                 dilink4SoftRecoveryInFlight.getAndSet(false);
             if (softRecoverySucceeded) {
@@ -2588,6 +2592,13 @@ public class PanoramicCameraGpu {
         if (deferredReopenCancelled) {
             logger.info("DiLink 4 deferred full reopen cancelled — producer"
                 + " delivered a genuine SurfaceTexture frame");
+        }
+        if (clearedParkedExhaustion) {
+            logger.info("DiLink 4 producer resumed after parked exhaustion —"
+                + " refreshing OEM dashcam lifecycle");
+            try {
+                com.overdrive.app.server.OemDashcamApiHandler.scheduleLifecycleRecalc();
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -3359,6 +3370,46 @@ public class PanoramicCameraGpu {
         }
     }
 
+    public boolean isDiLink4ParkedRailExhausted() {
+        return USE_DILINK4_AVM_PATH && dilink4ParkedRailExhausted;
+    }
+
+    public void onAccOnPowerRailRestored() {
+        if (!USE_DILINK4_AVM_PATH || !running || cameraTornDown) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        boolean neverDeliveredSinceOpen = lastCameraStartTime > 0L
+            && dilink4LastGenuineFrameArrivalMs < lastCameraStartTime;
+        boolean staleNow = isDiLink4ProducerStale(
+            true,
+            dilink4LastGenuineFrameArrivalMs,
+            lastCameraStartTime,
+            now,
+            DILINK4_DEMAND_STALE_MS,
+            0L);
+        boolean wasParkedExhausted = dilink4ParkedRailExhausted;
+        if (!Di4ZeroFrameRecoveryPolicy.shouldResetRecoveryForAccOn(
+                neverDeliveredSinceOpen || staleNow, wasParkedExhausted)) {
+            return;
+        }
+        dilink4ParkedRailExhausted = false;
+        dilink4StallRecoveryExhausted = false;
+        dilink4StallRestartAttempts = 0;
+        consecutiveZeroFrameRestarts = 0;
+        halRecoveryEscalated = false;
+        dilink4LastSoftRecoveryAttemptMs = 0L;
+        boolean cancelledDeferred = dilink4DeferredReopenPending.getAndSet(false);
+        if (cancelledDeferred) {
+            dilink4DeferredReopenEpoch.incrementAndGet();
+        }
+        dilink4AccOnReopenFloorBypass.set(true);
+        logger.info("DiLink 4 ACC-ON power-rail reset: cleared parked recovery state"
+            + " (cancelledDeferred=" + cancelledDeferred
+            + ", wasParkedExhausted=" + wasParkedExhausted
+            + ") — one-shot reopen-floor bypass armed");
+    }
+
     /**
      * One-shot recovery request for lifecycle edges such as ACC ON. This does
      * not make the caller a persistent demand owner; it only repairs an already
@@ -3370,6 +3421,9 @@ public class PanoramicCameraGpu {
 
     private boolean requestDiLink4ProducerRecovery(
             String reason, boolean forceDemandEdge) {
+        if (dilink4ParkedRailExhausted && isVehicleAccOffForDi4Policy()) {
+            return false;
+        }
         if (!USE_DILINK4_AVM_PATH || !running || cameraTornDown
                 || cameraObj == null || restartInProgress.get()
                 || halRecoveryEscalated
@@ -3906,7 +3960,18 @@ public class PanoramicCameraGpu {
             lastCameraStartTime, dilink4LastStallRestartMs);
         long sinceLastAttempt = lastAttemptAnchor > 0L
             ? Math.max(0L, now - lastAttemptAnchor) : Long.MAX_VALUE;
-        if (sinceLastAttempt < DILINK4_ERROR_RESTART_MIN_INTERVAL_MS) {
+        boolean bypassReopenFloor =
+            Di4ZeroFrameRecoveryPolicy.shouldBypassReopenFloorOnAccOn(
+                isVehicleAccOffForDi4Policy(),
+                dilink4AccOnReopenFloorBypass.get(),
+                sinceLastAttempt,
+                DILINK4_ERROR_RESTART_MIN_INTERVAL_MS)
+            && dilink4AccOnReopenFloorBypass.compareAndSet(true, false);
+        if (bypassReopenFloor) {
+            logger.info("DiLink 4 bypassing stale ACC-OFF reopen floor on ACC ON ("
+                + sinceLastAttempt + "ms since previous attempt)");
+        }
+        if (!bypassReopenFloor && sinceLastAttempt < DILINK4_ERROR_RESTART_MIN_INTERVAL_MS) {
             long delay = DILINK4_ERROR_RESTART_MIN_INTERVAL_MS - sinceLastAttempt;
             Handler handler = glHandler;
             if (handler == null
@@ -3990,6 +4055,24 @@ public class PanoramicCameraGpu {
                     .isProcessRestartPending()) {
             return;
         }
+        if (Di4ZeroFrameRecoveryPolicy.shouldPauseParkedRecoveryInsteadOfRestart(
+                isVehicleAccOffForDi4Policy(),
+                dilink4EverReceivedAccOffFrame,
+                dilink4WorkingAccOffFallback != null,
+                dilink4StallRestartAttempts,
+                DILINK4_STALL_RESTART_MAX_ATTEMPTS)) {
+            if (!dilink4ParkedRailExhausted) {
+                dilink4ParkedRailExhausted = true;
+                logger.warn("DiLink 4 parked 360 AVM rail produced 0 frames across "
+                    + dilink4StallRestartAttempts + " ACC-OFF reopens (all fallback strategies"
+                    + " exhausted) — pausing parked recovery until ACC ON instead of"
+                    + " restarting CameraDaemon");
+                try {
+                    com.overdrive.app.server.OemDashcamApiHandler.scheduleLifecycleRecalc();
+                } catch (Throwable ignored) {}
+            }
+            return;
+        }
         if (yieldListener == null) {
             logger.error("DiLink 4 full-rebuild listener unavailable —"
                 + " requesting trip-safe process recovery");
@@ -4017,6 +4100,8 @@ public class PanoramicCameraGpu {
     private volatile Di4ZeroFrameRecoveryPolicy.BootstrapStrategy lastDi4BootstrapStrategy =
         Di4ZeroFrameRecoveryPolicy.BootstrapStrategy.CALLBACK_FIRST;
     private volatile Di4ZeroFrameRecoveryPolicy.BootstrapStrategy dilink4WorkingAccOffFallback = null;
+    private final AtomicBoolean dilink4AccOnReopenFloorBypass = new AtomicBoolean(false);
+    private volatile boolean dilink4ParkedRailExhausted = false;
 
     /** The AVMCamera instance the byte-callback kick was armed ON. Disarm must
      *  target this object, not a fresh read of {@code cameraObj}, so a watcher
@@ -7695,6 +7780,9 @@ public class PanoramicCameraGpu {
             }
             return false;
         }
+        if (dilink4ParkedRailExhausted && isVehicleAccOffForDi4Policy()) {
+            return false;
+        }
         if (dilink4StallRecoveryExhausted
                 || dilink4StallRestartAttempts
                     >= DILINK4_STALL_RESTART_MAX_ATTEMPTS) {
@@ -10166,6 +10254,8 @@ public class PanoramicCameraGpu {
         halRecoveryEscalated = false;
         dilink4StallRestartAttempts = 0;
         dilink4StallRecoveryExhausted = false;
+        dilink4ParkedRailExhausted = false;
+        dilink4AccOnReopenFloorBypass.set(false);
         dilink4RecoveryProofFrames = 0;
         dilink4RecoveryProofSinceMs = 0L;
         dilink4SoftRecoveryEpoch.incrementAndGet();

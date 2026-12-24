@@ -1,6 +1,7 @@
 package com.overdrive.app.camera;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -110,6 +111,43 @@ public class Di4ZeroFrameRecoveryPolicyTest {
         assertTrue(avc.contains("DILINK4_ZERO_FRAME_FALLBACK_COOLDOWN_MS = 120_000L"));
         // Normal warmupAndWait OEM parity must remain untouched.
         assertTrue(avc.contains("dilink4: skipping warmupAndWait (oem-parity"));
+
+        assertTrue(cam.contains("public boolean isDiLink4ParkedRailExhausted()"));
+        assertTrue(cam.contains("public void onAccOnPowerRailRestored()"));
+        assertTrue(cam.contains("dilink4AccOnReopenFloorBypass"));
+        assertTrue(cam.contains("dilink4ParkedRailExhausted"));
+        assertTrue(cam.contains("Di4ZeroFrameRecoveryPolicy.shouldResetRecoveryForAccOn("));
+        assertTrue(cam.contains("Di4ZeroFrameRecoveryPolicy.shouldBypassReopenFloorOnAccOn("));
+        assertTrue(cam.contains("Di4ZeroFrameRecoveryPolicy.shouldPauseParkedRecoveryInsteadOfRestart("));
+        assertTrue(cam.contains("if (!bypassReopenFloor && sinceLastAttempt < DILINK4_ERROR_RESTART_MIN_INTERVAL_MS)"));
+
+        String pipeline = readRepoFile("app/src/main/java/com/overdrive/app/surveillance/GpuSurveillancePipeline.java");
+        assertTrue(pipeline.contains("camera.onAccOnPowerRailRestored();"));
+        assertTrue(pipeline.contains("public boolean isDiLink4ParkedRailExhausted()"));
+
+        String oem = readRepoFile("app/src/main/java/com/overdrive/app/server/OemDashcamApiHandler.java");
+        assertTrue(oem.contains("shouldKeepWarmOemForParkedSmart("));
+        assertTrue(oem.contains("isDiLink4ParkedRailExhausted()"));
+    }
+
+    @Test
+    public void accOnResetAndParkedRailExhaustionPoliciesBehaveCorrectly() {
+        assertTrue(Di4ZeroFrameRecoveryPolicy.shouldResetRecoveryForAccOn(true, false));
+        assertTrue(Di4ZeroFrameRecoveryPolicy.shouldResetRecoveryForAccOn(false, true));
+        assertTrue(Di4ZeroFrameRecoveryPolicy.shouldResetRecoveryForAccOn(true, true));
+        assertFalse(Di4ZeroFrameRecoveryPolicy.shouldResetRecoveryForAccOn(false, false));
+
+        assertTrue(Di4ZeroFrameRecoveryPolicy.shouldBypassReopenFloorOnAccOn(false, true, 10_000L, 60_000L));
+        assertFalse(Di4ZeroFrameRecoveryPolicy.shouldBypassReopenFloorOnAccOn(true, true, 10_000L, 60_000L));
+        assertFalse(Di4ZeroFrameRecoveryPolicy.shouldBypassReopenFloorOnAccOn(false, false, 10_000L, 60_000L));
+        assertFalse(Di4ZeroFrameRecoveryPolicy.shouldBypassReopenFloorOnAccOn(false, true, 60_000L, 60_000L));
+
+        assertTrue(Di4ZeroFrameRecoveryPolicy.shouldPauseParkedRecoveryInsteadOfRestart(true, false, false, 5, 5));
+        assertTrue(Di4ZeroFrameRecoveryPolicy.shouldPauseParkedRecoveryInsteadOfRestart(true, false, false, 6, 5));
+        assertFalse(Di4ZeroFrameRecoveryPolicy.shouldPauseParkedRecoveryInsteadOfRestart(true, false, false, 4, 5));
+        assertFalse(Di4ZeroFrameRecoveryPolicy.shouldPauseParkedRecoveryInsteadOfRestart(false, false, false, 5, 5));
+        assertFalse(Di4ZeroFrameRecoveryPolicy.shouldPauseParkedRecoveryInsteadOfRestart(true, true, false, 5, 5));
+        assertFalse(Di4ZeroFrameRecoveryPolicy.shouldPauseParkedRecoveryInsteadOfRestart(true, false, true, 5, 5));
     }
 
     private static String readRepoFile(String relativePath) throws Exception {
