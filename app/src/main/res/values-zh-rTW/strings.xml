@@ -566,6 +566,13 @@
     <string name="logs_done">完成</string>
     <string name="diagnostics_upload_bundle_title">一鍵上傳診斷日誌</string>
     <string name="diagnostics_upload_bundle_subtitle">自動遮蔽並打包所有守護程式日誌與環境摘要，產生 8 位代碼方便回報</string>
+    <string name="diagnostics_section_restore_system_bar">恢復底部導覽列</string>
+    <string name="diagnostics_restore_system_bar_subtitle">修復底部導覽列需上滑才顯示或狀態列圖示消失的問題</string>
+    <string name="dialog_restore_system_bar_title">恢復底部導覽列與狀態列</string>
+    <string name="dialog_restore_system_bar_message">將清除系統沉浸隱藏與狀態列圖示屏蔽設定，讓車機底部導覽列與狀態列圖示恢復常駐顯示。\n\n若你主動為第三方桌面設定過全螢幕隱藏，可隨後自行重新開啟。</string>
+    <string name="dialog_restore_system_bar_confirm">立即恢復</string>
+    <string name="toast_restore_system_bar_success">已恢復底部導覽列與狀態列；若未立即常駐，切換應用或重啟車機即可生效</string>
+    <string name="toast_restore_system_bar_failed">恢復底部導覽列失敗：%1$s</string>
     <string name="logs_bundle_dialog_title">一鍵上傳診斷包</string>
     <string name="logs_bundle_dialog_desc">將自動遮蔽金鑰、Webhook、VIN、座標、IP 與手機號碼，將各守護程式日誌及裝置摘要壓縮上傳，並回傳 8 位代碼。</string>
     <string name="logs_bundle_issue_label">問題分類（選填）</string>

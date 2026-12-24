@@ -1577,6 +1577,7 @@ public class AccSentryDaemon {
                 } catch (Throwable t) {
                     log("Stealth panel boot recovery failed: " + t.getMessage());
                 }
+                scheduleLegacySystemBarHealAsync("startup");
                 // Started while a park is on disk: ignition hints from before that
                 // park must not count (see seedSentryEntryFromParkedMarker).
                 seedSentryEntryFromParkedMarker();
@@ -4309,6 +4310,8 @@ public class AccSentryDaemon {
         // simple in-memory volatile flip in CameraDaemon, safe inline.
         try { CameraDaemon.setSafeZoneSuppressed(false); } catch (Exception ignored) {}
 
+        scheduleLegacySystemBarHealAsync("exit_sentry");
+
         log("Sentry mode DEACTIVATED");
     }
 
@@ -5072,40 +5075,73 @@ public class AccSentryDaemon {
         return false;
     }
 
+    private static final Object legacySystemBarHealLock = new Object();
+    private static volatile boolean legacySystemBarHealed = false;
+
+    private static void scheduleLegacySystemBarHealAsync(String trigger) {
+        if (legacySystemBarHealed) return;
+        Thread healThread = new Thread(
+                () -> healLegacySystemBarSettingsIfNeeded(trigger),
+                "SystemBarHeal");
+        healThread.setDaemon(true);
+        healThread.start();
+    }
+
+    private static void healLegacySystemBarSettingsIfNeeded(String trigger) {
+        if (legacySystemBarHealed) return;
+        synchronized (legacySystemBarHealLock) {
+            if (legacySystemBarHealed) return;
+            try {
+                ShellResult res = execShellResult(
+                        SystemBarRecoveryPolicy.buildAutoHealShellCommand(),
+                        DEFAULT_SHELL_TIMEOUT_MS,
+                        null);
+                if (res.success
+                        && res.output != null
+                        && res.output.contains(SystemBarRecoveryPolicy.RESULT_AUTO_HEAL_DONE)) {
+                    legacySystemBarHealed = true;
+                    if (SystemBarRecoveryPolicy.didAutoHealClearAnything(res.output)) {
+                        log("Healed legacy system bar overrides (" + trigger + "): "
+                                + res.output.trim().replace('\n', ' '));
+                    }
+                }
+            } catch (Throwable t) {
+                log("healLegacySystemBarSettingsIfNeeded error (" + trigger + "): "
+                        + t.getMessage());
+            }
+        }
+    }
+
     /**
-     * Suppresses parked background bloat (voice wake-word service, karaoke) and
-     * hides status-bar icon redraws while the panel backlight is off to keep the
-     * head unit idle and drop SystemUI/SurfaceFlinger CPU draw without dropping 24/7
-     * network or ADB reachability.
+     * Suppresses parked background bloat (voice wake-word service, karaoke) while
+     * the panel backlight is off to keep the head unit idle without mutating
+     * persistent SystemUI navigation/status-bar settings.
      */
     private static void applyParkedPowerSlimming(long transitionGeneration) {
         if (!isKeepAliveCommitCurrent(transitionGeneration)) return;
         try {
             ShellResult res = execShellResult(
                     "am force-stop com.byd.autovoice >/dev/null 2>&1; "
-                            + "am force-stop com.byd.minikaraoke >/dev/null 2>&1; "
-                            + "settings put global policy_control immersive.full=* >/dev/null 2>&1; "
-                            + "settings put secure icon_blacklist mobile,wifi,bluetooth,location,volume,alarm_clock,rotate,headset,data_saver,hotspot,zen >/dev/null 2>&1",
+                            + "am force-stop com.byd.minikaraoke >/dev/null 2>&1",
                     DEFAULT_SHELL_TIMEOUT_MS,
                     () -> isKeepAliveCommitCurrent(transitionGeneration));
             if (res.success) {
-                log("Parked power slimming applied (autovoice/minikaraoke stopped, statusbar suppressed)");
+                log("Parked power slimming applied (autovoice/minikaraoke stopped)");
             }
         } catch (Throwable t) {
             log("applyParkedPowerSlimming error: " + t.getMessage());
         }
     }
 
-    /** Restores driving UI status-bar state and BYD voice service when ACC turns ON. */
+    /** Restores BYD voice service when ACC turns ON and self-heals legacy bar overrides once. */
     private static void restoreDrivingPowerSlimming() {
+        healLegacySystemBarSettingsIfNeeded("acc_on_restore");
         try {
             execShellResult(
-                    "settings put global policy_control immersive.full=com.smg.dydesktop >/dev/null 2>&1; "
-                            + "settings delete secure icon_blacklist >/dev/null 2>&1; "
-                            + "am startservice -n com.byd.autovoice/.service.VoiceService >/dev/null 2>&1 || true",
+                    "am startservice -n com.byd.autovoice/.service.VoiceService >/dev/null 2>&1 || true",
                     DEFAULT_SHELL_TIMEOUT_MS,
                     null);
-            log("Restored driving UI statusbar and BYD voice service");
+            log("Restored BYD voice service");
         } catch (Throwable t) {
             log("restoreDrivingPowerSlimming error: " + t.getMessage());
         }

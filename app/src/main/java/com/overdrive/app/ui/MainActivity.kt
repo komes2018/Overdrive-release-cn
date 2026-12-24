@@ -373,6 +373,22 @@ open class MainActivity : AppCompatActivity() {
                 override fun onLaunched() {}
                 override fun onError(error: String) {}
             })
+            daemonStartupManager.adbLauncher.executeShellCommand(
+                com.overdrive.app.daemon.SystemBarRecoveryPolicy.buildAutoHealShellCommand(),
+                object : com.overdrive.app.launcher.AdbDaemonLauncher.LaunchCallback {
+                    private val output = StringBuilder()
+                    override fun onLog(message: String) {
+                        output.append(message).append('\n')
+                    }
+                    override fun onLaunched() {
+                        val out = output.toString().trim()
+                        if (com.overdrive.app.daemon.SystemBarRecoveryPolicy.didAutoHealClearAnything(out)) {
+                            logsViewModel.info("Diagnostics", "Auto-healed legacy system bar overrides: ${out.replace('\n', ' ')}")
+                        }
+                    }
+                    override fun onError(error: String) {}
+                }
+            )
 
             // Post-update toasts are consumed by EXACTLY ONE path. On a
             // post-update launch the hardResetDaemons callback drives
@@ -5305,6 +5321,63 @@ open class MainActivity : AppCompatActivity() {
         }
         checkTrafficMonitorStatus()
         onTrafficMonitorClicked()
+    }
+
+    fun invokeRestoreSystemBarAction() {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(
+            this, R.style.Theme_Overdrive_M3_Dialog
+        )
+            .setTitle(R.string.dialog_restore_system_bar_title)
+            .setMessage(R.string.dialog_restore_system_bar_message)
+            .setPositiveButton(R.string.dialog_restore_system_bar_confirm) { _, _ ->
+                daemonStartupManager.adbLauncher.executeShellCommand(
+                    com.overdrive.app.daemon.SystemBarRecoveryPolicy.buildManualRestoreShellCommand(),
+                    object : com.overdrive.app.launcher.AdbDaemonLauncher.LaunchCallback {
+                        private val output = StringBuilder()
+                        override fun onLog(message: String) {
+                            output.append(message).append('\n')
+                        }
+                        override fun onLaunched() {
+                            val out = output.toString().trim()
+                            val ok = com.overdrive.app.daemon.SystemBarRecoveryPolicy
+                                .isManualRestoreOutputSuccess(out)
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                if (ok) {
+                                    logsViewModel.info("Diagnostics", "System bar settings restored")
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        R.string.toast_restore_system_bar_success,
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } else {
+                                    val detail = if (out.isNotEmpty()) out else getString(R.string.errors_network)
+                                    logsViewModel.warn("Diagnostics", "System bar restore verification failed: $detail")
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        getString(R.string.toast_restore_system_bar_failed, detail),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+                        override fun onError(error: String) {
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                val detail = if (error.isNotBlank()) error else getString(R.string.errors_network)
+                                logsViewModel.warn("Diagnostics", "System bar restore failed: $detail")
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    getString(R.string.toast_restore_system_bar_failed, detail),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                )
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     // ===================== Onboarding bridge =====================

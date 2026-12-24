@@ -928,6 +928,13 @@
     <string name="logs_done">Done</string>
     <string name="diagnostics_upload_bundle_title">One-tap upload diagnostic logs</string>
     <string name="diagnostics_upload_bundle_subtitle">Packs redacted daemon logs and device summary into one ZIP and returns an 8-character code</string>
+    <string name="diagnostics_section_restore_system_bar">Restore navigation bar</string>
+    <string name="diagnostics_restore_system_bar_subtitle">Reset stuck immersive hide state for the bottom bar and status icons</string>
+    <string name="dialog_restore_system_bar_title">Restore navigation &amp; status bar</string>
+    <string name="dialog_restore_system_bar_message">This clears system immersive-hide and status-bar icon blacklist overrides so the head unit bottom navigation bar returns to always-visible.\n\nIf you use a third-party launcher in fullscreen mode, you can re-enable it afterward.</string>
+    <string name="dialog_restore_system_bar_confirm">Restore now</string>
+    <string name="toast_restore_system_bar_success">Navigation and status bar restored. Switch apps or reboot the head unit if it does not appear immediately.</string>
+    <string name="toast_restore_system_bar_failed">Failed to restore navigation bar: %1$s</string>
     <string name="logs_bundle_dialog_title">Upload diagnostic bundle</string>
     <string name="logs_bundle_dialog_desc">Redacts tokens, webhooks, VIN, coordinates, IPs, and phone numbers, compresses all logs with device metadata, and returns a short retrieval code.</string>
     <string name="logs_bundle_issue_label">Issue category (optional)</string>

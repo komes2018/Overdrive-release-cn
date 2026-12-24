@@ -1359,30 +1359,50 @@ class DaemonLauncher(
                     val hasWatchdog = output.contains("start_acc_sentry")
                     
                     if (hasDaemon || hasWatchdog) {
-                        // Clear the disable sentinel synchronously on the
-                        // already-running path: report success only after
-                        // the rm has landed, so a daemon exit racing the rm
-                        // can't let the watchdog gate-2 see a still-present
-                        // sentinel and exit 0 (silent permanent stop).
-                        val statusMsg = if (hasDaemon) "AccSentryDaemon already running"
-                                         else "Watchdog active, daemon will respawn"
-                        if (hasDaemon) {
-                            logManager.info(TAG, "AccSentryDaemon already running")
-                        } else {
-                            logManager.info(TAG, "Watchdog process running - daemon will spawn")
+                        val currentApkPath = context.applicationInfo.sourceDir
+                        val shortCircuit = {
+                            // Clear the disable sentinel synchronously on the
+                            // already-running path: report success only after
+                            // the rm has landed, so a daemon exit racing the rm
+                            // can't let the watchdog gate-2 see a still-present
+                            // sentinel and exit 0 (silent permanent stop).
+                            val statusMsg = if (hasDaemon) "AccSentryDaemon already running"
+                                             else "Watchdog active, daemon will respawn"
+                            if (hasDaemon) {
+                                logManager.info(TAG, "AccSentryDaemon already running")
+                            } else {
+                                logManager.info(TAG, "Watchdog process running - daemon will spawn")
+                            }
+                            callback.onLog(statusMsg)
+                            adbShellExecutor.execute(
+                                command = "rm -f /data/local/tmp/acc_sentry_daemon.disabled 2>/dev/null; echo done",
+                                callback = object : AdbShellExecutor.ShellCallback {
+                                    override fun onSuccess(o: String) {
+                                        callback.onLaunched()
+                                        accSentryLaunchStartedAt = 0L
+                                    }
+                                    override fun onError(e: String) {
+                                        logManager.warn(TAG, "Sentinel rm failed on already-running short-circuit: $e")
+                                        callback.onLaunched()
+                                        accSentryLaunchStartedAt = 0L
+                                    }
+                                }
+                            )
                         }
-                        callback.onLog(statusMsg)
                         adbShellExecutor.execute(
-                            command = "rm -f /data/local/tmp/acc_sentry_daemon.disabled 2>/dev/null; echo done",
+                            command = "cat $ACC_SENTRY_WATCHDOG_SCRIPT 2>/dev/null",
                             callback = object : AdbShellExecutor.ShellCallback {
-                                override fun onSuccess(o: String) {
-                                    callback.onLaunched()
-                                    accSentryLaunchStartedAt = 0L
+                                override fun onSuccess(scriptOutput: String) {
+                                    if (CameraDaemonVersionPolicy.isStaleFromWatchdogScript(scriptOutput, currentApkPath)) {
+                                        logManager.info(TAG, "AccSentryDaemon watchdog script points to a stale APK path — restarting...")
+                                        callback.onLog("Restarting stale AccSentryDaemon for updated APK...")
+                                        launchAccSentryDaemonInternal(callback)
+                                    } else {
+                                        shortCircuit()
+                                    }
                                 }
                                 override fun onError(e: String) {
-                                    logManager.warn(TAG, "Sentinel rm failed on already-running short-circuit: $e")
-                                    callback.onLaunched()
-                                    accSentryLaunchStartedAt = 0L
+                                    shortCircuit()
                                 }
                             }
                         )

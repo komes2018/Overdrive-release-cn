@@ -113,6 +113,9 @@ class DiagnosticsFragment : Fragment() {
             ).show()
             true
         }
+        view.findViewById<View>(R.id.cardRestoreSystemBar)?.setOnClickListener {
+            (activity as? MainActivity)?.invokeRestoreSystemBarAction()
+        }
         view.findViewById<View>(R.id.cardSettingsShortcut)?.setOnClickListener {
             // Settings is a peer rail destination — match rail fade-through
             // motion so the cardSettings shortcut feels like rail navigation.

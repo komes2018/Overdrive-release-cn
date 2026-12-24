@@ -630,6 +630,13 @@
     <string name="logs_done">完成</string>
     <string name="diagnostics_upload_bundle_title">一键上传诊断日志</string>
     <string name="diagnostics_upload_bundle_subtitle">自动脱敏打包全部守护进程日志与环境摘要，生成 8 位提取码方便反馈</string>
+    <string name="diagnostics_section_restore_system_bar">恢复底部导航栏</string>
+    <string name="diagnostics_restore_system_bar_subtitle">修复底部导航栏需上滑才显示或状态栏图标消失的问题</string>
+    <string name="dialog_restore_system_bar_title">恢复底部导航栏与状态栏</string>
+    <string name="dialog_restore_system_bar_message">将清除系统沉浸隐藏与状态栏图标屏蔽配置，让车机底部导航栏和状态栏图标恢复常驻显示。\n\n若你主动为第三方桌面设置过全屏隐藏，可随后自行重新开启。</string>
+    <string name="dialog_restore_system_bar_confirm">立即恢复</string>
+    <string name="toast_restore_system_bar_success">已恢复底部导航栏与状态栏；若未立即常驻，切一下应用或重启车机即可生效</string>
+    <string name="toast_restore_system_bar_failed">恢复底部导航栏失败：%1$s</string>
     <string name="logs_bundle_dialog_title">一键上传诊断包</string>
     <string name="logs_bundle_dialog_desc">将自动脱敏密钥、Webhook、VIN、坐标、IP 与手机号，把各守护进程日志及设备摘要压缩上传，并返回 8 位提取码。</string>
     <string name="logs_bundle_issue_label">问题分类（可选）</string>
