@@ -31,7 +31,7 @@
       <a href="#screens">界面</a>
       <a href="#power">功耗</a>
       <a href="#remote">远程</a>
-      <a href="#install">安装</a>
+      <a href="#install">安装与配置</a>
       <a href="#faq">常见问题</a>
       <a class="nav-sponsor" href="#sponsor">赞助</a>
     </nav>
@@ -65,7 +65,7 @@
         <a class="btn btn-primary btn-lg js-dl" href="https://github.com/komes2018/Overdrive-release-cn/releases/latest" rel="noopener">
           下载最新版<span class="js-ver"></span>
         </a>
-        <a class="btn btn-ghost btn-lg" href="https://github.com/komes2018/Overdrive-release-cn/blob/main/docs/USER_GUIDE.md" target="_blank" rel="noopener">安装指南</a>
+        <a class="btn btn-ghost btn-lg" href="#install">安装与配置手册</a>
       </div>
       <p class="hero-meta js-meta">支持 DiLink 3.0 / 4.0 / 5.0 · Android 10+ · arm64</p>
       <figure class="hero-shot">
@@ -201,8 +201,8 @@
   <section class="section section-alt" id="remote">
     <div class="wrap">
       <header class="section-head">
-        <h2>几十元，实现 24 小时远程千里眼</h2>
-        <p>不用破线，不用买原厂流量包，三步搞定全天候看车。</p>
+        <h2>三步搞定 24 小时远程千里眼</h2>
+        <p>软件完全免费、不用破线；原厂流量不够时，自备一个随身 Wi-Fi 即可全天在线。</p>
       </header>
       <ol class="steps">
         <li>
@@ -213,7 +213,7 @@
         <li>
           <span class="step-no">2</span>
           <h3>插一个随身 Wi-Fi</h3>
-          <p>几十元的免插卡 4G/5G 随身 Wi-Fi，年包通常几十元几百 GB，车机连上即全天在线。</p>
+          <p>自备几十元的免插卡 4G/5G 随身 Wi-Fi（年包通常几十元几百 GB），车机连上即全天在线。</p>
         </li>
         <li>
           <span class="step-no">3</span>
@@ -256,33 +256,404 @@
     </div>
   </section>
 
-  <!-- Install -->
+  <!-- Install & Configuration Manual -->
   <section class="section section-alt" id="install">
     <div class="wrap split">
       <div>
         <header class="section-head left">
-          <h2>四步装上车</h2>
-          <p>首次安装约 15 分钟。完整图文步骤、防黑屏与排障请看保姆级安装指南。</p>
+          <h2>安装与配置上手</h2>
+          <p>首次装车约 15 分钟。四步装好后，直接在下方配置操作手册按场景微调。</p>
         </header>
         <ol class="install">
-          <li><b>下载安装包</b>获取最新版 <code>Overdrive-v*-cn-sec.apk</code>。</li>
-          <li><b>开启 USB 调试并安装</b>车机开发者选项中开启 USB 调试，通过 U 盘或 <code>adb install -r</code> 安装。</li>
-          <li><b>首次授权并硬重启</b>勾选“一律允许”，放行自启动与悬浮窗，停用路况监测服务，长按音量滚轮 5 秒硬重启。</li>
-          <li><b>手机连接与推送</b>复制仪表板上的访问码登录 Web 控制台，选一种远程通道，填入群机器人地址。</li>
+          <li><b>下载安装包</b>获取最新版 <code>Overdrive-v*-cn-sec.apk</code>（仅支持 <code>arm64-v8a</code> 64 位车机）。</li>
+          <li><b>开启 USB 调试并安装</b>在车机开发者选项中开启 <strong>USB 调试</strong>（需长期保持开启），通过 U 盘或 <code>adb install -r</code> 安装。</li>
+          <li><b>完成「快速上手」并硬重启</b>首次弹出 USB 调试勾选 <strong>「一律允许」</strong>；按弹窗放行自启动、授予悬浮窗权限、停用 <strong>「比亚迪流量监控」</strong>；最后 <strong>长按音量滚轮 / 电源键 5 秒以上硬重启</strong>。</li>
+          <li><b>登录控制台并完成配置</b>在车机 App 左侧栏 <strong>「仪表板」</strong> 复制 <strong>「访问码」</strong> 登录 Web 控制台，按下方手册配置摄像头、哨兵防误报、远程访问与群机器人推送。</li>
         </ol>
-        <a class="btn btn-ghost" href="https://github.com/komes2018/Overdrive-release-cn/blob/main/docs/USER_GUIDE.md" target="_blank" rel="noopener">阅读保姆级安装指南</a>
+        <div class="install-actions">
+          <a class="btn btn-primary" href="#manual">查看配置操作手册 ↓</a>
+          <a class="btn btn-ghost" href="https://github.com/komes2018/Overdrive-release-cn/blob/main/docs/USER_GUIDE.md" target="_blank" rel="noopener">GitHub 指南原文</a>
+        </div>
       </div>
       <div class="spec-card">
         <h3>兼容性</h3>
         <dl>
           <div><dt>车机系统</dt><dd>比亚迪 DiLink 3.0 / 4.0 / 5.0</dd></div>
-          <div><dt>Android</dt><dd>Android 10 及以上（arm64-v8a）</dd></div>
+          <div><dt>Android</dt><dd>Android 10 及以上（arm64-v8a 64 位；32 位老固件不兼容）</dd></div>
+          <div><dt>摄像头</dt><dd>需原车带 360° 全景影像（仅倒车影像入门款不支持四路哨兵）</dd></div>
           <div><dt>视频编码</dt><dd>H.264 / H.265 硬件编码，2 ~ 12 Mbps</dd></div>
           <div><dt>画面</dt><dd>最高 2560×1920 合成渲染</dd></div>
           <div><dt>远程延迟</dt><dd>局域网 / Tailscale 直连 &lt;100ms</dd></div>
           <div><dt>已验证车型</dt><dd>海豹、海豚、元 PLUS、汉、唐、秦 PLUS DM-i、宋 PLUS DM-i 等</dd></div>
         </dl>
         <p class="warn">OverDrive 是第三方开源软件，并非比亚迪官方应用。它借助系统 ADB 权限调用摄像头与车控接口，请自行评估后安装。</p>
+      </div>
+    </div>
+
+    <div class="wrap manual" id="manual">
+      <header class="manual-head">
+        <p class="eyebrow">配置操作手册</p>
+        <h3>装好之后怎么配？高频操作与排障一页查清</h3>
+        <p>结合最新源码菜单路径与车友高频实战问题整理，无需翻找 GitHub，手机和车机上都能直接对照操作。</p>
+      </header>
+
+      <div class="manual-tabs" role="tablist" aria-label="配置操作手册章节">
+        <button type="button" class="manual-tab" role="tab" id="tab-setup" data-manual="setup" aria-controls="panel-setup" aria-selected="true" tabindex="0"><span>01</span>装机与授权</button>
+        <button type="button" class="manual-tab" role="tab" id="tab-camera" data-manual="camera" aria-controls="panel-camera" aria-selected="false" tabindex="-1"><span>02</span>摄像头校准</button>
+        <button type="button" class="manual-tab" role="tab" id="tab-sentry" data-manual="sentry" aria-controls="panel-sentry" aria-selected="false" tabindex="-1"><span>03</span>哨兵与省电</button>
+        <button type="button" class="manual-tab" role="tab" id="tab-storage" data-manual="storage" aria-controls="panel-storage" aria-selected="false" tabindex="-1"><span>04</span>录像与存储</button>
+        <button type="button" class="manual-tab" role="tab" id="tab-remote" data-manual="remote" aria-controls="panel-remote" aria-selected="false" tabindex="-1"><span>05</span>远程与推送</button>
+        <button type="button" class="manual-tab" role="tab" id="tab-extra" data-manual="extra" aria-controls="panel-extra" aria-selected="false" tabindex="-1"><span>06</span>盲区与排障</button>
+      </div>
+
+      <div class="manual-panels">
+        <!-- 01 装机与授权 -->
+        <section class="manual-panel" role="tabpanel" id="panel-setup" aria-labelledby="tab-setup" data-manual-panel="setup">
+          <div class="manual-grid">
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag m-tag-warn">必做</span><h4>装机前准备与两种安装方式</h4></div>
+              <ul class="m-list">
+                <li><strong>为何 USB 调试需长期开启？</strong>OverDrive 采用“App 主界面 + 后台 ADB Shell 守护进程”免 Root 架构，需要持续的 ADB 权限调用 360° 摄像头与后台车控，装完后<strong>不要关闭 USB 调试</strong>。</li>
+                <li><strong>方式 A：U 盘安装（推荐新手）</strong>——将 <code>Overdrive-v*-cn-sec.apk</code> 复制到 U 盘根目录，插入车机数据接口，在自带「文件管理」点击安装（首次需允许来自此来源的应用）。</li>
+                <li><strong>方式 B：电脑 ADB 安装</strong>——车机禁止 U 盘直装第三方 APK 时，连接同一局域网或双头 USB 线，在电脑终端执行：</li>
+              </ul>
+              <div class="m-cmd">
+                <code>adb install -r Overdrive-v*-cn-sec.apk</code>
+                <button type="button" class="btn btn-ghost btn-xs js-copy" data-copy="adb install -r Overdrive-v*-cn-sec.apk" data-label="复制命令" data-copied-label="已复制">复制命令</button>
+              </div>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag m-tag-warn">必做</span><h4>首次「快速上手」授权四件事</h4></div>
+              <ol class="m-steps">
+                <li><strong>允许 USB 调试</strong>：系统弹出「允许 USB 调试吗？」时，务必勾选 <strong>「一律允许」</strong> 再点确认。</li>
+                <li><strong>选择语言</strong>：默认跟随车机系统语言，也可手动指定为 <code>zh-CN</code> / <code>zh-TW</code> / <code>en</code>。</li>
+                <li><strong>禁用自动启动限制</strong>：点击 <strong>「打开比亚迪自启动管理」</strong> 定位到 OverDrive 并手动放行（不同车机文字不同：若为“允许自启”请<strong>勾选</strong>，若为“禁止自启”请<strong>取消勾选</strong>）。</li>
+                <li><strong>悬浮窗与停用流量监控</strong>：授予悬浮窗权限，并点击停用 <strong>「比亚迪流量监控」</strong>（<code>BYD Traffic Monitor</code>），解除原厂对第三方应用使用车联卡联网的拦截。</li>
+              </ol>
+              <p class="m-warn">每次覆盖升级 OverDrive 后，比亚迪系统都会重置自启动开关，更新完请重新打开 App 放行一次。</p>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag m-tag-hot">99% 问题根因</span><h4>停用流量监控后强制 5 秒硬件重启</h4></div>
+              <ul class="m-list">
+                <li>完成停用 <strong>「比亚迪流量监控」</strong> 后，<strong>不要使用系统菜单里的“重启”</strong>（软重启无法生效）。</li>
+                <li>请直接 <strong>长按中控台音量滚轮 / 电源键（部分车型为音量减键）5 秒以上</strong>，直到屏幕黑屏并重新启动。</li>
+                <li>该服务仅负责原厂自带地图的简易路况图层，停用后<strong>不影响高德 / 百度地图导航、蓝牙与任何行车功能</strong>，同时可让车联卡联网恢复并完成底层守护进程冷启动注册。</li>
+              </ul>
+              <p class="m-tip">装完出现“无法联网”“Tailscale 连不上”或“画面全黑”，第一步先确认是否完成过 5 秒硬重启。</p>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">新手向导</span><h4>运行模式、访问码与 PIN 应用锁</h4></div>
+              <ul class="m-list">
+                <li><strong>运行模式二选一</strong>：<strong>全时常驻运行</strong>（行车 + 驻车，推荐日常使用）会在熄火后保持哨兵与后台监测；<strong>仅上电运行</strong>会在熄火断电后完全退出，零驻车耗电。</li>
+                <li><strong>Web 控制台访问码</strong>：在车机 App 左侧栏 <strong>「仪表板」</strong> 即可查看并复制 <strong>「访问码」</strong> 登录网页端；支持随时重新生成，连续输错自动临时限流防爆破。</li>
+                <li><strong>PIN 应用锁</strong>（路径：<code>设置 → 安全</code>）：共用车辆可设置 4–8 位数字锁住设置界面（锁定期间哨兵和录像照常运行）。忘记 PIN 码无需卸载或恢复出厂，电脑连接车机执行：</li>
+              </ul>
+              <div class="m-cmd">
+                <code>adb shell touch /data/local/tmp/.overdrive_pin_reset</code>
+                <button type="button" class="btn btn-ghost btn-xs js-copy" data-copy="adb shell touch /data/local/tmp/.overdrive_pin_reset" data-label="复制命令" data-copied-label="已复制">复制命令</button>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- 02 摄像头校准 -->
+        <section class="manual-panel" role="tabpanel" id="panel-camera" aria-labelledby="tab-camera" data-manual-panel="camera" hidden>
+          <div class="manual-grid">
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag m-tag-hot">高频排查</span><h4>画面全黑或无视频流</h4></div>
+              <p class="m-path">路径：<span>车机 App → 诊断 → 摄像头探测器</span></p>
+              <ol class="m-steps">
+                <li>先确认已经完成 <strong>长按音量滚轮 / 电源键 5 秒硬重启</strong>，否则摄像头守护进程可能未完成注册。</li>
+                <li>进入 <strong>「摄像头探测器」</strong>，将 360° 全景摄像头 ID 设为 <strong><code>0</code></strong>，保存并重启摄像头守护进程。</li>
+                <li>如果画面仍然全黑，再尝试改为 <strong><code>1</code></strong> 保存并重启一次。</li>
+              </ol>
+              <p class="m-tip">排查完单路画面恢复后，若某路上下左右反了，再接着看右侧「四路象限重映射」卡片。</p>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag m-tag-warn">高频误区</span><h4>「对调交换」≠ 四路方位校准</h4></div>
+              <p class="m-path">路径：<span>Web 哨兵监控 → 录制</span> 或 <span>车机 App → 诊断 → 摄像头探测器 → 摄像头映射</span></p>
+              <ul class="m-list">
+                <li><strong>「对调交换」</strong>（新手向导顶部）：仅用于互换 <strong>360° 全景</strong> 与 <strong>前视行车记录仪</strong> 两个物理摄像头 ID。</li>
+                <li><strong>「四路象限重映射」</strong>：如果 2×2 拼接画面里 <strong>前 / 右 / 后 / 左方位错乱</strong>，请在映射页面对照 2×2 实时预览重新指定四路位置（支持自动互换）。</li>
+                <li>DiLink 4 车型额外支持单路<strong>水平镜像</strong>与<strong>上下翻转</strong>，保存后实时热生效，复用于录像、推流与 AI 检测。</li>
+              </ul>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">DiLink 4 专治</span><h4>中心标定水印框裁切（护卫舰 07 等）</h4></div>
+              <p class="m-path">路径：<span>Web 哨兵监控 → 录制</span> 或 <span>车机 App → 摄像头映射</span></p>
+              <ul class="m-list">
+                <li><strong>典型现象</strong>：23 款护卫舰 07 等车型切至 DiLink 4 模式恢复真四路后，2×2 正中央残留白底绿字 <strong>“标定进行中 / Calibration is on going”</strong> 水印框，切分后落在四角。</li>
+                <li><strong>操作方法</strong>：拖动 <strong>「中心标定水印框裁切（DiLink 4）」</strong> 滑块（范围 <code>0% ~ 35%</code>，默认 <code>0%</code> 关闭），等比向四外角收缩采样、无拉伸变形。</li>
+                <li>调整后对录像、实时推流、盲区单摄、AI 检测与预览全链路实时热生效。</li>
+              </ul>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">平台差异</span><h4>DiLink 3 / 4 / 5 差异速览</h4></div>
+              <ul class="m-list">
+                <li><strong>DiLink 3.0</strong>：老款车机算力与散热余量有限，倒车时原厂 360 易与第三方抢占，建议优先开启 <strong>「仅驻车哨兵（省资源）」</strong> 并按需关闭盲区保活。</li>
+                <li><strong>DiLink 4.0</strong>：为防止原车 360 / 倒车影像 HAL 死锁，默认不强制释放底层相机；支持四路象限翻转与 <code>0% ~ 35%</code> 中心水印框裁切。</li>
+                <li><strong>DiLink 5.0</strong>：采用 Qualcomm QCarCam 用户态免 Root 四路取流（1920×1300），无需 Root 即可直读原厂四路画面。</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+
+        <!-- 03 哨兵与省电 -->
+        <section class="manual-panel" role="tabpanel" id="panel-sentry" aria-labelledby="tab-sentry" data-manual-panel="sentry" hidden>
+          <div class="manual-grid">
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag m-tag-hot">高频疑问</span><h4>熄火哨兵 vs 上电 8 雷达近距防护</h4></div>
+              <ul class="m-list">
+                <li><strong>熄火驻车哨兵</strong>（<code>哨兵监控 → 常规</code>）：靠 <strong>360° 画面变化 + 本地 AI（YOLO26n）</strong> 识别行人、车辆与动物。推荐选 <strong>「智能模式」</strong> + <strong>「锁车时」</strong> 布防（读不到门锁状态的车型会在熄火 60 秒后自动兜底）；另支持 <strong>「驻车碰撞告警」</strong>，碰撞触发永不静音。</li>
+                <li><strong>原车 8 颗泊车雷达近距防护</strong>（<code>行车录像 → 录像模式 (ACC ON 通电) → 雷达近距防护</code>）：原车泊车雷达仅在<strong>上电态</strong>工作，按 <code>&lt;0.5m</code> / <code>0.5~0.8m</code> 分级触发近距录像。</li>
+              </ul>
+              <p class="m-tip">想找原车雷达靠近录像，请前往 <strong>「行车录像」</strong> 页面切换，不在「哨兵监控」里。</p>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">老车机推荐</span><h4>仅驻车哨兵（省资源）一键方案</h4></div>
+              <p class="m-path">路径：<span>哨兵监控 → 常规</span> 或 <span>行车录像 → 录像模式</span> 顶部</p>
+              <ul class="m-list">
+                <li>一键关闭行车环视录像、原厂前视行车录制与转向盲区保活，仅在熄火锁车后启用低功耗驻车哨兵（空闲约 5 fps 降帧，检测到移动立即恢复全画质），采用安全交接、严禁强杀进程。</li>
+                <li><strong>DiLink 3</strong>：行车通电时自动停流并将相机交还给原厂记录仪，显著降低老车机卡顿与长期通电发热起雾风险。</li>
+                <li><strong>DiLink 4 / 5</strong>：停用行车录制与盲区保活省电减热，同时不强制释放底层相机，避免原车倒车影像黑屏或 HAL 死锁。</li>
+              </ul>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">减少误报</span><h4>路边停放防误报：四步精准调参</h4></div>
+              <p class="m-path">路径：<span>哨兵监控 → 检测</span></p>
+              <ol class="m-steps">
+                <li><strong>安全地点（Safe Locations）</strong>：把家或公司固定车位设为安全区域，停在半径内自动停用哨兵，省电又免打扰。</li>
+                <li><strong>各摄像头开关 / 防区（ROI）</strong>：直接关闭正对墙壁或繁忙马路的单路摄像头，或手绘 ROI 遮挡远处车道。</li>
+                <li><strong>快速接近触发 &amp; 紧急告警逗留时长</strong>：路边人流多时，调大或关闭 <strong>「快速接近触发」</strong>，并拉长 <strong>「紧急告警逗留时长」</strong>——路过行人仅普通记录，贴车停留才升紧急告警。</li>
+                <li><strong>推送侧防刷屏</strong>：在 <code>通知 → 企业微信 / Webhook</code> 调高哨兵推送最低级别或开启 1–10 分钟冷却。</li>
+              </ol>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">威慑与护电</span><h4>中控屏威慑、云端威慑与低电量停止</h4></div>
+              <ul class="m-list">
+                <li><strong>车机中控屏威慑</strong>（<code>哨兵监控 → 常规</code>，<strong>无需 BYD 云</strong>）：动检时亮屏全屏警示，支持自定义文字、图片 / GIF（≤8 MB）或 10 秒内 MP4 短片（≤10 MB），仅熄火态触发。</li>
+                <li><strong>云端闪灯 / 鸣笛威慑</strong>：需先在 <code>集成 → BYD 云</code> 登录；强烈建议在比亚迪官方 App <strong>新增授权给备用邮箱账号</strong>，与主账号隔离。</li>
+                <li><strong>低电量停止</strong>（<code>哨兵监控 → 常规</code>）：默认 <strong><code>10%</code></strong>（可调 <code>0%</code> 关闭 ~ <code>30%</code>）。跌破阈值且未充电经 60 秒确认后，自动释放唤醒锁熄屏休眠。</li>
+              </ul>
+              <p class="m-tip">出差半个月以上长期停放，建议将 <strong>「低电量停止」</strong> 调高至 <strong><code>20%</code></strong>，或切回 <strong>「仅上电运行」</strong>。</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- 04 录像与存储 -->
+        <section class="manual-panel" role="tabpanel" id="panel-storage" aria-labelledby="tab-storage" data-manual-panel="storage" hidden>
+          <div class="manual-grid">
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag m-tag-hot">高频避坑</span><h4>外置 SD 卡 / U 盘不写入、回落内置存储</h4></div>
+              <p class="m-path">路径：<span>哨兵监控 → 常规</span> + <span>哨兵监控 → 存储</span></p>
+              <ul class="m-list">
+                <li><strong>核心根因</strong>：比亚迪车机 <strong>SD 卡槽与 USB 接口共用同一路供电</strong>！关闭 <strong>「停车时保持 USB 供电」</strong> 后，熄火下电会同步切断 SD 卡电源。</li>
+                <li><strong>自动保护</strong>：检测到外置卡掉盘或不可用时，OverDrive 为防漏录会自动回落写入车机内置存储，并在页面显示回落告警。</li>
+                <li><strong>正确设置</strong>：只要用外置 SD 卡或 U 盘存驻车哨兵录像，务必保持开启 <strong>「停车时保持 USB 供电」</strong>。</li>
+              </ul>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">防覆盖</span><h4>重要录像一键加锁与异地备份</h4></div>
+              <p class="m-path">路径：<span>车机 App 录像列表 / 播放器顶栏</span> 或 <span>Web 事件 / 录像页</span></p>
+              <ul class="m-list">
+                <li>点击 <strong>「🔒 锁定防覆盖」</strong> 即可豁免日常循环清理，卡片显示琥珀色「已锁定」徽标，误删前也会弹窗拦截提示。</li>
+                <li><strong>容量防爆上限</strong>：单个分类最多锁定 <strong>50 条</strong>，且总占用不超过该分类配额的 <strong>40%</strong>，避免锁满后新录像无法写入。</li>
+                <li>如需离车自动备份归档，可在侧边栏 <strong>「防冲锁存（SafeKeep）」</strong> 配置私有 NAS、WebDAV 或 S3 存储。</li>
+              </ul>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">原厂共存</span><h4>原厂行车记录仪共存 &amp; 双视角同刻切换</h4></div>
+              <p class="m-path">路径：<span>哨兵监控 → 原车记录仪</span> 或 <span>行车录像 → 原车记录仪</span></p>
+              <ul class="m-list">
+                <li>可分别为行车和驻车哨兵独立设置前视 <code>dvr_*.mp4</code> 录制模式：<strong>关闭</strong> / <strong>智能联动</strong>（随全景同步起停）/ <strong>连续录制</strong>。</li>
+                <li>默认保留比亚迪原厂 <code>com.byd.cdr</code> 不强行停用；若存在抢占冲突，也可在页面内一键停用独占或随时恢复启用。</li>
+                <li>车机与 Web 播放器会自动配对同一时段的 360° 与前视录像，支持保持播放进度一键切换双视角。</li>
+              </ul>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">编码与目录</span><h4>视频编码建议与 5 种文件前缀速查</h4></div>
+              <p class="m-path">路径：<span>行车录像 → 画质</span> · 默认目录：<code>/storage/emulated/0/Overdrive/</code></p>
+              <ul class="m-list">
+                <li><strong>H.265 / H.264 怎么选？</strong><code>H.265</code> 可节省约 50% 存储空间；但若部分老版本浏览器远程回放黑屏、停在 <code>0:00</code>，可换用 Safari / Edge / 飞牛 App，或在画质页切回兼容性更高的 <code>H.264</code>。</li>
+                <li><code>event_</code> — <strong>驻车哨兵触发事件</strong>（找异常碰撞或靠近人员看这类）</li>
+                <li><code>proximity_</code> — 上电态原车雷达近距防护触发</li>
+                <li><code>cam_</code> — 行车过程 360° 环视录像</li>
+                <li><code>dvr_</code> — 原厂前视行车记录仪同步镜像</li>
+                <li><code>manualClip_</code> — 手动抓拍 / 录制片段</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+
+        <!-- 05 远程与推送 -->
+        <section class="manual-panel" role="tabpanel" id="panel-remote" aria-labelledby="tab-remote" data-manual-panel="remote" hidden>
+          <div class="manual-grid">
+            <article class="manual-card manual-card-wide">
+              <div class="m-head"><span class="m-tag">选型对比</span><h4>远程看车 5 种方案怎么选（附 24h 联网建议）</h4></div>
+              <div class="m-table-wrap">
+                <table class="m-table">
+                  <thead>
+                    <tr>
+                      <th>方案</th>
+                      <th>手机需装客户端</th>
+                      <th>外网可用</th>
+                      <th>延迟与体验</th>
+                      <th>配置要点与适用场景</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>局域网直连</strong></td>
+                      <td>不用</td>
+                      <td>否</td>
+                      <td>最低（&lt;100ms）</td>
+                      <td>同 Wi-Fi 下浏览器打开 <code>http://&lt;车机IP&gt;:8080</code>，新手建议先用它验通。</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Tailscale（主力推荐）</strong></td>
+                      <td>需装客户端</td>
+                      <td>是</td>
+                      <td>低（P2P 直连）</td>
+                      <td>App <code>设置 → 后台守护进程</code> 启停授权；建议在控制台禁用密钥过期并开启 MagicDNS + HTTPS（注：「启用 Tailscale 代理」仅对 MQTT 生效，不影响上网）。</td>
+                    </tr>
+                    <tr>
+                      <td><strong>WireGuard / EasyTier</strong></td>
+                      <td>需装或软路由</td>
+                      <td>是</td>
+                      <td>低</td>
+                      <td>适合有软路由、公网 IPv6 或自建中继的进阶车友，仪表盘支持绿灯识别与二维码直连。</td>
+                    </tr>
+                    <tr>
+                      <td><strong>飞牛 fnOS 桌面应用</strong></td>
+                      <td>免挂 VPN</td>
+                      <td>是</td>
+                      <td>稳（多路主备）</td>
+                      <td>飞牛应用商店搜 <strong>「OverDrive 车机哨兵」</strong> 一键安装，内置 <code>/_gateway/setup</code> 测速与主备切换；出门开飞牛 App（FN Connect）直达，<a href="https://github.com/komes2018/Overdrive-release-cn/blob/main/docs/FNOS_APP_GUIDE.md" target="_blank" rel="noopener">查看飞牛指南</a>。</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Zrok / Cloudflared</strong></td>
+                      <td>不用</td>
+                      <td>是</td>
+                      <td>中（受海外链路影响）</td>
+                      <td>临时免客户端访问；<strong>切勿泄露链接并保护好访问码</strong>。若卡在启动中或报「内网穿透异常」，可在守护进程页直接一键关闭自启。</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="m-tip"><strong>24 小时在线建议</strong>：可用原车流量卡（<code>通知 → 车辆设置 → 车机流量限额</code> 可设月流量预警），或推荐低成本组合 <strong>「免插卡 USB 随身 Wi-Fi + 哨兵监控开启停车时保持 USB 供电」</strong>。</p>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">国内免代理</span><h4>企业微信 / 钉钉 / 飞书群机器人推送</h4></div>
+              <p class="m-path">路径：<span>Web 通知 → 企业微信 / Webhook</span> 或 <span>车机 App → 通知</span></p>
+              <ol class="m-steps">
+                <li>填入群机器人 Webhook 地址，打开 <strong>「启用 Webhook 推送」</strong> 并保存，点击 <strong>「发送测试通知」</strong> 验证连通。</li>
+                <li><strong>企业微信（推荐）</strong>：支持哨兵 <strong>4 路现场抓拍拼图</strong>、<strong>充电完成汇总报告</strong>、<strong>驻车耗电报告</strong>、<strong>行程结束报告</strong> 与 <strong>胎压告警</strong>。</li>
+                <li><strong>钉钉避坑</strong>：安全设置选 <strong>「自定义关键词」</strong> 时必须填写 <strong><code>OverDrive</code></strong>（钉钉仅支持纯文字，不含抓拍图；测试通过但正式推送收不到，99% 是关键词不匹配）。</li>
+                <li><strong>飞书</strong>：支持自定义机器人纯文字直推；<strong>防刷屏</strong>可独立调高 <strong>「哨兵推送最低级别」</strong>（全部 / 警告+ / 仅紧急）或设 <strong>1 / 3 / 5 / 10 分钟冷却</strong>，紧急警报始终立即穿透，录像照常保存。</li>
+              </ol>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">智能家居</span><h4>Home Assistant 本地联动 &amp; Telegram</h4></div>
+              <ul class="m-list">
+                <li><strong>MQTT / Home Assistant</strong>（路径：<code>Web 集成 → MQTT</code>）：填入局域网或 Tailnet 内网 Broker 地址即可自动发现全车中文实体（SOC、SOH、四轮胎压、门窗、空调、座椅加热通风等），全程不经过比亚迪云端。</li>
+                <li><strong>Telegram 机器人</strong>（路径：<code>通知 → Telegram</code>）：需车机侧网络可达 Telegram 服务器，支持双向交互指令远程查状态、拉流与控车。</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+
+        <!-- 06 盲区与排障 -->
+        <section class="manual-panel" role="tabpanel" id="panel-extra" aria-labelledby="tab-extra" data-manual-panel="extra" hidden>
+          <div class="manual-grid">
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">实用功能</span><h4>转向盲区影像与原车 360 避让</h4></div>
+              <p class="m-path">路径：<span>车机 App 设置 → 转向盲区影像</span> 或 <span>Web 侧边栏 → 盲区影像</span>（<code>/blindspot</code>）</p>
+              <ul class="m-list">
+                <li>拨动左右转向灯自动弹出侧后方低延迟画面，支持 <strong>中控大屏</strong> 或 <strong>液晶仪表盘</strong> 显示，并默认支持 <strong>「倒车时自动隐藏」</strong>。</li>
+                <li><strong>低速转弯与原车 360 弹窗冲突</strong>：可将 <strong>「触发车速区间 → 最低车速」</strong> 调高至原车自动弹 360 的车速以上；<strong>Braveheart 尝鲜版 / 后续稳定版</strong>另新增默认开启的 <strong>「原车 360 影像界面自动隐藏」</strong> 开关（仅中控大屏生效，仪表盘投屏不受影响）。</li>
+                <li>老款 DiLink 3 车机如感觉倒车或转弯原厂 360 变卡，可随时关闭盲区影像热备。</li>
+              </ul>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">免云直连</span><h4>蓝牙靠近感知 &amp; 本地车控说明</h4></div>
+              <p class="m-path">路径：<span>Web 侧边栏 → 靠近感知</span></p>
+              <ul class="m-list">
+                <li><strong>门锁解闭锁与靠近解锁</strong>优先走车机本地 SDK 直连，<strong>无需配置 BYD 云</strong>、地库断网照常工作；仅闪灯、寻车与云端威慑建议配合 BYD 云。</li>
+                <li><strong>熄火后蓝牙抢手机通话 / 音乐</strong>：开启 <strong>「驻车时保持通话与音乐留在手机端」</strong>（实验性功能），通电后自动恢复。</li>
+                <li>可勾选 <strong>「仅在安全区域外自动解锁 / 落锁」</strong>，避免停在家楼下频繁触发。</li>
+              </ul>
+            </article>
+
+            <article class="manual-card">
+              <div class="m-head"><span class="m-tag">升级与隐私</span><h4>无损升级、更新通道与截图脱敏</h4></div>
+              <ul class="m-list">
+                <li><strong>覆盖升级不丢设置</strong>：本专版使用固定签名指纹，可在应用内 <strong>「关于 → 检查更新」</strong> 直接覆盖安装，全车配置持久化保存在 <code>/data/local/tmp/overdrive_config.json</code>。<strong>升级后请重新打开 App 放行一次自启动。</strong></li>
+                <li><strong>更新通道</strong>（<code>关于 → 更新通道</code>）：日常装车建议留在 <strong>Alpha 稳定版</strong>；抢先体验新修复可切 <strong>Braveheart 尝鲜版</strong>，随时可切回。</li>
+                <li><strong>隐私保护</strong>（<code>设置 → 隐私与数据</code>）：可随时关闭匿名装车统计；分享截图前也可开启 <strong>「截图隐私脱敏模式」</strong>，自动遮罩 IP、坐标与二维码。</li>
+              </ul>
+            </article>
+
+            <article class="manual-card manual-card-wide">
+              <div class="m-head"><span class="m-tag m-tag-hot">速查表</span><h4>高频问题一表排障 &amp; 脱敏日志求助</h4></div>
+              <div class="m-table-wrap">
+                <table class="m-table">
+                  <thead>
+                    <tr>
+                      <th>遇到什么现象</th>
+                      <th>优先排查与解决办法</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>装完无法联网 / Tailscale 连不上</td>
+                      <td>确认已在「快速上手」停用 <strong>「比亚迪流量监控」</strong>，并 <strong>长按音量滚轮 / 电源键 5 秒硬重启</strong>。</td>
+                    </tr>
+                    <tr>
+                      <td>画面全黑 / 方位错乱</td>
+                      <td>先硬重启 → <code>诊断 → 摄像头探测器</code> 改 ID 为 <code>0</code>（仍黑试 <code>1</code>）；若四路方位错乱，用 <strong>「四路象限重映射」</strong>（非顶部「对调交换」）。</td>
+                    </tr>
+                    <tr>
+                      <td>更新系统或 App 后哨兵不自启</td>
+                      <td>比亚迪每次覆盖安装会重置自启动白名单，打开一次 OverDrive 重新放行 <strong>「禁用自动启动限制」</strong> 即可。</td>
+                    </tr>
+                    <tr>
+                      <td>SD 卡是空的、内置存储写满</td>
+                      <td>SD 卡与 USB 共用供电，请打开 <code>哨兵监控 → 常规 → 停车时保持 USB 供电</code>。</td>
+                    </tr>
+                    <tr>
+                      <td>钉钉测试通过，正式推送收不到</td>
+                      <td>钉钉机器人安全设置选「自定义关键词」并严格填写 <strong><code>OverDrive</code></strong>（仅纯文字）。</td>
+                    </tr>
+                    <tr>
+                      <td>Web 控制台打不开</td>
+                      <td>按顺序查：已停用流量监控并硬重启 → 摄像头 / Web 守护进程正在运行 → 局域网或 Tailscale 两端均在线。</td>
+                    </tr>
+                    <tr>
+                      <td>忘记 App PIN 锁密码</td>
+                      <td>电脑通过 USB 调试执行 <code>adb shell touch /data/local/tmp/.overdrive_pin_reset</code> 清除，无需重装。</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="m-tip"><strong>仍未解决？</strong>请在车机 <strong>「诊断」</strong> 或 Web <strong>「关于」</strong> 一键导出脱敏诊断日志（<strong>Braveheart 尝鲜版 / 后续稳定版</strong>支持一键上传生成 <strong>8 位提取码</strong>，自动擦除 VIN、手机号、IP、坐标与 Webhook），附车型年份与截图私信小红书 <strong>66慢点长大</strong>（<a href="#contact">查看联系方式</a>）或提交 <a href="https://github.com/komes2018/Overdrive-release-cn/issues" target="_blank" rel="noopener">GitHub Issues</a>。</p>
+            </article>
+          </div>
+        </section>
       </div>
     </div>
   </section>
@@ -314,8 +685,16 @@
       </header>
       <div class="faq">
         <details open>
-          <summary>我的录像和位置会上传吗？</summary>
-          <p>不会。录像、轨迹、车控与配置全部在车机本地完成和保存（内置存储 / SD 卡 / U 盘，可选 S3 / WebDAV / NAS 备份），不依赖任何商业云账号。</p>
+          <summary>我的录像和位置会上传吗？远程看车安全吗？</summary>
+          <p>不会上传。录像、轨迹、车控与配置 100% 留在车机本地（内置存储 / SD 卡 / U 盘，可选 S3 / WebDAV / NAS 备份），代码完全开源、不强制绑定云端。手机远程看车优先使用需设备授权的 <b>Tailscale / WireGuard</b>；若开启公网穿透，请设强访问码且切勿把链接发到公开群聊。</p>
+        </details>
+        <details>
+          <summary>会影响整车或三电质保吗？</summary>
+          <p>纯软件无损安装（普通 APK + 车机自带 USB 调试），<b>不破线、不拆车、不 Root、不改底层固件</b>，不用时卸载应用、关闭调试并硬重启即可还原。但 OverDrive 属于第三方开源软件，并非比亚迪官方应用；进 4S 店涉及车机索赔或系统升级前建议先卸载并关闭调试，避免扯皮，请结合自身接受度理性选装。</p>
+        </details>
+        <details>
+          <summary>会影响行车安全吗？行驶中会误控车或遮挡屏幕吗？</summary>
+          <p>不会。DiLink 安卓车机与刹车、转向、动力等核心控制域硬件隔离，软件无法干预驾驶操控；内置行车安全门控，非 P 挡或车速大于 2 km/h 自动禁用敏感车控；中控屏哨兵威慑仅限熄火（ACC 关闭）驻车触发，不会在行驶或倒车时遮挡屏幕。</p>
         </details>
         <details>
           <summary>应用会联网做什么？</summary>
@@ -327,7 +706,7 @@
         </details>
         <details>
           <summary>会不会把小电瓶放亏？</summary>
-          <p>整套系统驻车约 7 ~ 12W，原车会自动给 12V 小电瓶补电；同时内置低电量停止门控，动力电池跌破阈值会自动休眠。长期停放建议见安装指南第 7 章。</p>
+          <p>不会。真实熄屏待机实测约 7 ~ 12W（每天约 0.2 ~ 0.3 度电），具备<b>原车高压自动补电 + 软件默认 10% 低电量自动停止</b>双保险；久停可调高停止阈值或设安全地点。详见 <a href="#manual-sentry">配置手册 · 哨兵与省电</a>。</p>
         </details>
         <details>
           <summary>升级会丢设置吗？</summary>
@@ -415,9 +794,10 @@
       <span>OverDrive 中文优化版</span>
     </div>
     <nav aria-label="页脚链接">
+      <a href="#install">安装与配置</a>
       <a href="#contact">小红书</a>
       <a href="https://github.com/komes2018/Overdrive-release-cn" target="_blank" rel="noopener">GitHub</a>
-      <a href="https://github.com/komes2018/Overdrive-release-cn/blob/main/docs/USER_GUIDE.md" target="_blank" rel="noopener">安装指南</a>
+      <a href="https://github.com/komes2018/Overdrive-release-cn/blob/main/docs/USER_GUIDE.md" target="_blank" rel="noopener">GitHub 指南</a>
       <a href="https://github.com/komes2018/Overdrive-release-cn/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">第三方声明</a>
       <a href="https://github.com/komes2018/Overdrive-release-cn/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
     </nav>

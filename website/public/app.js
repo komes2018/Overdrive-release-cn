@@ -65,7 +65,7 @@
       if (btn._copyTimer) clearTimeout(btn._copyTimer);
       copyText(text).then((ok) => {
         if (ok) {
-          btn.textContent = '已复制 ' + text;
+          btn.textContent = btn.dataset.copiedLabel || ('已复制 ' + text);
           btn.classList.add('is-copied');
           btn._copyTimer = setTimeout(() => {
             btn.textContent = label;
@@ -81,6 +81,69 @@
       });
     });
   });
+
+  // ---- Configuration manual tabs ----
+  const manualTabs = Array.from(document.querySelectorAll('.manual-tab[data-manual]'));
+  const manualPanels = Array.from(document.querySelectorAll('.manual-panel[data-manual-panel]'));
+  const manualSection = document.getElementById('manual');
+  const manualIdFromHash = (hash) => {
+    const m = String(hash || '').match(/^#manual-([a-z0-9-]+)$/i);
+    return m ? m[1] : '';
+  };
+  const activateManual = (id, { focus = false, scroll = false } = {}) => {
+    const targetTab = manualTabs.find((t) => t.dataset.manual === id);
+    const targetPanel = manualPanels.find((p) => p.dataset.manualPanel === id);
+    if (!targetTab || !targetPanel) return false;
+    manualTabs.forEach((tab) => {
+      const selected = tab === targetTab;
+      tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+      tab.setAttribute('tabindex', selected ? '0' : '-1');
+    });
+    manualPanels.forEach((panel) => {
+      panel.hidden = panel !== targetPanel;
+    });
+    if (focus) targetTab.focus();
+    if (scroll && manualSection) {
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      manualSection.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    }
+    return true;
+  };
+  if (manualTabs.length && manualPanels.length) {
+    manualTabs.forEach((tab) => {
+      tab.addEventListener('click', () => activateManual(tab.dataset.manual));
+    });
+    const tablist = document.querySelector('.manual-tabs');
+    if (tablist) {
+      tablist.addEventListener('keydown', (e) => {
+        const idx = manualTabs.indexOf(document.activeElement);
+        if (idx < 0) return;
+        let next = -1;
+        if (e.key === 'ArrowRight') next = (idx + 1) % manualTabs.length;
+        else if (e.key === 'ArrowLeft') next = (idx - 1 + manualTabs.length) % manualTabs.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = manualTabs.length - 1;
+        if (next >= 0) {
+          e.preventDefault();
+          activateManual(manualTabs[next].dataset.manual, { focus: true });
+        }
+      });
+    }
+    document.querySelectorAll('a[href^="#manual-"]').forEach((link) => {
+      link.addEventListener('click', (e) => {
+        const id = manualIdFromHash(link.getAttribute('href'));
+        if (!id || !activateManual(id, { scroll: true })) return;
+        e.preventDefault();
+        history.replaceState(null, '', '#manual-' + id);
+      });
+    });
+    const syncManualFromHash = () => {
+      const id = manualIdFromHash(location.hash);
+      if (id) activateManual(id, { scroll: true });
+    };
+    syncManualFromHash();
+    window.addEventListener('hashchange', syncManualFromHash);
+  }
 
   // ---- Latest release (same-origin Pages Function, falls back to GitHub links) ----
   const fmtSize = (bytes) => (bytes > 0 ? (bytes / 1048576).toFixed(0) + ' MB' : '');
