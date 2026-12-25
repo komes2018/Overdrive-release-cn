@@ -1906,7 +1906,10 @@ var CHARGING = {
             this._toast(this._t('charge.no_location', 'No location for this session'), 'error');
             return;
         }
-        var url = 'https://www.google.com/maps/search/?api=1&query=' + this._detailLat + ',' + this._detailLng;
+        var label = this._detailLabel || this._t('charge.location', '充电位置');
+        var url = (window.BYD && BYD.geo && BYD.geo.locationUrl)
+            ? BYD.geo.locationUrl(this._detailLat, this._detailLng, label)
+            : ('https://www.google.com/maps/search/?api=1&query=' + this._detailLat + ',' + this._detailLng);
         window.open(url, '_blank');
     },
 

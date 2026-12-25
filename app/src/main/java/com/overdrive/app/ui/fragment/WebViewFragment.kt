@@ -536,6 +536,24 @@ class WebViewFragment : Fragment() {
             // this client can never get a 304 and each expiry costs the full body. max-age is
             // the only lever in-app, which is why it is an hour rather than minutes.
             settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+            // Clear stale WebView static cache once after an in-place APK upgrade
+            // (USB or in-app update) so max-age=3600 JS/CSS/i18n assets refresh immediately.
+            try {
+                val appCtx = context.applicationContext
+                val prefs = appCtx.getSharedPreferences(
+                    "overdrive_webview_cache",
+                    android.content.Context.MODE_PRIVATE
+                )
+                val lastCode = prefs.getInt("last_version_code", -1)
+                val curCode = com.overdrive.app.BuildConfig.VERSION_CODE
+                if (com.overdrive.app.launcher.CameraDaemonVersionPolicy
+                        .shouldClearWebViewCache(lastCode, curCode)
+                ) {
+                    clearCache(true)
+                    i18nCatalogCache.clear()
+                    prefs.edit().putInt("last_version_code", curCode).apply()
+                }
+            } catch (_: Throwable) {}
             settings.loadWithOverviewMode = true
             settings.useWideViewPort = true
             // Resolve background color from the active theme so the WebView's
@@ -568,7 +586,9 @@ class WebViewFragment : Fragment() {
                     }
                     
                     // Bypass proxy for map tiles and CDN resources (sing-box proxy blocks these)
-                    val isMapTile = url.contains("tile.openstreetmap.de") ||
+                    val isDomesticMapTile = url.contains("is.autonavi.com")
+                    val isMapTile = isDomesticMapTile ||
+                        url.contains("tile.openstreetmap.de") ||
                         url.contains("unpkg.com") ||
                         url.contains("cdn.jsdelivr.net") ||
                         url.contains("fonts.googleapis.com") ||
@@ -621,19 +641,26 @@ class WebViewFragment : Fragment() {
                             else -> null
                         }
 
-                        // Build the attempt order. Sticky strategy first (if
-                        // still within TTL), then everything else.
+                        // Build the attempt order. Domestic China map tiles (AMap) try direct
+                        // first so they don't detour through overseas sing-box; overseas map/CDN
+                        // keeps sticky strategy first, then HTTP → SOCKS → direct.
                         val attemptOrder = mutableListOf<Int>()
                         val now = System.currentTimeMillis()
                         val sticky = lastWorkingCdnStrategy
-                        if (sticky != 0 &&
-                            now - lastCdnStrategyTimestamp < CDN_STRATEGY_TTL_MS) {
-                            if (strategyForId(sticky) != null) attemptOrder.add(sticky)
-                        }
-                        // Default cascade: HTTP, SOCKS, direct.
-                        for (id in intArrayOf(1, 2, 3)) {
-                            if (id !in attemptOrder && strategyForId(id) != null) {
-                                attemptOrder.add(id)
+                        if (isDomesticMapTile) {
+                            for (id in intArrayOf(3, 1, 2)) {
+                                if (strategyForId(id) != null) attemptOrder.add(id)
+                            }
+                        } else {
+                            if (sticky != 0 &&
+                                now - lastCdnStrategyTimestamp < CDN_STRATEGY_TTL_MS) {
+                                if (strategyForId(sticky) != null) attemptOrder.add(sticky)
+                            }
+                            // Default cascade: HTTP, SOCKS, direct.
+                            for (id in intArrayOf(1, 2, 3)) {
+                                if (id !in attemptOrder && strategyForId(id) != null) {
+                                    attemptOrder.add(id)
+                                }
                             }
                         }
 
@@ -692,11 +719,13 @@ class WebViewFragment : Fragment() {
                                 headers["Access-Control-Allow-Origin"] = "*"
                                 response.responseHeaders = headers
 
-                                // Promote this strategy. Subsequent CDN
-                                // requests on the same page will hit it
-                                // first and skip the cascade.
-                                lastWorkingCdnStrategy = id
-                                lastCdnStrategyTimestamp = now
+                                // Promote this strategy for overseas CDN/tile requests.
+                                // Domestic tiles use their own direct-first order so they
+                                // don't overwrite the overseas proxy preference.
+                                if (!isDomesticMapTile) {
+                                    lastWorkingCdnStrategy = id
+                                    lastCdnStrategyTimestamp = now
+                                }
 
                                 android.util.Log.d("WebViewProxy", "CDN OK via ${proxy.type()} (id=$id): $url")
                                 return response
@@ -710,7 +739,7 @@ class WebViewFragment : Fragment() {
                         // Exhausted — demote sticky so the next request
                         // re-probes from scratch instead of retrying the
                         // same dead path.
-                        if (sticky != 0) lastWorkingCdnStrategy = 0
+                        if (!isDomesticMapTile && sticky != 0) lastWorkingCdnStrategy = 0
 
                         // Fail FAST with a synthetic 504 instead of letting
                         // WebView fall back to the system network stack.

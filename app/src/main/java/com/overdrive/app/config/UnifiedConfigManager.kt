@@ -742,6 +742,7 @@ object UnifiedConfigManager {
         if (!surveillance.has("deterrentCooldownSeconds")) surveillance.put("deterrentCooldownSeconds", 15)
         if (!surveillance.has("screenDeterrentEnabled")) surveillance.put("screenDeterrentEnabled", false)
         if (!surveillance.has("screenDeterrentDurationSeconds")) surveillance.put("screenDeterrentDurationSeconds", 8)
+        if (!surveillance.has("screenDeterrentCooldownSeconds")) surveillance.put("screenDeterrentCooldownSeconds", 30)
         if (!surveillance.has("screenDeterrentImagePath")) surveillance.put("screenDeterrentImagePath", "")
         if (!surveillance.has("screenDeterrentMessage")) surveillance.put("screenDeterrentMessage", "")
 

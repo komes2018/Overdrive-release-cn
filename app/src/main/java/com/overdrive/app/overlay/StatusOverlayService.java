@@ -1238,14 +1238,11 @@ public class StatusOverlayService extends Service {
             setActionBarExpanded(willExpand);
         });
 
-        // Long-press on REC → fast quick-toggle for the muscle-memory
-        // case: "I want to stop recording right now" / "resume what I
-        // had before". Bypasses the expanded UI entirely so the user
-        // doesn't have to aim at a chip.
-        recContainer.setOnLongClickListener(v -> {
-            quickToggleRecording();
-            return true;
-        });
+        // Intentional UX guard: do NOT bind a silent long-press quick-toggle on
+        // recContainer. Because recContainer sits at the left edge of the draggable
+        // pill, pausing or attempting to drag from it used to silently flip mode=NONE
+        // back to CONTINUOUS with no feedback. Single-tap opens the explicit 4-chip
+        // action bar instead.
 
         // Action chip taps. Each fires setRecordingMode over the
         // daemon's TCP command channel and arms a fast-poll window so

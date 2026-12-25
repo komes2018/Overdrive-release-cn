@@ -167,10 +167,18 @@ object CommunityConfig {
         if (rowId.isBlank()) return false
         return underConfigLockIfLocalWriter {
             val map = publishedIds(forceReload = true)
-            val stale = map.keys().asSequence().filter { map.optString(it, "") == rowId }.toList()
-            if (stale.isEmpty()) true
+            if (!prunePublishedRow(map, rowId)) true
             else UnifiedConfigManager.updateSection(SECTION, JSONObject().put(K_PUBLISHED, map))
         }
+    }
+
+    /** Remove all local->remote entries pointing at [rowId] from [map]; returns true if any removed. */
+    internal fun prunePublishedRow(map: JSONObject, rowId: String): Boolean {
+        if (rowId.isBlank()) return false
+        val stale = map.keys().asSequence().filter { map.optString(it, "") == rowId }.toList()
+        if (stale.isEmpty()) return false
+        stale.forEach { map.remove(it) }
+        return true
     }
 
     /**

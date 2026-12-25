@@ -78,8 +78,8 @@ public class WhereCommandHandler implements TelegramCommandHandler {
         b.append("👀 ").append(ctx.tr("parking.where.counts", events, neighbours)).append("\n");
 
         if (gps != null && gps.has("lat") && gps.has("lng")) {
-            b.append(String.format(Locale.US, "https://maps.google.com/?q=%.6f,%.6f",
-                    gps.optDouble("lat"), gps.optDouble("lng")));
+            b.append(com.overdrive.app.geo.ChinaMapLinks.locationUrl(
+                    gps.optDouble("lat"), gps.optDouble("lng"), place));
         }
         return b.toString().trim();
     }

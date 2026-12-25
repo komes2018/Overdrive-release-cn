@@ -10,7 +10,13 @@ import org.json.JSONObject
 object CameraDaemonVersionPolicy {
 
     /**
-     * Inspect the JSON body returned by `GET http://127.0.0.1:8080/api/status`.
+     * Local HTTP status endpoint served by [com.overdrive.app.server.HttpServer].
+     * Note: the daemon exposes `/status` (NOT `/api/status`).
+     */
+    const val STATUS_ENDPOINT_URL: String = "http://127.0.0.1:8080/status"
+
+    /**
+     * Inspect the JSON body returned by `GET http://127.0.0.1:8080/status`.
      *
      * @return `true` if the daemon is definitely stale (missing `daemonVersionCode`
      *   from pre-v50.2.1 builds, or mismatching [expectedVersionCode]);
@@ -33,7 +39,7 @@ object CameraDaemonVersionPolicy {
     }
 
     /**
-     * Fallback check when HTTP `/api/status` is unreachable: compare the APK
+     * Fallback check when HTTP `/status` is unreachable: compare the APK
      * path baked into `/data/local/tmp/start_cam_daemon.sh` with the currently
      * installed [currentApkPath].
      */
@@ -41,5 +47,15 @@ object CameraDaemonVersionPolicy {
     fun isStaleFromWatchdogScript(scriptContent: String?, currentApkPath: String): Boolean {
         if (scriptContent.isNullOrBlank() || currentApkPath.isBlank()) return false
         return !scriptContent.contains(currentApkPath)
+    }
+
+    /**
+     * Decide whether the in-app WebView cache should be cleared once after an
+     * APK upgrade so static assets served with `max-age=3600` (JS/CSS/i18n JSON)
+     * never stay stale across an in-place upgrade.
+     */
+    @JvmStatic
+    fun shouldClearWebViewCache(lastClearedVersionCode: Int, currentVersionCode: Int): Boolean {
+        return currentVersionCode > 0 && lastClearedVersionCode != currentVersionCode
     }
 }

@@ -486,8 +486,7 @@ public class GpsMonitor {
     public String getGoogleMapsUrl() {
         GpsFixSnapshot fix = fixSnapshot;
         if (!fix.hasLocation()) return null;
-        return "https://www.google.com/maps/dir/?api=1&destination="
-                + fix.latitude + "," + fix.longitude
-                + "&travelmode=driving";
+        return com.overdrive.app.geo.ChinaMapLinks.navigationUrl(
+                fix.latitude, fix.longitude, "车辆位置");
     }
 }

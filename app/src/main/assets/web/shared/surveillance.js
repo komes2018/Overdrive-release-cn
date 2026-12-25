@@ -4479,6 +4479,14 @@ BYD.surveillance = {
             body.screenDeterrentDurationSeconds = v;
             var label = document.getElementById('screenDeterrentDurationValue');
             if (label) label.textContent = v + 's';
+        } else if (field === 'cooldown') {
+            var cd = parseInt(value, 10);
+            if (!isFinite(cd) || cd < 0) cd = 0;
+            if (cd > 300) cd = 300;
+            configKey = 'screenDeterrentCooldownSeconds';
+            previousValue = this.config[configKey];
+            this.config.screenDeterrentCooldownSeconds = cd;
+            body.screenDeterrentCooldownSeconds = cd;
         } else if (field === 'message') {
             configKey = 'screenDeterrentMessage';
             previousValue = this.config[configKey];
@@ -4878,6 +4886,24 @@ BYD.surveillance = {
         if (slider) slider.value = dur;
         var label = document.getElementById('screenDeterrentDurationValue');
         if (label) label.textContent = dur + 's';
+
+        var cd = parseInt(this.config.screenDeterrentCooldownSeconds, 10);
+        if (!isFinite(cd)) cd = 30;
+        var cdSelect = document.getElementById('screenDeterrentCooldownSelect');
+        if (cdSelect) {
+            var cdStr = String(cd);
+            var matched = false;
+            for (var i = 0; i < cdSelect.options.length; i++) {
+                if (cdSelect.options[i].value === cdStr) { matched = true; break; }
+            }
+            if (!matched) {
+                var opt = document.createElement('option');
+                opt.value = cdStr;
+                opt.textContent = cdStr + 's';
+                cdSelect.appendChild(opt);
+            }
+            cdSelect.value = cdStr;
+        }
 
         var msgInput = document.getElementById('screenDeterrentMessage');
         if (msgInput && msgInput.value !== msg) msgInput.value = msg;

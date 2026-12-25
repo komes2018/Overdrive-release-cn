@@ -149,6 +149,9 @@ public final class ScreenDeterrent {
      */
     private volatile boolean hotCacheEnabled = false;
     private volatile int hotCacheDurationSec = DEFAULT_DURATION_SEC;
+    private volatile int hotCacheCooldownSec = ScreenDeterrentCooldownPolicy.DEFAULT_COOLDOWN_SECONDS;
+    private volatile long lastMotionSessionEndElapsedMs = 0L;
+    private volatile long activeMotionSessionStartElapsedMs = 0L;
 
     // Throttle for the "no daemon context" warning. Without this, sustained
     // motion produced one log line per millisecond because cleanup()
@@ -214,6 +217,9 @@ public final class ScreenDeterrent {
         hotCacheEnabled = s.optBoolean("screenDeterrentEnabled", false);
         int sec = s.optInt("screenDeterrentDurationSeconds", DEFAULT_DURATION_SEC);
         hotCacheDurationSec = Math.max(3, Math.min(30, sec));
+        int cd = s.optInt("screenDeterrentCooldownSeconds",
+                ScreenDeterrentCooldownPolicy.DEFAULT_COOLDOWN_SECONDS);
+        hotCacheCooldownSec = ScreenDeterrentCooldownPolicy.clampCooldownSeconds(cd);
     }
 
     private void refreshHotCacheFromDisk() {
@@ -365,8 +371,19 @@ public final class ScreenDeterrent {
             return;
         }
 
+        long now = SystemClock.elapsedRealtime();
+        boolean currentlyInFlight = inFlight.get();
+        if (!currentlyInFlight
+                && ScreenDeterrentCooldownPolicy.isInCooldown(
+                        now, lastMotionSessionEndElapsedMs, hotCacheCooldownSec)) {
+            return;
+        }
+
         long durationMs = hotCacheDurationSec * 1000L;
-        long newDeadline = SystemClock.elapsedRealtime() + durationMs;
+        long sessionStart = currentlyInFlight && activeMotionSessionStartElapsedMs > 0L
+                ? activeMotionSessionStartElapsedMs : now;
+        long newDeadline = ScreenDeterrentCooldownPolicy.boundedDeadline(
+                now, durationMs, sessionStart, hotCacheCooldownSec);
 
         while (true) {
             long current = extendDeadlineElapsedMs.get();
@@ -376,6 +393,14 @@ public final class ScreenDeterrent {
 
         if (!inFlight.compareAndSet(false, true)) return;
 
+        if (ScreenDeterrentCooldownPolicy.isInCooldown(
+                SystemClock.elapsedRealtime(), lastMotionSessionEndElapsedMs, hotCacheCooldownSec)) {
+            extendDeadlineElapsedMs.set(0);
+            inFlight.set(false);
+            return;
+        }
+
+        activeMotionSessionStartElapsedMs = now;
         restorePanelAfterSession = false;
         panelWokenBySession = false;
         previewSession = false;
@@ -427,6 +452,11 @@ public final class ScreenDeterrent {
             turnBacklightOff(ctx);
         }
 
+        if (!wasPreview && wokePanel && hotCacheCooldownSec > 0) {
+            lastMotionSessionEndElapsedMs = SystemClock.elapsedRealtime();
+        }
+        activeMotionSessionStartElapsedMs = 0L;
+
         // Race fix (audit #8): a GL-thread motion bump can land between any
         // two of the next three lines. Clearing extendDeadlineElapsedMs first then
         // inFlight is wrong (bump lost). Clearing inFlight first then
@@ -450,7 +480,9 @@ public final class ScreenDeterrent {
         inFlight.set(false);
         long pendingDeadline = extendDeadlineElapsedMs.get();
         long now = SystemClock.elapsedRealtime();
-        if (pendingDeadline > now) {
+        boolean coolingDown = ScreenDeterrentCooldownPolicy.isInCooldown(
+                now, lastMotionSessionEndElapsedMs, hotCacheCooldownSec);
+        if (pendingDeadline > now && !coolingDown) {
             // Re-enter via the public API so we hit inFlight CAS again
             // cleanly. The executor will queue our next fire() task.
             // Note: at this point another GL-thread motion call could ALSO
@@ -584,6 +616,8 @@ public final class ScreenDeterrent {
             clearInputCapture();
         }
         cancelled.set(false);
+        lastMotionSessionEndElapsedMs = 0L;
+        activeMotionSessionStartElapsedMs = 0L;
         // Force the cache scheduler to refresh on its next tick by writing
         // through the same code path (idempotent).
         refreshHotCacheFromDisk();

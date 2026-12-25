@@ -1000,6 +1000,22 @@
                                 </div>
                             </div>
                         </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="surveillance.screen_deterrent_cooldown">冷却间隔</div>
+                                <div class="setting-desc" data-i18n="surveillance.screen_deterrent_cooldown_desc">警示画面熄屏后，再次因移动唤醒屏幕的最短等待时间。路边车流较多时可明显降低整夜耗电。</div>
+                            </div>
+                            <div class="setting-control">
+                                <select class="select-control" id="screenDeterrentCooldownSelect" onchange="SurvSettings.updateScreenDeterrent('cooldown', this.value)">
+                                    <option value="0" data-i18n="surveillance.screen_deterrent_cooldown_off">关闭（不限制）</option>
+                                    <option value="15" data-i18n="surveillance.screen_deterrent_cooldown_15s">15 秒</option>
+                                    <option value="30" selected data-i18n="surveillance.screen_deterrent_cooldown_30s">30 秒（推荐）</option>
+                                    <option value="60" data-i18n="surveillance.screen_deterrent_cooldown_60s">60 秒</option>
+                                    <option value="120" data-i18n="surveillance.screen_deterrent_cooldown_120s">2 分钟</option>
+                                    <option value="300" data-i18n="surveillance.screen_deterrent_cooldown_300s">5 分钟</option>
+                                </select>
+                            </div>
+                        </div>
                         <!-- Custom content: message OR image (mutually exclusive).
                              Stacked with explicit OR divider + override banner so
                              the mutex is unmissable. -->

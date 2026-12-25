@@ -56,8 +56,10 @@ public final class ParkingNotifier {
             }
             JSONArray buttons = new JSONArray();
             if (s.hasFix()) {
+                String label = s.safeZone != null && !s.safeZone.isEmpty()
+                        ? s.safeZone : s.placeShort;
                 buttons.put(button(msg("parking.notify.btn_walk", "Walk me back"),
-                        "https://maps.google.com/?q=" + fmt(s.lat) + "," + fmt(s.lng)));
+                        com.overdrive.app.geo.ChinaMapLinks.locationUrl(s.lat, s.lng, label)));
             }
             data.put("telegramButtons", buttons);
         } catch (Exception ignored) {}

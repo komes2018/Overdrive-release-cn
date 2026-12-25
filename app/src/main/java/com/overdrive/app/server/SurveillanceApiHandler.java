@@ -692,6 +692,10 @@ public class SurveillanceApiHandler {
         config.put("impactSensitivity", survConfig.optString("impactSensitivity", "medium"));
         config.put("screenDeterrentEnabled", survConfig.optBoolean("screenDeterrentEnabled", false));
         config.put("screenDeterrentDurationSeconds", survConfig.optInt("screenDeterrentDurationSeconds", 8));
+        config.put("screenDeterrentCooldownSeconds",
+                com.overdrive.app.surveillance.ScreenDeterrentCooldownPolicy.clampCooldownSeconds(
+                        survConfig.optInt("screenDeterrentCooldownSeconds",
+                                com.overdrive.app.surveillance.ScreenDeterrentCooldownPolicy.DEFAULT_COOLDOWN_SECONDS)));
         config.put("screenDeterrentMessage", survConfig.optString("screenDeterrentMessage", ""));
         // ACC-OFF mode: "smart" (motion + YOLO) | "continuous" (plain rolling).
         // Branched at SurveillanceEngineGpu.enable(). Default smart.
@@ -1559,6 +1563,19 @@ public class SurveillanceApiHandler {
                     return;
                 }
                 screenDeterrentUpdates.put("screenDeterrentDurationSeconds", dur);
+            }
+
+            if (configJson.has("screenDeterrentCooldownSeconds")) {
+                int cd = configJson.optInt("screenDeterrentCooldownSeconds",
+                        com.overdrive.app.surveillance.ScreenDeterrentCooldownPolicy.DEFAULT_COOLDOWN_SECONDS);
+                if (cd < com.overdrive.app.surveillance.ScreenDeterrentCooldownPolicy.MIN_COOLDOWN_SECONDS
+                        || cd > com.overdrive.app.surveillance.ScreenDeterrentCooldownPolicy.MAX_COOLDOWN_SECONDS) {
+                    HttpResponse.sendJsonError(out,
+                            "Screen deterrent cooldown must be between 0 and 300 seconds");
+                    return;
+                }
+                screenDeterrentUpdates.put("screenDeterrentCooldownSeconds", cd);
+                resetScreenDeterrent = true;
             }
 
             if (configJson.has("screenDeterrentMessage")) {

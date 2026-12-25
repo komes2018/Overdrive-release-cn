@@ -202,6 +202,10 @@ TESTS=(
   --tests "com.overdrive.app.daemon.AccMobileDataKeepAliveTest"
   --tests "com.overdrive.app.daemon.SystemBarRecoveryPolicyTest"
   --tests "com.overdrive.app.launcher.RuntimeBinaryManagerTest"
+  --tests "com.overdrive.app.community.config.CommunityConfigForgetRowTest"
+  --tests "com.overdrive.app.overlay.StatusOverlayGuardContractTest"
+  --tests "com.overdrive.app.surveillance.ScreenDeterrentCooldownPolicyTest"
+  --tests "com.overdrive.app.geo.ChinaMapLinksTest"
 )
 
 if [ "$#" -eq 0 ]; then

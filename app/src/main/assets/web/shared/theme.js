@@ -494,11 +494,178 @@
         applyThemeIcons(v === 'light' ? 'light' : 'dark');
     };
 
+    // ─── Step 6.5: China WGS-84 → GCJ-02 & AMap/Google deep-link helper ─
+    // BYD GPS reports WGS-84. Inside Mainland China, external map links
+    // use AMap (uri.amap.com) with GCJ-02 coordinates so links work without
+    // a proxy and land accurately; outside Mainland China, Google Maps and
+    // raw WGS-84 stay untouched.
+    var GEO_PI = Math.PI;
+    var GEO_A = 6378245.0;
+    var GEO_EE = 0.00669342162296594323;
+
+    function geoTransformLat(x, y) {
+        var ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y
+            + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+        ret += (20.0 * Math.sin(6.0 * x * GEO_PI) + 20.0 * Math.sin(2.0 * x * GEO_PI)) * 2.0 / 3.0;
+        ret += (20.0 * Math.sin(y * GEO_PI) + 40.0 * Math.sin(y / 3.0 * GEO_PI)) * 2.0 / 3.0;
+        ret += (160.0 * Math.sin(y / 12.0 * GEO_PI) + 320.0 * Math.sin(y * GEO_PI / 30.0)) * 2.0 / 3.0;
+        return ret;
+    }
+
+    function geoTransformLng(x, y) {
+        var ret = 300.0 + x + 2.0 * y + 0.1 * x * x
+            + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+        ret += (20.0 * Math.sin(6.0 * x * GEO_PI) + 20.0 * Math.sin(2.0 * x * GEO_PI)) * 2.0 / 3.0;
+        ret += (20.0 * Math.sin(x * GEO_PI) + 40.0 * Math.sin(x / 3.0 * GEO_PI)) * 2.0 / 3.0;
+        ret += (150.0 * Math.sin(x / 12.0 * GEO_PI) + 300.0 * Math.sin(x / 30.0 * GEO_PI)) * 2.0 / 3.0;
+        return ret;
+    }
+
+    function geoIsInChina(lat, lng) {
+        if (typeof lat !== 'number' || typeof lng !== 'number'
+                || !isFinite(lat) || !isFinite(lng)) {
+            return false;
+        }
+        if (lat < 18.15 || lat > 53.6 || lng < 73.5 || lng > 135.1) return false;
+        if (lat >= 21.8 && lat <= 25.4 && lng >= 119.3 && lng <= 122.1) return false;
+        if (lng > 124.4 && lat < 40.5) return false;
+        if (lat < 21.1 && (lng < 108.5 || lng > 111.5)) return false;
+        if (lat < 27.3 && lng < 97.4) return false;
+        if (lat < 35.2 && lng < 78.8) return false;
+        return true;
+    }
+
+    function geoWgs84ToGcj02(lat, lng) {
+        if (!geoIsInChina(lat, lng)) return { lat: lat, lng: lng };
+        var dLat = geoTransformLat(lng - 105.0, lat - 35.0);
+        var dLng = geoTransformLng(lng - 105.0, lat - 35.0);
+        var radLat = lat / 180.0 * GEO_PI;
+        var magic = Math.sin(radLat);
+        magic = 1.0 - GEO_EE * magic * magic;
+        var sqrtMagic = Math.sqrt(magic);
+        dLat = (dLat * 180.0) / ((GEO_A * (1.0 - GEO_EE)) / (magic * sqrtMagic) * GEO_PI);
+        dLng = (dLng * 180.0) / (GEO_A / sqrtMagic * Math.cos(radLat) * GEO_PI);
+        return { lat: lat + dLat, lng: lng + dLng };
+    }
+
+    function geoEncodeLabel(label, fallback) {
+        var text = (label && String(label).trim()) ? String(label).trim() : fallback;
+        return encodeURIComponent(text);
+    }
+
+    window.BYD.geo = {
+        isInChina: geoIsInChina,
+        wgs84ToGcj02: geoWgs84ToGcj02,
+        navigationUrl: function (lat, lng, label) {
+            var nLat = Number(lat), nLng = Number(lng);
+            if (geoIsInChina(nLat, nLng)) {
+                var gcj = geoWgs84ToGcj02(nLat, nLng);
+                return 'https://uri.amap.com/navigation?to='
+                    + gcj.lng.toFixed(6) + ',' + gcj.lat.toFixed(6) + ','
+                    + geoEncodeLabel(label, '车辆位置')
+                    + '&mode=car&policy=1&coordinate=gaode&callnative=1';
+            }
+            return 'https://www.google.com/maps/dir/?api=1&destination='
+                + nLat.toFixed(6) + ',' + nLng.toFixed(6) + '&travelmode=driving';
+        },
+        locationUrl: function (lat, lng, label) {
+            var nLat = Number(lat), nLng = Number(lng);
+            if (geoIsInChina(nLat, nLng)) {
+                var gcj = geoWgs84ToGcj02(nLat, nLng);
+                return 'https://uri.amap.com/marker?position='
+                    + gcj.lng.toFixed(6) + ',' + gcj.lat.toFixed(6)
+                    + '&name=' + geoEncodeLabel(label, '车辆位置')
+                    + '&coordinate=gaode&callnative=1';
+            }
+            return 'https://maps.google.com/?q=' + nLat.toFixed(6) + ',' + nLng.toFixed(6);
+        }
+    };
+
     // ─── Step 7: Leaflet tile-layer theming ─────────────────────────────
-    // Every embedded map uses the same keyless OSM.de raster tiles. Filtering
-    // the layer gives day/night styling without fetching a second tile set.
+    // Embedded maps automatically use fast domestic AMap tiles (with
+    // seamless WGS-84 ↔ GCJ-02 pixel alignment so all markers, safe zones,
+    // and trip polylines stay accurate) inside Mainland China, and keyless
+    // OSM.de raster tiles outside China. Filtering gives day/night styling
+    // without fetching a second tile set.
     var TILE_URL = 'https://tile.openstreetmap.de/{z}/{x}/{y}.png';
     var TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
+    var AMAP_TILE_URL = 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}';
+    var AMAP_ATTRIBUTION = '&copy; 高德地图';
+
+    function isChineseLocale() {
+        try {
+            var i18nLang = (window.BYD && window.BYD.i18n && window.BYD.i18n.getLang)
+                ? window.BYD.i18n.getLang() : '';
+            var stored = '';
+            try { stored = localStorage.getItem('byd_lang') || localStorage.getItem('overdrive_lang') || ''; } catch (e) {}
+            var docLang = (document.documentElement && document.documentElement.lang) || '';
+            var navLang = (typeof navigator !== 'undefined' && navigator.language) ? navigator.language : '';
+            var candidate = String(i18nLang || stored || docLang || navLang).toLowerCase();
+            return candidate.indexOf('zh') === 0;
+        } catch (e) {
+            return true;
+        }
+    }
+
+    function shouldUseAmapForMap(map) {
+        try {
+            var c = map && map.getCenter ? map.getCenter() : null;
+            if (c && isFinite(c.lat) && isFinite(c.lng)
+                    && (Math.abs(c.lat) > 0.1 || Math.abs(c.lng) > 0.1)) {
+                return geoIsInChina(c.lat, c.lng);
+            }
+        } catch (e) { /* fall through to locale heuristic */ }
+        return isChineseLocale();
+    }
+
+    function createGcj02TileLayer(url, options) {
+        var GcjLayer = L.TileLayer.extend({
+            _computeGcjOffset: function (center, zoom) {
+                var map = this._map;
+                if (!map || !center || typeof zoom !== 'number' || zoom < 4
+                        || !geoIsInChina(center.lat, center.lng)) {
+                    return L.point(0, 0);
+                }
+                var gcj = geoWgs84ToGcj02(center.lat, center.lng);
+                var pWgs = map.project(center, zoom);
+                var pGcj = map.project(L.latLng(gcj.lat, gcj.lng), zoom);
+                return pGcj.subtract(pWgs).round();
+            },
+            _levelGcjOffset: function (center) {
+                var level = this._level;
+                if (!level) return L.point(0, 0);
+                if (!level._gcjOffset) {
+                    var ref = center || (this._map ? this._map.getCenter() : null);
+                    level._gcjOffset = this._computeGcjOffset(ref, this._tileZoom);
+                }
+                return level._gcjOffset;
+            },
+            _getTiledPixelBounds: function (center) {
+                var bounds = L.TileLayer.prototype._getTiledPixelBounds.call(this, center);
+                var delta = this._levelGcjOffset(center);
+                if (delta.x === 0 && delta.y === 0) return bounds;
+                return L.bounds(bounds.min.add(delta), bounds.max.add(delta));
+            },
+            _getTilePos: function (coords) {
+                var pos = L.TileLayer.prototype._getTilePos.call(this, coords);
+                var delta = this._levelGcjOffset(null);
+                if (delta.x === 0 && delta.y === 0) return pos;
+                return pos.subtract(delta);
+            },
+            _syncGcjDrift: function () {
+                var level = this._level;
+                if (!level || !level._gcjOffset || !this._map) return;
+                var latest = this._computeGcjOffset(this._map.getCenter(), this._tileZoom);
+                if (Math.abs(latest.x - level._gcjOffset.x) > 4
+                        || Math.abs(latest.y - level._gcjOffset.y) > 4) {
+                    level._gcjOffset = latest;
+                    this.redraw();
+                }
+            }
+        });
+        return new GcjLayer(url, options);
+    }
+
     function tileFilterForTheme() {
         return document.documentElement.getAttribute('data-theme') === 'light'
             ? 'saturate(.62) brightness(1.04) contrast(.93)'
@@ -512,7 +679,8 @@
         container.style.webkitFilter = filter;
     }
     /**
-     * Attach the shared OSM.de layer and keep its filter in sync with the
+     * Attach the theme-aware tile layer (AMap with GCJ-02 alignment inside
+     * Mainland China, OSM.de elsewhere) and keep its filter in sync with the
      * current theme. The caller still owns the map and layer lifecycle.
      */
     window.BYD.theme.attachMapTiles = function (map) {
@@ -523,19 +691,47 @@
                 prefix: false
             }).addTo(map);
         }
-        var layer = L.tileLayer(TILE_URL, {
+        var amapLayer = createGcj02TileLayer(AMAP_TILE_URL, {
+            subdomains: '1234',
+            maxZoom: 19,
+            maxNativeZoom: 18,
+            attribution: AMAP_ATTRIBUTION
+        });
+        var osmLayer = L.tileLayer(TILE_URL, {
             maxZoom: 19,
             attribution: TILE_ATTRIBUTION
         });
-        layer.addTo(map);
-        applyTileTheme(layer);
+        var activeIsAmap = shouldUseAmapForMap(map);
+        var activeLayer = activeIsAmap ? amapLayer : osmLayer;
+        activeLayer.addTo(map);
+        applyTileTheme(activeLayer);
+
+        function syncProvider() {
+            try {
+                var wantAmap = shouldUseAmapForMap(map);
+                if (wantAmap !== activeIsAmap) {
+                    if (map.hasLayer(activeLayer)) map.removeLayer(activeLayer);
+                    activeIsAmap = wantAmap;
+                    activeLayer = activeIsAmap ? amapLayer : osmLayer;
+                    activeLayer.addTo(map);
+                    applyTileTheme(activeLayer);
+                } else if (activeIsAmap && activeLayer._syncGcjDrift) {
+                    activeLayer._syncGcjDrift();
+                }
+            } catch (e) { /* map may be mid-teardown — ignore */ }
+        }
+
+        map.on('moveend zoomend', syncProvider);
         var obs = new MutationObserver(function () {
-            try { applyTileTheme(layer); }
+            try { applyTileTheme(activeLayer); }
             catch (e) { /* map may be mid-teardown — ignore */ }
         });
         obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-        map.on('remove', function () { obs.disconnect(); });
-        return layer;
+        map.on('remove', function () {
+            obs.disconnect();
+            map.off('moveend zoomend', syncProvider);
+        });
+        return activeLayer;
     };
 
     // Initial apply (favicon only — brand-logo imgs may not exist yet) and

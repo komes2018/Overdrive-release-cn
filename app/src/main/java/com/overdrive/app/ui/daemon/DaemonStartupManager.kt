@@ -570,7 +570,7 @@ class DaemonStartupManager(
         Thread {
             var conn: java.net.HttpURLConnection? = null
             val body = try {
-                conn = (java.net.URL("http://127.0.0.1:8080/api/status").openConnection()
+                conn = (java.net.URL(com.overdrive.app.launcher.CameraDaemonVersionPolicy.STATUS_ENDPOINT_URL).openConnection()
                     as java.net.HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 1500

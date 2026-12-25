@@ -3107,7 +3107,10 @@
                     if (BYD.utils && BYD.utils.toast) BYD.utils.toast(BYD.i18n.t('dashboard.toast_no_location') || 'Car location not available', 'error');
                     return;
                 }
-                window.open('https://www.google.com/maps/dir/?api=1&destination=' + gps.lat + ',' + gps.lng + '&travelmode=driving', '_blank');
+                var url = (BYD.geo && BYD.geo.navigationUrl)
+                    ? BYD.geo.navigationUrl(gps.lat, gps.lng, BYD.i18n.t('map.your_vehicle') || '车辆位置')
+                    : ('https://www.google.com/maps/dir/?api=1&destination=' + gps.lat + ',' + gps.lng + '&travelmode=driving');
+                window.open(url, '_blank');
             },
             setStatusHealth: function(state) {
                 var chip = document.getElementById('dashConnChip');

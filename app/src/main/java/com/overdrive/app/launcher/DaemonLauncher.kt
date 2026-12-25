@@ -929,7 +929,7 @@ class DaemonLauncher(
     private fun fetchLocalDaemonStatusJson(): String? {
         var conn: java.net.HttpURLConnection? = null
         return try {
-            conn = (java.net.URL("http://127.0.0.1:8080/api/status").openConnection()
+            conn = (java.net.URL(CameraDaemonVersionPolicy.STATUS_ENDPOINT_URL).openConnection()
                 as java.net.HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 1500

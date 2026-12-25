@@ -98,8 +98,11 @@
     function levelOf(s) { return (s.signage && s.signage.found && s.signage.label) ? s.signage.label : null; }
     function gpsQuality(s) { return (s.gps && s.gps.quality) || 'UNKNOWN'; }
     function mapsUrl(s) {
-        return (s.gps && s.gps.lat != null && s.gps.lng != null)
-            ? 'https://maps.google.com/?q=' + s.gps.lat.toFixed(6) + ',' + s.gps.lng.toFixed(6) : null;
+        if (!s || !s.gps || s.gps.lat == null || s.gps.lng == null) return null;
+        if (window.BYD && BYD.geo && BYD.geo.locationUrl) {
+            return BYD.geo.locationUrl(s.gps.lat, s.gps.lng, placeOf(s) || '停车位置');
+        }
+        return 'https://maps.google.com/?q=' + s.gps.lat.toFixed(6) + ',' + s.gps.lng.toFixed(6);
     }
     function triggerLabel(tr) { return tr ? t('parking.trigger_' + tr) : ''; }
 

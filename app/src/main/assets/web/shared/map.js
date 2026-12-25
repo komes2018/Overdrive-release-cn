@@ -438,7 +438,10 @@ BYD.map = {
             return;
         }
         
-        const url = `https://www.google.com/maps/dir/?api=1&destination=${this.carPosition.lat},${this.carPosition.lng}&travelmode=driving`;
+        const label = (BYD.i18n && BYD.i18n.t && BYD.i18n.t('map.your_vehicle')) || '车辆位置';
+        const url = (BYD.geo && BYD.geo.navigationUrl)
+            ? BYD.geo.navigationUrl(this.carPosition.lat, this.carPosition.lng, label)
+            : `https://www.google.com/maps/dir/?api=1&destination=${this.carPosition.lat},${this.carPosition.lng}&travelmode=driving`;
         window.open(url, '_blank');
     },
     
