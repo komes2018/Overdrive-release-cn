@@ -285,8 +285,17 @@ public class GlobalProxyDaemon {
         String configPath = SINGBOX_CONFIG();
         String logPath = SINGBOX_LOG();
 
-        if (!new File(singboxPath).exists()) {
-            throw new IOException(SINGBOX_NAME() + " binary not found at " + singboxPath + "!");
+        File singboxFile = new File(singboxPath);
+        if (!singboxFile.isFile() || !singboxFile.canExecute()) {
+            log(SINGBOX_NAME() + " binary missing at " + singboxPath + ", preparing on demand...");
+            com.overdrive.app.launcher.RuntimeBinaryManager.Result prep =
+                    com.overdrive.app.launcher.RuntimeBinaryManager.ensureInstalledDirect(
+                            com.overdrive.app.launcher.RuntimeBinaryManager.Binary.SINGBOX,
+                            (msg, pct) -> log(msg)
+                    );
+            if (!prep.success) {
+                throw new IOException(SINGBOX_NAME() + " binary unavailable: " + prep.error);
+            }
         }
 
         log("Using " + SINGBOX_NAME() + " at: " + singboxPath);

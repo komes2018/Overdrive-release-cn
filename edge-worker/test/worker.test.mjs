@@ -20,6 +20,7 @@ import worker, {
   LOG_CHUNK_RAW_BYTES,
   MAX_LOG_UPLOAD_BYTES,
   MAX_LOGS_PER_HOUR,
+  RUNTIME_ASSET_ALLOWLIST,
 } from "../src/worker.js";
 
 function createMockDb() {
@@ -1285,4 +1286,123 @@ test("/logs page auth redirect, next whitelist, and rendered HTML links", async 
   assert.equal(html, renderLogsHtml());
   assert.ok(html.includes('href="/stats"'));
   assert.ok(renderDashboardHtml().includes('href="/logs"'));
+});
+
+test("/dl-asset streams allowlisted runtime binaries with Range support and does not pollute APK dl stats", async () => {
+  assert.equal(RUNTIME_ASSET_ALLOWLIST.has("libzrok.so"), true);
+  assert.equal(RUNTIME_ASSET_ALLOWLIST.has("libsingbox.so"), true);
+  assert.equal(RUNTIME_ASSET_ALLOWLIST.has("Overdrive.apk"), false);
+
+  const db = createMockDb();
+  const env = { DB: db, GITHUB_REPO: "komes2018/Overdrive-release-cn" };
+  const ctx = makeCtx();
+
+  // Reject non-allowlisted filename and path traversal
+  const badName = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/dl-asset/runtime-assets-v1/libevil.so"),
+    env,
+    ctx,
+  );
+  assert.equal(badName.status, 400);
+
+  const badPath = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/dl-asset/runtime-assets-v1/sub/libzrok.so"),
+    env,
+    ctx,
+  );
+  assert.equal(badPath.status, 400);
+
+  const origFetch = globalThis.fetch;
+  const seenCalls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    seenCalls.push({ url: String(url), method: init.method, headers: init.headers || {} });
+    if (init.headers && init.headers.Range === "bytes=4-7") {
+      return new Response(new Uint8Array([0x04, 0x05, 0x06, 0x07]), {
+        status: 206,
+        headers: {
+          "Content-Length": "4",
+          "Content-Range": "bytes 4-7/8",
+          "Accept-Ranges": "bytes",
+        },
+      });
+    }
+    return new Response(new Uint8Array([0x7f, 0x45, 0x4c, 0x46]), {
+      status: 200,
+      headers: {
+        "Content-Length": "4",
+        "Accept-Ranges": "bytes",
+        ETag: '"test-etag"',
+      },
+    });
+  };
+  try {
+    const res = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/dl-asset/runtime-assets-v1/libzrok.so"),
+      env,
+      ctx,
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("Content-Type"), "application/octet-stream");
+    assert.equal(res.headers.get("Cache-Control"), "public, max-age=86400");
+    assert.equal(res.headers.get("Accept-Ranges"), "bytes");
+    assert.equal(
+      seenCalls[0].url,
+      "https://github.com/komes2018/Overdrive-release-cn/releases/download/runtime-assets-v1/libzrok.so",
+    );
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    assert.deepEqual([...bytes], [0x7f, 0x45, 0x4c, 0x46]);
+
+    // Range resume + HEAD
+    const partial = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/dl-asset/runtime-assets-v1/libsingbox.so", {
+        headers: { Range: "bytes=4-7" },
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers.get("Content-Range"), "bytes 4-7/8");
+    assert.deepEqual([...new Uint8Array(await partial.arrayBuffer())], [0x04, 0x05, 0x06, 0x07]);
+
+    const head = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/dl-asset/runtime-assets-v1/libzrok.so", {
+        method: "HEAD",
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(head.status, 200);
+    assert.equal((await head.arrayBuffer()).byteLength, 0);
+
+    // R2_PUBLIC_BASE_URL pointing at /dl (used by deploy.py for APKs) must NOT hijack /dl-asset
+    const apkR2Env = { ...env, R2_PUBLIC_BASE_URL: "https://overdrive.komes2018.cloud/dl" };
+    const apkR2Res = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/dl-asset/runtime-assets-v1/libzrok.so"),
+      apkR2Env,
+      ctx,
+    );
+    assert.equal(apkR2Res.status, 200);
+    assert.equal(
+      seenCalls[seenCalls.length - 1].url,
+      "https://github.com/komes2018/Overdrive-release-cn/releases/download/runtime-assets-v1/libzrok.so",
+    );
+
+    // Dedicated ASSET_R2_PUBLIC_BASE_URL routes directly to R2
+    const r2Env = { ...env, ASSET_R2_PUBLIC_BASE_URL: "https://dl.komes2018.cloud/" };
+    const r2Res = await worker.fetch(
+      new Request("https://overdrive.komes2018.cloud/dl-asset/runtime-assets-v1/libsingbox.so"),
+      r2Env,
+      ctx,
+    );
+    assert.equal(r2Res.status, 200);
+    assert.equal(
+      seenCalls[seenCalls.length - 1].url,
+      "https://dl.komes2018.cloud/runtime-assets-v1/libsingbox.so",
+    );
+
+    // Must not count as APK /dl/ download
+    assert.equal(db._updateChecks.size, 0);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

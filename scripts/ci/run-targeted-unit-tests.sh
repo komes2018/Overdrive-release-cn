@@ -201,6 +201,7 @@ TESTS=(
   --tests "com.overdrive.app.byd.cloud.ChinaSharedPinRetryTest"
   --tests "com.overdrive.app.daemon.AccMobileDataKeepAliveTest"
   --tests "com.overdrive.app.daemon.SystemBarRecoveryPolicyTest"
+  --tests "com.overdrive.app.launcher.RuntimeBinaryManagerTest"
 )
 
 if [ "$#" -eq 0 ]; then

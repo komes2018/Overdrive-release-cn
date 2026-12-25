@@ -15,6 +15,9 @@
    - 车机端上传端侧已脱敏的 `.zip` 诊断包（或 gzip 单日志），Worker 按 384 KiB 分片存入 D1，返回 `XXXX-XXXX` 8 位短提取码（去易混字符）。
    - 硬上限 2 MiB、小时全局写入限流 60 条、最多保留 300 条、**7 天自动过期销毁**；不采集或存储客户端 IP / UA / 设备 ID。
    - `/logs` 与 `/api/logs*` 复用 `ADMIN_TOKEN` 鉴权，仅管理员可按提取码检索、下载或删除。
+5. **按需运行时组件加速代理（`GET/HEAD /dl-asset/:tag/:filename`）**
+   - 仅对白名单组件（`libzrok.so`、`libsingbox.so`）开放流式代理与 `Range` 断点续传，默认透传 `komes2018/Overdrive-release-cn` 的固定 Release Tag（如 `runtime-assets-v1`），配置 `ASSET_R2_PUBLIC_BASE_URL` 后自动切换至 R2。
+   - 独立于 `/dl/`，不计入 APK 下载量统计。
 
 ## 本地测试
 

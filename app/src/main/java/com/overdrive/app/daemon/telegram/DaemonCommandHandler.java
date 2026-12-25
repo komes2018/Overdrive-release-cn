@@ -876,6 +876,16 @@ public class DaemonCommandHandler implements TelegramCommandHandler {
                 // a URL from the previous share session.
                 ctx.execShell("rm -f /data/local/tmp/zrok.disabled /data/local/tmp/zrok.log 2>/dev/null");
 
+                // Ensure zrok binary exists (reuses existing file on upgraded units, or downloads on demand).
+                com.overdrive.app.launcher.RuntimeBinaryManager.Result zrokPrep =
+                        com.overdrive.app.launcher.RuntimeBinaryManager.ensureInstalledDirect(
+                                com.overdrive.app.launcher.RuntimeBinaryManager.Binary.ZROK,
+                                (msg, pct) -> ctx.log(msg));
+                if (!zrokPrep.success) {
+                    ctx.log("❌ " + zrokPrep.error);
+                    return false;
+                }
+
                 // Zrok tunnel — use RESERVED mode with saved token (same as app UI)
                 // Falls back to public mode only if no reserved token exists
                 String identityCheck = ctx.execShell("test -f /data/local/tmp/.zrok/environment.json && echo yes || echo no");
@@ -1067,6 +1077,15 @@ public class DaemonCommandHandler implements TelegramCommandHandler {
                 break;
 
             case "singbox":
+                // Ensure sing-box binary exists (reuses existing file on upgraded units, or downloads on demand).
+                com.overdrive.app.launcher.RuntimeBinaryManager.Result singboxPrep =
+                        com.overdrive.app.launcher.RuntimeBinaryManager.ensureInstalledDirect(
+                                com.overdrive.app.launcher.RuntimeBinaryManager.Binary.SINGBOX,
+                                (msg, pct) -> ctx.log(msg));
+                if (!singboxPrep.success) {
+                    ctx.log("❌ " + singboxPrep.error);
+                    return false;
+                }
                 // Sing-box proxy
                 cmd = "nohup /data/local/tmp/sing-box run -c /data/local/tmp/singbox_config.json " +
                       "> /data/local/tmp/singbox.log 2>&1 &";

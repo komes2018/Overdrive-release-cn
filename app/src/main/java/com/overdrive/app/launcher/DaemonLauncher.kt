@@ -1985,66 +1985,37 @@ class DaemonLauncher(
     }
     
     /**
-     * Copy sing-box binary to /data/local/tmp/ where daemon can access it.
-     * The binary is stored as libsingbox.so in the APK's native library directory.
+     * Ensure the sing-box binary is installed at /data/local/tmp/sing-box.
+     * Reuses an existing installation on upgraded devices, or downloads and verifies
+     * it on demand on fresh installs where libsingbox.so is no longer bundled in the APK.
      */
     private fun copySingboxViaPrivilegedShell(callback: LaunchCallback, onComplete: () -> Unit) {
-        val nativeLibDir = context.applicationInfo.nativeLibraryDir
-        val srcPath = "$nativeLibDir/libsingbox.so"
-        val destPath = "/data/local/tmp/sing-box"
-        
-        logManager.info(TAG, "Installing sing-box from $srcPath to $destPath")
-        callback.onLog("Installing sing-box binary...")
-        
-        // First check if already installed and executable
-        adbShellExecutor.execute(
-            command = "test -x $destPath && echo yes || echo no",
-            callback = object : AdbShellExecutor.ShellCallback {
-                override fun onSuccess(output: String) {
-                    if (output.trim() == "yes") {
-                        logManager.info(TAG, "sing-box already installed")
-                        callback.onLog("sing-box ready")
-                        onComplete()
-                    } else {
-                        // Copy from native lib dir
-                        adbShellExecutor.execute(
-                            command = "cp $srcPath $destPath && chmod 755 $destPath && ls -la $destPath",
-                            callback = object : AdbShellExecutor.ShellCallback {
-                                override fun onSuccess(copyOutput: String) {
-                                    logManager.info(TAG, "sing-box installed: $copyOutput")
-                                    callback.onLog("sing-box installed")
-                                    onComplete()
-                                }
-                                
-                                override fun onError(error: String) {
-                                    logManager.error(TAG, "Failed to install sing-box: $error")
-                                    callback.onLog("⚠ sing-box install failed: $error")
-                                    // Continue anyway - proxy daemon might work without sing-box
-                                    onComplete()
-                                }
-                            }
-                        )
-                    }
+        logManager.info(TAG, "Preparing sing-box binary...")
+        callback.onLog("Preparing sing-box binary...")
+
+        RuntimeBinaryManager.ensureInstalledViaAdb(
+            context,
+            adbShellExecutor,
+            RuntimeBinaryManager.Binary.SINGBOX,
+            object : RuntimeBinaryManager.InstallCallback {
+                override fun onProgress(message: String) {
+                    callback.onLog(message)
                 }
-                
+
+                override fun onReady(installedPath: String, source: RuntimeBinaryManager.Source) {
+                    logManager.info(TAG, "sing-box ready at $installedPath ($source)")
+                    when (source) {
+                        RuntimeBinaryManager.Source.EXISTING -> callback.onLog("sing-box ready")
+                        RuntimeBinaryManager.Source.BUNDLED -> callback.onLog("sing-box installed")
+                        RuntimeBinaryManager.Source.SIDELOAD -> callback.onLog("sing-box installed from local storage")
+                        RuntimeBinaryManager.Source.DOWNLOADED -> callback.onLog("sing-box downloaded and verified")
+                    }
+                    onComplete()
+                }
+
                 override fun onError(error: String) {
-                    // Try to install anyway
-                    adbShellExecutor.execute(
-                        command = "cp $srcPath $destPath && chmod 755 $destPath",
-                        callback = object : AdbShellExecutor.ShellCallback {
-                            override fun onSuccess(copyOutput: String) {
-                                logManager.info(TAG, "sing-box installed")
-                                callback.onLog("sing-box installed")
-                                onComplete()
-                            }
-                            
-                            override fun onError(copyError: String) {
-                                logManager.error(TAG, "Failed to install sing-box: $copyError")
-                                callback.onLog("⚠ sing-box install failed")
-                                onComplete()
-                            }
-                        }
-                    )
+                    logManager.error(TAG, "Failed to prepare sing-box: $error")
+                    callback.onError(error)
                 }
             }
         )

@@ -34,67 +34,34 @@ class SingboxLauncher(
     
     /**
      * Launch sing-box proxy via ADB shell.
+     * Reuses an existing binary at /data/local/tmp/sing-box or downloads it on demand.
      */
     fun launchSingbox(callback: SingboxCallback) {
         logManager.info(TAG, "Launching sing-box...")
         callback.onLog("Setting up sing-box...")
-        
-        // Check if binary is installed
-        adbShellExecutor.execute(
-            command = "test -x $SINGBOX_TMP_PATH && echo yes || echo no",
-            callback = object : AdbShellExecutor.ShellCallback {
-                override fun onSuccess(output: String) {
-                    if (output.trim() == "yes") {
-                        killExistingAndLaunch(callback)
-                    } else {
-                        installSingbox(callback)
+
+        RuntimeBinaryManager.ensureInstalledViaAdb(
+            context,
+            adbShellExecutor,
+            RuntimeBinaryManager.Binary.SINGBOX,
+            object : RuntimeBinaryManager.InstallCallback {
+                override fun onProgress(message: String) {
+                    callback.onLog(message)
+                }
+
+                override fun onReady(installedPath: String, source: RuntimeBinaryManager.Source) {
+                    when (source) {
+                        RuntimeBinaryManager.Source.EXISTING -> callback.onLog("sing-box ready")
+                        RuntimeBinaryManager.Source.BUNDLED -> callback.onLog("sing-box installed")
+                        RuntimeBinaryManager.Source.SIDELOAD -> callback.onLog("sing-box installed from local storage")
+                        RuntimeBinaryManager.Source.DOWNLOADED -> callback.onLog("sing-box downloaded and verified")
                     }
+                    killExistingAndLaunch(callback)
                 }
-                
+
                 override fun onError(error: String) {
-                    installSingbox(callback)
-                }
-            }
-        )
-    }
-    
-    private fun installSingbox(callback: SingboxCallback) {
-        val nativeLibDir = context.applicationInfo.nativeLibraryDir
-        val srcPath = "$nativeLibDir/libsingbox.so"
-        
-        callback.onLog("Installing sing-box...")
-        
-        // Check if source exists
-        adbShellExecutor.execute(
-            command = "test -f $srcPath && echo yes || echo no",
-            callback = object : AdbShellExecutor.ShellCallback {
-                override fun onSuccess(output: String) {
-                    if (output.trim() != "yes") {
-                        logManager.error(TAG, "libsingbox.so not found")
-                        callback.onError("libsingbox.so not found. Add it to jniLibs/arm64-v8a/")
-                        return
-                    }
-                    
-                    // Copy and make executable
-                    adbShellExecutor.execute(
-                        command = "cp $srcPath $SINGBOX_TMP_PATH && chmod +x $SINGBOX_TMP_PATH",
-                        callback = object : AdbShellExecutor.ShellCallback {
-                            override fun onSuccess(copyOutput: String) {
-                                callback.onLog("sing-box installed")
-                                killExistingAndLaunch(callback)
-                            }
-                            
-                            override fun onError(error: String) {
-                                logManager.error(TAG, "Failed to install sing-box: $error")
-                                callback.onError("Failed to install sing-box: $error")
-                            }
-                        }
-                    )
-                }
-                
-                override fun onError(error: String) {
-                    logManager.error(TAG, "Failed to check sing-box source: $error")
-                    callback.onError("Failed to check sing-box source: $error")
+                    logManager.error(TAG, "Failed to prepare sing-box: $error")
+                    callback.onError(error)
                 }
             }
         )

@@ -436,7 +436,11 @@ object HotspotManager {
         val out = runShellScript(script)
         val ok = out != null &&
             (out.contains("applied") || out.contains("configured-stopped"))
-        if (ok) clientTunnelApplied = enable
+        if (ok) {
+            clientTunnelApplied = enable
+        } else if (enable && !File(bin).exists()) {
+            log.warn(TAG, "sing-box binary missing at $bin; start Sing-box proxy once to download it on demand")
+        }
         log.info(TAG, "client tunnel ${if (enable) "enabled" else "disabled"} -> $ok")
     }
 

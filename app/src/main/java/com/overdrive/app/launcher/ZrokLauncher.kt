@@ -528,33 +528,31 @@ class ZrokLauncher(
         installZrokThenReserved(shareToken, permanentUrl, callback)
     }
     
-    private fun prepareZrokCommand(srcPath: String): String =
-        "STAGED=$ZROK_TMP_PATH.new.\$\$; " +
-        "if test -f $srcPath && cp $srcPath \"\$STAGED\" 2>/dev/null && chmod +x \"\$STAGED\" && mv -f \"\$STAGED\" $ZROK_TMP_PATH; then " +
-        "echo refreshed; elif test -x $ZROK_TMP_PATH; then rm -f \"\$STAGED\"; echo existing; " +
-        "else rm -f \"\$STAGED\"; echo fail; fi"
-
     private fun installZrokThenReserved(shareToken: String, permanentUrl: String, callback: ZrokCallback) {
-        val srcPath = "${context.applicationInfo.nativeLibraryDir}/libzrok.so"
         callback.onLog("Preparing zrok...")
 
-        adbShellExecutor.execute(
-            command = prepareZrokCommand(srcPath),
-            callback = object : AdbShellExecutor.ShellCallback {
-                override fun onSuccess(output: String) {
-                    when (output.trim().lineSequence().lastOrNull()?.trim()) {
-                        "refreshed" -> callback.onLog("zrok updated")
-                        "existing" -> callback.onLog("Using existing zrok binary")
-                        else -> {
-                            callback.onError("Failed to prepare zrok")
-                            return
-                        }
+        RuntimeBinaryManager.ensureInstalledViaAdb(
+            context,
+            adbShellExecutor,
+            RuntimeBinaryManager.Binary.ZROK,
+            object : RuntimeBinaryManager.InstallCallback {
+                override fun onProgress(message: String) {
+                    callback.onLog(message)
+                }
+
+                override fun onReady(installedPath: String, source: RuntimeBinaryManager.Source) {
+                    when (source) {
+                        RuntimeBinaryManager.Source.BUNDLED -> callback.onLog("zrok updated")
+                        RuntimeBinaryManager.Source.EXISTING -> callback.onLog("Using existing zrok binary")
+                        RuntimeBinaryManager.Source.SIDELOAD -> callback.onLog("zrok installed from local storage")
+                        RuntimeBinaryManager.Source.DOWNLOADED -> callback.onLog("zrok downloaded and verified")
                     }
                     checkEnableAndLaunchReserved(shareToken, permanentUrl, callback)
                 }
 
                 override fun onError(error: String) {
-                    callback.onError("Failed to prepare zrok: $error")
+                    logManager.error(TAG, "Failed to prepare zrok: $error")
+                    callback.onError(error)
                 }
             }
         )
@@ -986,27 +984,30 @@ class ZrokLauncher(
     }
     
     private fun installZrok(callback: ZrokCallback) {
-        val srcPath = "${context.applicationInfo.nativeLibraryDir}/libzrok.so"
         callback.onLog("Preparing zrok...")
 
-        adbShellExecutor.execute(
-            command = prepareZrokCommand(srcPath),
-            callback = object : AdbShellExecutor.ShellCallback {
-                override fun onSuccess(output: String) {
-                    when (output.trim().lineSequence().lastOrNull()?.trim()) {
-                        "refreshed" -> callback.onLog("zrok updated")
-                        "existing" -> callback.onLog("Using existing zrok binary")
-                        else -> {
-                            callback.onError("Failed to prepare zrok")
-                            return
-                        }
+        RuntimeBinaryManager.ensureInstalledViaAdb(
+            context,
+            adbShellExecutor,
+            RuntimeBinaryManager.Binary.ZROK,
+            object : RuntimeBinaryManager.InstallCallback {
+                override fun onProgress(message: String) {
+                    callback.onLog(message)
+                }
+
+                override fun onReady(installedPath: String, source: RuntimeBinaryManager.Source) {
+                    when (source) {
+                        RuntimeBinaryManager.Source.BUNDLED -> callback.onLog("zrok updated")
+                        RuntimeBinaryManager.Source.EXISTING -> callback.onLog("Using existing zrok binary")
+                        RuntimeBinaryManager.Source.SIDELOAD -> callback.onLog("zrok installed from local storage")
+                        RuntimeBinaryManager.Source.DOWNLOADED -> callback.onLog("zrok downloaded and verified")
                     }
                     checkEnableAndLaunch(callback)
                 }
 
                 override fun onError(error: String) {
                     logManager.error(TAG, "Failed to prepare zrok: $error")
-                    callback.onError("Failed to prepare zrok: $error")
+                    callback.onError(error)
                 }
             }
         )
