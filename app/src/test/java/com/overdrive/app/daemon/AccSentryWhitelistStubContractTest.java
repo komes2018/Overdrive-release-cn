@@ -28,6 +28,9 @@ public class AccSentryWhitelistStubContractTest {
         assertTrue(method.contains("!\"android.os.IAccModeManager\".equals(descriptor)"));
         assertTrue(method.contains("descriptor + \"$Stub\", false, IBinder.class.getClassLoader()"));
         assertFalse(method.contains("Class.forName(\"android.os.IAccModeManager$Stub\")"));
+        // A call number taken from another firmware (e.g. TX code 2 = rmPkg2AccWhiteList)
+        // can remove the app from the ACC whitelist instead of adding it.
+        assertFalse(method.contains(".transact("));
     }
 
     @Test

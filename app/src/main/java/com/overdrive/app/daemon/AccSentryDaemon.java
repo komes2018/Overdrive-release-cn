@@ -1808,11 +1808,11 @@ public class AccSentryDaemon {
     // ==================== ACC WHITELIST ====================
     /**
      * Whitelist app package from ACC power management killing.
-     * 
-     * Loads the real system IAccModeManager$Stub via Class.forName from the boot
-     * classloader, guaranteeing the correct transaction code is used.
-     * 
-     * Fallback: direct binder transact with TX code 2 (confirmed working).
+     *
+     * Calls BYD's own framework stub class by name, never by raw binder
+     * transaction number: transaction numbers vary by firmware (e.g. TX code 2
+     * maps to rmPkg2AccWhiteList on BYD Android 10) and can remove the app
+     * from the whitelist instead.
      */
     private static boolean whitelistAppPackageOld() {
         boolean appWhitelisted = whitelistAccPackage(APP_PACKAGE_NAME());
@@ -1833,7 +1833,6 @@ public class AccSentryDaemon {
             if (binder != null) {
                 log("Got accmodemanager binder: " + binder);
 
-                // === STRATEGY 1: Load real system stub via Class.forName ===
                 try {
                     // Use the runtime descriptor and framework loader. A literal
                     // Class.forName on the app's compile-time stub can be rewritten
@@ -1860,12 +1859,6 @@ public class AccSentryDaemon {
                     log("System stub method failed: " + msg);
                 }
 
-                // === STRATEGY 2: Direct binder transact with known TX code 2 ===
-                if (!success) {
-                    log("System stub failed, trying direct transact (TX code 2)...");
-                    success = whitelistViaDirectTransact(binder, pkg);
-                }
-
             } else {
                 log("accmodemanager service not found");
             }
@@ -1875,67 +1868,9 @@ public class AccSentryDaemon {
         }
 
         if (!success) {
-            log("WARNING: All whitelist strategies failed - app may be killed during ACC OFF");
+            log("WARNING: ACC whitelist unavailable via framework stub");
         }
         return success;
-    }
-
-    /**
-     * DiLink 5 uses only the verified interface/code. Older firmware keeps its
-     * historical transaction scan because the whitelist code varies by build.
-     */
-    private static boolean whitelistViaDirectTransact(IBinder binder, String packageName) {
-        if (isDilink5CameraMode()) {
-            try {
-                if (!"android.os.IAccModeManager".equals(
-                        binder.getInterfaceDescriptor())) {
-                    log("Direct transact: unexpected binder interface");
-                    return false;
-                }
-            } catch (Exception e) {
-                log("Direct transact: could not verify binder interface");
-                return false;
-            }
-            return tryTransactCode(binder, packageName, 2);
-        }
-
-        if (tryTransactCode(binder, packageName, 2)) {
-            return true;
-        }
-        log("TX code 2 failed, scanning codes 1-5...");
-        for (int code = 1; code <= 5; code++) {
-            if (code != 2 && tryTransactCode(binder, packageName, code)) {
-                return true;
-            }
-        }
-        log("Direct transact: no working transaction code found");
-        return false;
-    }
-
-    private static boolean tryTransactCode(IBinder binder, String packageName, int code) {
-        try {
-            android.os.Parcel data = android.os.Parcel.obtain();
-            android.os.Parcel reply = android.os.Parcel.obtain();
-            try {
-                data.writeInterfaceToken("android.os.IAccModeManager");
-                data.writeString(packageName);
-
-                boolean transactSuccess = binder.transact(code, data, reply, 0);
-                if (transactSuccess) {
-                    reply.readException();
-                    log("Whitelist SUCCESS with transaction code " + code);
-                    return true;
-                }
-            } catch (Exception e) {
-                log("TX code " + code + ": " + e.getMessage());
-            } finally {
-                data.recycle();
-                reply.recycle();
-            }
-        } catch (Exception e) {
-            // Parcel obtain failed
-        }
-        return false;
     }
 
     // ==================== DATA-CACHE WHITELIST ====================
