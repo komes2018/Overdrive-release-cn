@@ -163,6 +163,8 @@ public class WeComSentryPushPolicyTest {
         assertTrue(html.contains("id=\"wecomSentryCooldownSeg\""));
         assertTrue(html.contains("setSentryMinSeverity"));
         assertTrue(html.contains("setSentryCooldown"));
+        assertTrue(html.contains("#wecomSentryCard .notif-row {\n                flex-direction: column;"));
+        assertTrue(html.contains("#wecomSentryCard .notif-seg-compact {\n                width: 100%;"));
     }
 
     private static String readRepoFile(String relativePath) throws Exception {

@@ -342,16 +342,55 @@
             font-size: 12px; color: var(--text-muted);
             margin-right: auto; max-width: 60%;
         }
+        @media (max-width: 640px) {
+            /* Stack Webhook sentry controls under their descriptions on phones /
+               narrow portrait views. flex-wrap alone fails because .notif-row-text
+               has flex:1 (basis 0%) + min-width:0, squeezing text to ~2 chars wide. */
+            #wecomSentryCard .notif-row {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            #wecomSentryCard .notif-row-text {
+                flex: none;
+                width: 100%;
+                padding-right: 0;
+            }
+            #wecomSentryCard .notif-seg-compact {
+                width: 100%;
+                margin-top: 12px;
+            }
+            #wecomSentryCard .notif-seg-compact .notif-seg-btn {
+                flex: 1 1 0;
+                padding: 9px 4px;
+                font-size: 12px;
+                text-align: center;
+            }
+        }
         @media (max-width: 520px) {
-            /* Stack the control under the label so the two inputs keep their
-               tap targets on the narrow head-unit portrait layout. */
-            #tyreLimitsCard .notif-row { flex-wrap: wrap; }
-            #tyreLimitsCard .notif-row-text { padding-right: 0; }
-            #tyreLimitsCard .notif-range { margin-top: 10px; }
-            #tyreLimitsCard .notif-seg-compact { margin-top: 10px; }
-            #wecomSentryCard .notif-row { flex-wrap: wrap; }
-            #wecomSentryCard .notif-row-text { padding-right: 0; }
-            #wecomSentryCard .notif-seg-compact { margin-top: 10px; }
+            /* Stack the control under the label so the inputs and unit picker
+               keep full tap targets on narrow portrait layouts. */
+            #tyreLimitsCard .notif-row {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            #tyreLimitsCard .notif-row-text {
+                flex: none;
+                width: 100%;
+                padding-right: 0;
+            }
+            #tyreLimitsCard .notif-range {
+                margin-top: 10px;
+                align-self: flex-start;
+            }
+            #tyreLimitsCard .notif-seg-compact {
+                width: 100%;
+                margin-top: 10px;
+            }
+            #tyreLimitsCard .notif-seg-compact .notif-seg-btn {
+                flex: 1 1 0;
+                padding: 9px 8px;
+                text-align: center;
+            }
         }
 
         /* ============================================================
