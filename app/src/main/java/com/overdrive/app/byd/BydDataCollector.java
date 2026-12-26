@@ -8847,10 +8847,13 @@ public class BydDataCollector {
 
     /** Read the dedicated belt device. A real 0/1 here is authoritative. */
     static int readDedicatedSeatbeltState(Object device, int area) {
+        return sanitizeSeatbelt(readDedicatedSeatbeltRaw(device, area), false);
+    }
+
+    /** Preserve the raw SDK code for diagnostics before normalizing the belt state. */
+    static int readDedicatedSeatbeltRaw(Object device, int area) {
         Object value = BydDeviceHelper.callGetter(device, "getSafetyBeltStatus", area);
-        return value instanceof Number
-                ? sanitizeSeatbelt(((Number) value).intValue(), false)
-                : BydVehicleData.UNAVAILABLE;
+        return value instanceof Number ? ((Number) value).intValue() : Integer.MIN_VALUE;
     }
 
     /**
@@ -9085,8 +9088,8 @@ public class BydDataCollector {
     private int[] readSeatbeltPairUncached() {
         if (safetyBeltDevice == null && instrumentDevice == null) return null;
         try {
-            int driverRaw = Integer.MIN_VALUE;
-            int driver = readDedicatedSeatbeltState(safetyBeltDevice, 1);
+            int driverRaw = readDedicatedSeatbeltRaw(safetyBeltDevice, 1);
+            int driver = sanitizeSeatbelt(driverRaw, false);
             boolean driverDedicated = driver != BydVehicleData.UNAVAILABLE;
             // Driver best-effort INVALID(2)→UNBUCKLED mapping, DEBOUNCED. sanitizeSeatbelt with
             // driverBestEffort=true differs from the strict result ONLY in the INVALID(2) case
@@ -9117,8 +9120,8 @@ public class BydDataCollector {
                 }
             }
 
-            int passengerRaw = Integer.MIN_VALUE;
-            int passenger = readDedicatedSeatbeltState(safetyBeltDevice, 2);
+            int passengerRaw = readDedicatedSeatbeltRaw(safetyBeltDevice, 2);
+            int passenger = sanitizeSeatbelt(passengerRaw, false);
             boolean passengerDedicated = passenger != BydVehicleData.UNAVAILABLE;
             int passengerOccupant = BydVehicleData.UNAVAILABLE;
             PassengerSeatbeltTracker.Reading passengerReading = null;
@@ -10365,6 +10368,11 @@ public class BydDataCollector {
     // doesn't permanently block getTyreTemperatureState from being tried.
     private volatile int resolvedTyreTempCandidateIdx = 0;
     private volatile int tyreTempOutOfRangeCount = 0;
+    // Set once this getter gave a real temperature, or when no other getter had a reading either.
+    // From then on a value out of range means "no reading now" (a parked car answers 471, a
+    // restarting HAL an SDK failure code) and the getter is kept.
+    private volatile boolean tyreTempGetterKept;
+    private volatile boolean loggedTyrePollNoReading;
     private static final int TYRE_TEMP_OUT_OF_RANGE_THRESHOLD = 5; // after 5 bad reads, try next
     private final boolean[] loggedTyrePollHit = new boolean[]{false, false, false, false};
     // Diagnostics: surface the FIRST observation per failure mode so a single
@@ -10387,7 +10395,16 @@ public class BydDataCollector {
         java.lang.reflect.Method method = resolvedTyreTempMethod;
         if (method == NO_TYRE_TEMP_GETTER) return;
         if (method == null) {
+            tyreTempOutOfRangeCount = 0;
+            tyreTempGetterKept = false;
+            loggedTyrePollNoReading = false;
             method = resolveTyreTempMethod();
+            if (method == NO_TYRE_TEMP_GETTER && resolvedTyreTempCandidateIdx > 0) {
+                // Getters exist, but none had a reading (car parked): wait on the first one.
+                resolvedTyreTempCandidateIdx = 0;
+                method = resolveTyreTempMethod();
+                tyreTempGetterKept = true;
+            }
             resolvedTyreTempMethod = method;
             if (method == NO_TYRE_TEMP_GETTER) return;
         }
@@ -10436,6 +10453,14 @@ public class BydDataCollector {
         }
         double v = ((Number) raw).doubleValue();
         if (!(v >= -40.0 && v <= 125.0)) {
+            if (tyreTempGetterKept) {
+                if (!loggedTyrePollNoReading) {
+                    loggedTyrePollNoReading = true;
+                    logger.info("Tyre temp poll: " + method.getName() + "(" + wheel
+                            + ") returned " + v + " — no reading now, keeping this getter");
+                }
+                return;
+            }
             tyreTempOutOfRangeCount++;
             if (tyreTempOutOfRangeCount == 1) {
                 // Log on first occurrence
@@ -10456,7 +10481,8 @@ public class BydDataCollector {
             }
             return;
         }
-        // Valid reading — reset the out-of-range counter
+        // Valid reading — keep this getter from now on
+        tyreTempGetterKept = true;
         tyreTempOutOfRangeCount = 0;
 
         int tempC = (int) Math.round(v);
@@ -12105,9 +12131,10 @@ public class BydDataCollector {
                     ? normalizePassengerSeatbeltCallback(args[0], args[1])
                     : BydVehicleData.UNAVAILABLE;
             if (passengerState != BydVehicleData.UNAVAILABLE) {
-                boolean changed = passengerSeatbeltTracker.recordCallback(passengerState);
+                PassengerSeatbeltTracker.CallbackResult result =
+                        passengerSeatbeltTracker.recordCallback(passengerState);
                 invalidateSeatbeltPairMemo();
-                if (changed) {
+                if (result.changed()) {
                     if (isAccOn()) {
                         long nowElapsed = SystemClock.elapsedRealtime();
                         if (lastPassengerSeatbeltLogElapsedMs == 0L
@@ -12127,6 +12154,7 @@ public class BydDataCollector {
                         }
                     }
                 }
+                if (!result.publishable()) return;
                 try {
                     if (isDiLink5ProducerActive()) {
                         com.overdrive.app.byd.dilink5.Dilink5TelemetryBridge.publishEvent(

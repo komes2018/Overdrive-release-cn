@@ -3009,6 +3009,7 @@ open class MainActivity : AppCompatActivity() {
                 // per tick at 2 s cadence is enough to cause visible jank on
                 // the BYD head unit).
                 var bitmap: android.graphics.Bitmap? = null
+                var statusCode = -1
                 try {
                     // 8 s read budget — daemon does AVMCamera open + ≤800 ms
                     // frame-wait + teardown for direct kind, ~50 ms volatile
@@ -3020,7 +3021,8 @@ open class MainActivity : AppCompatActivity() {
                         2500,
                         8000
                     )
-                    val bytes = if (conn.responseCode == 200) {
+                    statusCode = conn.responseCode
+                    val bytes = if (statusCode == 200) {
                         conn.inputStream.use { it.readBytes() }
                     } else null
                     conn.disconnect()
@@ -3033,6 +3035,7 @@ open class MainActivity : AppCompatActivity() {
                 }
 
                 val finalBitmap = bitmap
+                val finalStatusCode = statusCode
                 runOnUiThread {
                     fetchInFlight = false
                     if (dialogClosed || activePreviewCandidateId != candidate.id) {
@@ -3061,6 +3064,11 @@ open class MainActivity : AppCompatActivity() {
                         oldBitmap?.recycle()
                     } else {
                         previewImageView.setImageDrawable(null)
+                        previewPlaceholderView.text = when (finalStatusCode) {
+                            409 -> getString(R.string.camera_preview_busy)
+                            503 -> getString(R.string.camera_preview_warming_up)
+                            else -> getString(R.string.camera_preview_unavailable)
+                        }
                         previewPlaceholderView.visibility = View.VISIBLE
                         previousPreviewBitmap?.recycle()
                         previousPreviewBitmap = null
@@ -4825,6 +4833,7 @@ open class MainActivity : AppCompatActivity() {
             "sealudmi", "seal-u-dmi", "seal_u_dmi" -> getString(R.string.vehicle_model_sealu_dmi)
             "m6" -> getString(R.string.vehicle_model_m6)
             "seal6ev", "seal6-ev", "seal-6-ev", "seal6_ev" -> getString(R.string.vehicle_model_seal6ev)
+            "qinldmi", "qin-l-dmi", "qin_l_dmi" -> getString(R.string.vehicle_model_qin_l_dmi)
             "destroyer", "destroyer05", "king", "kinggs", "king-gs" ->
                 getString(R.string.vehicle_model_destroyer)
             else -> modelId.replaceFirstChar { it.uppercase() }
@@ -5175,6 +5184,24 @@ open class MainActivity : AppCompatActivity() {
 
             override fun onLaunched() {
                 val verified = TrafficMonitorPolicy.stateAfterApply(shellOutput)
+                if (TrafficMonitorPolicy.isChangeBlocked(shellOutput)) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        trafficMonitorEnabled = when (verified) {
+                            TrafficMonitorPolicy.STATE_ENABLED -> true
+                            TrafficMonitorPolicy.STATE_DISABLED -> false
+                            else -> null
+                        }
+                        trafficMonitorEnabled?.let { updateTrafficMonitorMenuItem(it) }
+                        com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MainActivity, R.style.Theme_Overdrive_M3_Dialog)
+                            .setIcon(R.drawable.ic_warning)
+                            .setTitle(getString(R.string.dialog_traffic_blocked_title))
+                            .setMessage(getString(R.string.dialog_traffic_blocked_message))
+                            .setPositiveButton(getString(R.string.dialog_ok), null)
+                            .show()
+                    }
+                    return
+                }
                 val expected = if (wantDisabled) TrafficMonitorPolicy.STATE_DISABLED
                                else TrafficMonitorPolicy.STATE_ENABLED
                 if (verified != expected) {

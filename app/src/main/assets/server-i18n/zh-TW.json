@@ -1355,6 +1355,7 @@
     "parking": {
         "notify": {
             "energy_charged_soc": "+{0}% 電量（已充電）",
+            "energy_rose_soc": "+{0}% 電量",
             "energy_used_soc": "−{0}% 電量",
             "energy_charged": "充入 {0} kWh{1}",
             "energy_used": "消耗 {0} kWh{1}"

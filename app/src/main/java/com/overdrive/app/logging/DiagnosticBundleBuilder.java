@@ -298,7 +298,9 @@ public final class DiagnosticBundleBuilder {
                     cameraMode,
                     DiLink5Platform.isSelected(),
                     DiLink5Platform.isDiLink4Selected(),
-                    DiLink100Platform.isByd100f());
+                    DiLink100Platform.isByd100f(),
+                    Build.MODEL,
+                    Build.BOARD);
             env.put("dilinkGen", dilinkGen);
         } catch (Throwable ignored) {}
 

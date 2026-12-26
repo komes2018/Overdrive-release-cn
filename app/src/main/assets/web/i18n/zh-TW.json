@@ -3484,7 +3484,8 @@
         "side_front": "前方",
         "side_rear": "後方",
         "side_left": "左側",
-        "side_right": "右側"
+        "side_right": "右側",
+        "battery_rise": "電量變化"
     },
     "genai": {
         "sunshade_open": "開啟",

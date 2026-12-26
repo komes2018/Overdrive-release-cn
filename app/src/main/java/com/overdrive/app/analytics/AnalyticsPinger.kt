@@ -95,12 +95,40 @@ object AnalyticsPinger {
         isDiLink5Selected: Boolean,
         isDiLink4Selected: Boolean,
         isByd100f: Boolean,
+    ): String = resolveDilinkGen(
+        cameraMode = cameraMode,
+        isDiLink5Selected = isDiLink5Selected,
+        isDiLink4Selected = isDiLink4Selected,
+        isByd100f = isByd100f,
+        deviceModel = null,
+        deviceBoard = null,
+    )
+
+    /**
+     * Derive coarse DiLink generation label for analytics/diagnostics only (never alters
+     * the active camera mode). Falls back to {@code Build.MODEL}/{@code Build.BOARD} when
+     * {@code cameraMode} is still on {@code default}, so SM6350 / DiLink 4.0 head units are
+     * not misclassified as {@code dilink3}.
+     */
+    @JvmStatic
+    fun resolveDilinkGen(
+        cameraMode: String?,
+        isDiLink5Selected: Boolean,
+        isDiLink4Selected: Boolean,
+        isByd100f: Boolean,
+        deviceModel: String?,
+        deviceBoard: String?,
     ): String {
         val mode = cameraMode?.trim()?.lowercase(Locale.US).orEmpty()
+        val defaultMode = mode.isEmpty() || mode == "default"
+        val model = deviceModel?.trim()?.lowercase(Locale.US).orEmpty()
+        val board = deviceBoard?.trim()?.lowercase(Locale.US).orEmpty()
         return when {
             isDiLink5Selected || mode == "dilink5" -> "dilink5"
             isDiLink4Selected || mode == "dilink4" -> "dilink4"
             isByd100f -> "dilink100"
+            defaultMode && (model.contains("dilink5") || model.contains("dilink 5")) -> "dilink5"
+            defaultMode && (model.contains("dilink4") || model.contains("dilink 4") || board.contains("sm6350")) -> "dilink4"
             else -> "dilink3"
         }
     }
@@ -169,6 +197,8 @@ object AnalyticsPinger {
                 isDiLink5Selected = DiLink5Platform.isSelected(),
                 isDiLink4Selected = DiLink5Platform.isDiLink4Selected(),
                 isByd100f = DiLink100Platform.isByd100f(),
+                deviceModel = try { Build.MODEL } catch (_: Throwable) { null },
+                deviceBoard = try { Build.BOARD } catch (_: Throwable) { null },
             )
             val vehicleModel = resolveVehicleModel(fullConfig?.optJSONObject("vehicle"))
             val androidSdk = try { Build.VERSION.SDK_INT } catch (_: Throwable) { 0 }

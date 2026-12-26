@@ -133,6 +133,10 @@ public final class ParkingNotifier {
         double kwh = s.energyDeltaKwh();
         double soc = s.socDeltaPercent();
         boolean charged = s.chargedWhileParked;
+        if (!charged && s.energyRose()) {
+            if (Double.isNaN(soc) || soc < ParkingSession.MIN_SOC_DELTA_PERCENT) return null;
+            return msg("parking.notify.energy_rose_soc", "+{0}% SoC", fmtSoc(soc));
+        }
         // The SoC suffix only when the gauge itself moved: the BMS kWh can show a
         // real draw while the whole-percent SoC sits flat, and "(−0% SoC)" is noise.
         String socPart = Double.isNaN(soc) || Math.abs(soc) < ParkingSession.MIN_SOC_DELTA_PERCENT ? ""

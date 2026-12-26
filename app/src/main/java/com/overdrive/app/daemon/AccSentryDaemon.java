@@ -1835,7 +1835,15 @@ public class AccSentryDaemon {
 
                 // === STRATEGY 1: Load real system stub via Class.forName ===
                 try {
-                    Class<?> stubClass = Class.forName("android.os.IAccModeManager$Stub");
+                    // Use the runtime descriptor and framework loader. A literal
+                    // Class.forName on the app's compile-time stub can be rewritten
+                    // by R8 to the obfuscated app class instead of the OEM class.
+                    String descriptor = binder.getInterfaceDescriptor();
+                    if (!"android.os.IAccModeManager".equals(descriptor)) {
+                        throw new ClassNotFoundException("Unexpected ACC manager interface");
+                    }
+                    Class<?> stubClass = Class.forName(
+                            descriptor + "$Stub", false, IBinder.class.getClassLoader());
                     Method asInterface = stubClass.getMethod("asInterface", IBinder.class);
                     Object manager = asInterface.invoke(null, binder);
 
@@ -2875,6 +2883,7 @@ public class AccSentryDaemon {
         lastPowerLevel = level;
 
         if (level >= POWER_LEVEL_ON) {
+            clearSocCutoffLatch("power level " + powerLevelToString(level));
             // Judge duty: a definitive ON reading with the parked marker still on
             // disk means the parked window is over. Runs off this (possibly HAL
             // listener) thread; the cheap stat inside the helper is what decides
@@ -2957,6 +2966,21 @@ public class AccSentryDaemon {
             }
         } catch (Throwable t) {
             log("Parked-marker reconcile failed: " + t.getMessage());
+        }
+    }
+
+    /** Only this judge ends a low-battery-cutoff park; see ParkedShutdown.SOC_CUTOFF_PATH. */
+    private static void clearSocCutoffLatch(String source) {
+        try {
+            java.io.File latch = new java.io.File(
+                    com.overdrive.app.ui.model.ParkedShutdown.SOC_CUTOFF_PATH);
+            if (!latch.isFile()) return;
+            log(source + " — "
+                    + (latch.delete()
+                            ? "cleared low-battery cutoff latch (park is over)"
+                            : "WARNING: could not clear low-battery cutoff latch"));
+        } catch (Throwable t) {
+            log("Low-battery cutoff latch clear failed: " + t.getMessage());
         }
     }
 
@@ -4234,6 +4258,10 @@ public class AccSentryDaemon {
         }
 
         log("=== ENTERING SENTRY MODE ===");
+        if (vehicleOnOnly
+                && com.overdrive.app.ui.model.ParkedShutdown.isSocCutoffLatched()) {
+            log("Low-battery cutoff latched — this park runs as Vehicle ON only until ACC ON");
+        }
         try {
             com.overdrive.app.power.StealthPanel.noteAccOffObserved();
         } catch (Throwable ignored) {}
@@ -4252,11 +4280,18 @@ public class AccSentryDaemon {
         // for symmetry with the onAndOff path. onAndOff never enters this branch.
         if (vehicleOnOnly) {
             releaseWakeLock();
-            log("onOnly mode: released core wakelock on ACC-OFF (inline) — letting head unit sleep");
+            log("Parked holds off (" + parkedHoldReason()
+                    + "): released core wakelock on ACC-OFF (inline) — letting head unit sleep");
             return;
         }
 
         log("Sentry mode ACTIVE");
+    }
+
+    /** Why sentry's parked holds are off, for the log. */
+    private static String parkedHoldReason() {
+        if (com.overdrive.app.ui.model.ParkedShutdown.isSocCutoffLatched()) return "low-battery cutoff";
+        return "Vehicle ON only";
     }
 
     /**
@@ -4281,6 +4316,8 @@ public class AccSentryDaemon {
         try {
             com.overdrive.app.power.StealthPanel.noteAccOnObserved();
         } catch (Throwable ignored) {}
+        // Before the reconcilers below kick the app awake, so its start-up sees onAndOff.
+        clearSocCutoffLatch("ACC ON");
 
         // Duplicate ON reports and real transitions publish into the same bounded
         // reconcilers, so wake/cancel/IPC work cannot overlap another copy.
@@ -4343,11 +4380,27 @@ public class AccSentryDaemon {
             com.overdrive.app.power.Di5ParkedPowerHold
                     .releaseForProcessExit("daemon shutdown");
 
-            SentryTransitionState shutdownTransition =
-                    beginShutdownAccOnTransition();
-            boolean safeToReleaseSingleton =
-                    awaitEssentialShutdownReconciliation(
-                    shutdownTransition);
+            boolean voluntaryLowSocExit = false;
+            try {
+                voluntaryLowSocExit = com.overdrive.app.power.SocCutoffMonitor
+                        .isVoluntaryParkedExitInProgress();
+            } catch (Throwable ignored) {}
+
+            boolean safeToReleaseSingleton;
+            if (voluntaryLowSocExit) {
+                // Voluntary low-SoC exit while still parked: never fabricate an ACC-ON
+                // edge (which triggers spurious parking-drain reports) or wake the panel.
+                // SocCutoffMonitor already latched SOC_CUTOFF_PATH so the respawned
+                // AccSentryDaemon will run as Vehicle ON only and plant PARKED_SHUTDOWN.
+                log("Low-SoC voluntary exit in progress — skipping fake ACC-ON transition and panel wake");
+                safeToReleaseSingleton = true;
+            } else {
+                SentryTransitionState shutdownTransition =
+                        beginShutdownAccOnTransition();
+                safeToReleaseSingleton =
+                        awaitEssentialShutdownReconciliation(
+                        shutdownTransition);
+            }
 
             stopStatusMonitoring();
             releaseWakeLock();
@@ -5694,7 +5747,7 @@ public class AccSentryDaemon {
             keepAliveWifiOffLogged = !WifiKeepAliveGate.isOnOrEnabling(wifiAtStart);
             log("Wi-Fi keep-alive gate: state " + WifiKeepAliveGate.stateName(wifiAtStart)
                     + (wifiAtStart == WifiKeepAliveGate.STATE_UNREADABLE
-                    ? ", fail-open" : ", blind every 30 ticks"));
+                    ? ", fail-open" : ", blind every 90 ticks"));
             long tick = 0;
             lastMobileDataAssertElapsedMs = 0L;
 
@@ -8371,6 +8424,10 @@ public class AccSentryDaemon {
             }
 
             lastPowerLevel = level;
+            // A steady ON with no edge (e.g. started with the car on) also ends the park.
+            if (!isAccOff) {
+                clearSocCutoffLatch("heartbeat ACC ON");
+            }
             boolean publish = false;
             boolean forced = false;
             synchronized (heartbeatPublishLock) {
@@ -11180,12 +11237,9 @@ public class AccSentryDaemon {
                 long totalMB = memInfo.totalMem / 1024 / 1024;
                 long usedMB = totalMB - availMB;
                 
-                log("=== MEMORY STATUS ===");
-                log("  Available: " + availMB + " MB");
-                log("  Total: " + totalMB + " MB");
-                log("  Used: " + usedMB + " MB");
-                log("  Low memory: " + memInfo.lowMemory);
-                log("  Threshold: " + (memInfo.threshold / 1024 / 1024) + " MB");
+                log("Memory status: available=" + availMB + " MB, total=" + totalMB
+                        + " MB, used=" + usedMB + " MB, lowMemory=" + memInfo.lowMemory
+                        + ", threshold=" + (memInfo.threshold / 1024 / 1024) + " MB");
             } else {
                 log("ActivityManager is null");
             }
@@ -11212,18 +11266,15 @@ public class AccSentryDaemon {
                     long uptimeSeconds = (System.currentTimeMillis() - startTime) / 1000;
                     long uptimeMinutes = uptimeSeconds / 60;
                     
-                    log("=== STATUS CHECK ===");
-                    log("  Uptime: " + uptimeMinutes + "m " + (uptimeSeconds % 60) + "s");
-                    log("  WakeLock: " + (wakeLock != null && wakeLock.isHeld()));
-                    log("  InSentryMode: " + inSentryMode);
-                    log("  Running: " + running);
-                    log("  KeepAlive thread: " + (systemKeepAliveThread != null && systemKeepAliveThread.isAlive()));
-                    // Charging thread replaced by BatteryVoltageMonitorV2 — handler-thread, no liveness probe needed.
-                    // log("  Charging thread: " + (mcuChargingThread != null && mcuChargingThread.isAlive()));
-                    log("  Surveillance: " + surveillanceEnabled);
-                    log("  Last power level: " + powerLevelToString(lastPowerLevel));
-                    log("  Last MCU status: " + lastMcuStatus);
-                    
+                    String status = "Status check: uptime=" + uptimeMinutes + "m " + (uptimeSeconds % 60) + "s"
+                            + ", wakeLock=" + (wakeLock != null && wakeLock.isHeld())
+                            + ", inSentryMode=" + inSentryMode
+                            + ", running=" + running
+                            + ", keepAliveThread=" + (systemKeepAliveThread != null && systemKeepAliveThread.isAlive())
+                            + ", surveillance=" + surveillanceEnabled
+                            + ", lastPowerLevel=" + powerLevelToString(lastPowerLevel)
+                            + ", lastMcuStatus=" + lastMcuStatus;
+
                     // Check MCU status
                     BoundedCallResult<Integer> currentMcuStatus =
                             boundedDiagnosticHardwareLane.invoke(
@@ -11236,16 +11287,16 @@ public class AccSentryDaemon {
                             && currentMcuStatus.failure == null
                             && currentMcuStatus.value != null
                             && currentMcuStatus.value != -1) {
-                        log("  Current MCU status: "
-                                + currentMcuStatus.value);
+                        status += ", currentMcuStatus=" + currentMcuStatus.value;
+                    } else {
+                        status += ", currentMcuStatus=unavailable";
                     }
-                    
+                    log(status);
+
                     // Log memory every 5 minutes
                     if (uptimeMinutes % 5 == 0) {
                         logMemoryStatus();
                     }
-                    
-                    log("===================");
                     
                 } catch (Exception e) {
                     log("Status check error: " + e.getMessage());

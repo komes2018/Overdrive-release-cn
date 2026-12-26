@@ -90,7 +90,7 @@
     <string name="camera_mode_title">摄像头接入模式</string>
     <string name="camera_mode_subtitle">请选择与车机匹配的取流路径。默认模式适用于旧版全景摄像头；DiLink 4 使用 AVM SurfaceTexture 通路；DiLink 5 使用 SA8155P qcarcam_test 桥接。</string>
     <string name="camera_mode_option_default">默认模式 (适配海豹、元PLUS/Atto 3、海豚等绝大多数车型)</string>
-    <string name="camera_mode_option_dilink4">DiLink 4 (2024款及更新汉/唐车型)</string>
+    <string name="camera_mode_option_dilink4">DiLink 4（SM6350 / DiLink 4.0 平台，如 22 款及以后汉/唐/护卫舰 07 等）</string>
     <string name="camera_mode_current_default">当前：默认模式</string>
     <string name="camera_mode_current_dilink4">当前：DiLink 4</string>
     <string name="camera_mode_save">应用模式</string>
@@ -117,7 +117,7 @@
     <string name="camera_option_5">摄像头5</string>
     <string name="camera_selection_hint">每次启动时会自动为你的车型配置选择合适的摄像头。摄像头 1 = 比亚迪海豹，摄像头 0 = 元 PLUS / Atto 车型。更改摄像头 ID 后请重启守护进程，设置才会生效。</string>
     <string name="camera_oem_dashcam_title">原厂行车记录仪摄像头 ID</string>
-    <string name="camera_oem_dashcam_hint">选择指向前视行车记录仪传感器的 AVMCamera ID。行车记录仪与 360 全景相反：海豹 / 汉全景 = 1 → 行车记录仪 = 0；元 PLUS / 唐全景 = 0 → 行车记录仪 = 1。保持“自动”可让 OverDrive 自动选择。</string>
+    <string name="camera_oem_dashcam_hint">选择指向前视行车记录仪传感器的 AVMCamera ID。通常与 360 全景相反（如海豹 / 部分汉全景 = 1 → 行车记录仪 = 0；元 PLUS 全景 = 0 → 行车记录仪 = 1；唐/汉不同年款固件可能有差异）。保持“自动”可让 OverDrive 自动选择。</string>
     <string name="camera_oem_dashcam_auto_resolved">自动 — 使用 id %1$d（全景为 id %2$d）</string>
     <string name="camera_oem_dashcam_auto_unavailable">自动 — 全景 ID 为 %1$d，无法推断行车记录仪 ID</string>
     <string name="camera_oem_dashcam_save">保存</string>
@@ -173,6 +173,8 @@
     <string name="camera_candidate_previous">上一个</string>
     <string name="camera_candidate_next">下一个</string>
     <string name="camera_preview_unavailable">预览画面尚未就绪。请尝试其他摄像头编号，或在守护进程重启后重新打开此窗口刷新。</string>
+    <string name="camera_preview_busy">该摄像头正在录像占用中，暂不支持直接抓帧预览；可前往「实时监控」查看，或改完编号后重启守护进程再预览。</string>
+    <string name="camera_preview_warming_up">摄像头通道预热中，请稍候…</string>
     <string name="camera_mapping_save">保存映射</string>
     <string name="camera_mapping_clear">清除映射</string>
     <string name="camera_mapping_saved">摄像头映射已保存。</string>
@@ -525,6 +527,9 @@
     <string name="dialog_reset_complete_title">重置完成</string>
     <string name="dialog_traffic_cannot_check_title">无法检查状态</string>
     <string name="dialog_traffic_cannot_check_message">ADB 连接尚未就绪。\n\n应用需要 ADB 权限才能管理系统应用，请确保：\n\n• 已在开发者选项中启用 USB 调试\n• 已接受 ADB 授权提示\n\n连接成功后状态会自动更新。</string>
+
+    <string name="dialog_traffic_blocked_title">当前车机固件不支持修改</string>
+    <string name="dialog_traffic_blocked_message">当前车机固件禁止通过 ADB 启用或停用「比亚迪流量监控」，应用状态将保持不变。</string>
     <string name="dialog_traffic_disable_title">停用比亚迪流量监控？</string>
     <string name="dialog_traffic_disable_message">比亚迪原厂流量监控服务（com.byd.trafficmonitor）是车机内置系统应用，会在后台管控车联网流量并限制第三方应用联网。\n\n为何建议停用？\n\n• 阻止 OverDrive 及其他第三方应用使用车机内置 SIM 卡流量\n• 在后台持续占用 CPU 与 12V 小蓄电池电量\n• 影响行车记录仪的远程访问与云端推送\n\n停用此项完全安全可逆，车辆的导航、蓝牙及其他所有行车功能均不受影响。\n\n停用后需强制重启车机（长按中控台音量滚轮/电源键 5 秒）。</string>
     <string name="dialog_traffic_enable_title">重新启用比亚迪流量监控？</string>
@@ -1566,6 +1571,7 @@
     <string name="vehicle_model_sealu">宋 PLUS EV</string>
     <string name="vehicle_model_sealu_dmi">宋 PLUS DM-i</string>
     <string name="vehicle_model_seal6ev">秦 L EV / 海豹 06 EV</string>
+    <string name="vehicle_model_qin_l_dmi">秦 L DM-i</string>
     <string name="vehicle_model_m6">宋 MAX EV</string>
     <string name="vehicle_model_destroyer">驱逐舰 05</string>
     <string name="player_source_360">360° 环视</string>

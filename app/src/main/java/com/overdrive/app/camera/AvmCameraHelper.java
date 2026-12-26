@@ -28,8 +28,14 @@ public final class AvmCameraHelper {
     private static final String[] LEGACY_PANO_TAGS =
             {"pano_h", "pano_l", "byd_apa", "apa"};
     private static volatile PanoCameraSelection cachedPanoSelection;
+    private static volatile boolean panoSelectionProbed;
 
     private AvmCameraHelper() {}
+
+    static void resetCacheForTest() {
+        cachedPanoSelection = null;
+        panoSelectionProbed = false;
+    }
 
     // ── Camera Discovery (REQ-1) ────────────────────────────────────────
 
@@ -68,9 +74,8 @@ public final class AvmCameraHelper {
      * @return the HAL selection, or {@code null} if no panoramic tag exists
      */
     public static PanoCameraSelection discoverDi4PanoCameraSelection() {
-        PanoCameraSelection cached = cachedPanoSelection;
-        if (cached != null) {
-            return cached;
+        if (panoSelectionProbed) {
+            return cachedPanoSelection;
         }
         try {
             Class<?> bmmClass = Class.forName(BMM_CAMERA_INFO_CLASS);
@@ -110,6 +115,7 @@ public final class AvmCameraHelper {
                         PanoCameraSelection selection =
                                 new PanoCameraSelection(id, 0, tag);
                         cachedPanoSelection = selection;
+                        panoSelectionProbed = true;
                         logger.info("Discovered panoramic camera: " + tag
                                 + " → ID " + id + ", previewIndex=0");
                         return selection;
@@ -126,6 +132,7 @@ public final class AvmCameraHelper {
                         PanoCameraSelection selection =
                                 new PanoCameraSelection(id, 1, tag);
                         cachedPanoSelection = selection;
+                        panoSelectionProbed = true;
                         logger.info("Discovered panoramic camera fallback: "
                                 + tag + " → ID " + id
                                 + ", previewIndex=1");
@@ -133,9 +140,13 @@ public final class AvmCameraHelper {
                     }
                 }
             }
+            cachedPanoSelection = null;
+            panoSelectionProbed = true;
             logger.info("BmmCameraInfo: no panoramic camera found for any tag");
             return null;
         } catch (ClassNotFoundException e) {
+            cachedPanoSelection = null;
+            panoSelectionProbed = true;
             logger.warn("BmmCameraInfo class not available on this device");
             return null;
         } catch (Exception e) {

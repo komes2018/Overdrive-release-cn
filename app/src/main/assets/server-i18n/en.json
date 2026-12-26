@@ -390,6 +390,7 @@
             "sentry_unknown": "unknown",
             "btn_walk": "Walk me back",
             "energy_charged_soc": "+{0}% SoC (charged)",
+            "energy_rose_soc": "+{0}% SoC",
             "energy_used_soc": "−{0}% SoC",
             "energy_charged": "{0} kWh charged{1}",
             "energy_used": "{0} kWh used{1}"

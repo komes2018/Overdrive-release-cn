@@ -228,8 +228,10 @@ public class WeComNotifier {
                 sb.append("\n• 冷却折叠：窗口内已合并忽略 ").append(decision.collapsedCount).append(" 次哨兵推送（录像均已保存）");
             }
 
-            // 发送合并后的唯一文字通知
-            WeComSink.sendText(sb.toString());
+            // 发送合并后的唯一文字通知（接入有界离线重试队列，防锁车瞬断丢告警）
+            String sentryEventId = "sentry:" + (videoFilename != null && !videoFilename.isEmpty()
+                    ? videoFilename : String.valueOf(System.currentTimeMillis()));
+            WeComSink.sendDurableSentryText(sentryEventId, sb.toString());
 
             // 紧接着发送现场大图（如有且开启）
             if (hasPhoto) {

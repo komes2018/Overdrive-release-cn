@@ -82,6 +82,26 @@ object ParkedShutdown {
      * park reaper removes it when it plants the next marker.
      */
     const val ENDED_PATH = "/data/local/tmp/overdrive_parked_shutdown.ended"
+
+    /**
+     * Low-battery cutoff latch (epoch millis), written by SocCutoffMonitor. While set, the rest
+     * of that park runs as "Vehicle ON only"; acc_sentry_daemon erases it on a definitive ACC-on.
+     */
+    const val SOC_CUTOFF_PATH = "/data/local/tmp/overdrive_soc_cutoff"
+
+    /** Ignored while the ACC judge is user-disabled, since nothing could end the park. */
+    @JvmStatic
+    fun isSocCutoffLatched(): Boolean = isSocCutoffLatched(
+        java.io.File(SOC_CUTOFF_PATH),
+        java.io.File(DaemonType.ACC_SENTRY_DAEMON.sentinelPath),
+    )
+
+    @JvmStatic
+    fun isSocCutoffLatched(latchFile: java.io.File, accSentinelFile: java.io.File): Boolean = try {
+        latchFile.isFile && !accSentinelFile.isFile
+    } catch (t: Throwable) {
+        false
+    }
 }
 
 fun DaemonType.localizedName(context: Context): String = context.getString(when (this) {

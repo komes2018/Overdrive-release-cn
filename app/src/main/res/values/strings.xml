@@ -155,7 +155,7 @@
     <string name="camera_mode_title">Ingestion Mode</string>
     <string name="camera_mode_subtitle">Pick the path that matches your head unit. Default fits legacy panoramic cameras; DiLink 4 uses the AVM SurfaceTexture path; DiLink 5 uses the SA8155P qcarcam_test bridge.</string>
     <string name="camera_mode_option_default">Default — works on Seal, Atto, Dolphin (most cars)</string>
-    <string name="camera_mode_option_dilink4">DiLink 4 — newer Han / Tang variants</string>
+    <string name="camera_mode_option_dilink4">DiLink 4 (SM6350 / DiLink 4.0 Han, Tang, Frigate 07, etc.)</string>
     <string name="camera_mode_option_dilink5">DiLink 5 — Sealion 7 / SA8155P</string>
     <string name="camera_mode_current_default">Current: Default</string>
     <string name="camera_mode_current_dilink4">Current: DiLink 4</string>
@@ -202,7 +202,7 @@
 
     <!-- OEM Dashcam camera ID picker (Phase 5: separate forward-sensor pipeline) -->
     <string name="camera_oem_dashcam_title">OEM Dashcam Camera ID</string>
-    <string name="camera_oem_dashcam_hint">Pick the AVMCamera id that points at the forward dashcam sensor. Dashcam is the OPPOSITE of pano: Seal/Han pano = 1 → dashcam = 0; Atto / Tang pano = 0 → dashcam = 1. Leave on Auto to let OverDrive pick.</string>
+    <string name="camera_oem_dashcam_hint">Pick the AVMCamera id that points at the forward dashcam sensor. Usually opposite to 360 pano (e.g. Seal/Han pano = 1 → dashcam = 0; Atto 3 pano = 0 → dashcam = 1; Tang/Han firmware varies by year). Leave on Auto to let OverDrive pick.</string>
     <string name="camera_oem_dashcam_auto_resolved">Auto — using id %1$d (pano is id %2$d)</string>
     <string name="camera_oem_dashcam_auto_unavailable">Auto — pano id is %1$d, can\'t infer dashcam</string>
     <string name="camera_oem_dashcam_save">Save</string>
@@ -292,6 +292,8 @@
     <string name="camera_candidate_previous">Previous</string>
     <string name="camera_candidate_next">Next</string>
     <string name="camera_preview_unavailable">Preview unavailable yet. Try another candidate or refresh by reopening the dialog after the daemon restarts.</string>
+    <string name="camera_preview_busy">This camera is currently held by an active recording pipeline. View it in Live View, or restart the camera daemon after changing IDs.</string>
+    <string name="camera_preview_warming_up">Camera pipeline is warming up. Please wait…</string>
     <string name="camera_mapping_save">Save</string>
     <string name="camera_mapping_clear">Clear role</string>
     <string name="camera_mapping_saved">Camera mapping saved.</string>
@@ -784,6 +786,9 @@
 
     <string name="dialog_traffic_cannot_check_title">Cannot Check Status</string>
     <string name="dialog_traffic_cannot_check_message">ADB connection is not ready yet.\n\nThe app needs ADB access to manage system packages. Please ensure:\n\n• USB Debugging is enabled in Developer Options\n• The ADB authorization prompt has been accepted\n\nThe status will update automatically once connected.</string>
+
+    <string name="dialog_traffic_blocked_title">Not Possible on This Head Unit</string>
+    <string name="dialog_traffic_blocked_message">This head unit\'s firmware does not allow OverDrive to enable or disable the BYD Traffic Monitor app. Traffic Monitor stays as it is.</string>
 
     <string name="dialog_traffic_disable_title">Disable BYD Traffic Monitor?</string>
     <string name="dialog_traffic_disable_message">The BYD Traffic Monitor (com.byd.trafficmonitor) is a built-in system app that continuously monitors road traffic conditions in the background.\n\nWhy disable it?\n\n• Consumes mobile data (even when parked)\n• Uses CPU and battery in the background\n• Not needed if you use a separate navigation app\n• Can interfere with the dashcam\'s network usage\n\nThis is safe to disable — it only affects the built-in traffic overlay on the map. Your navigation, Bluetooth, and all other car functions remain unaffected.\n\nA hard reboot is required after disabling (hold center console button 5 seconds).</string>
@@ -2066,6 +2071,7 @@
     <string name="vehicle_model_sealu">Seal U</string>
     <string name="vehicle_model_sealu_dmi">Seal U DM-i</string>
     <string name="vehicle_model_seal6ev">Seal 6 EV / Qin L EV</string>
+    <string name="vehicle_model_qin_l_dmi">Qin L DM-i</string>
     <string name="vehicle_model_m6">M6</string>
     <string name="vehicle_model_destroyer">King GS / Destroyer 05</string>
     <string name="player_source_360">360°</string>

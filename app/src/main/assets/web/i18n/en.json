@@ -177,6 +177,7 @@
         "animal": "Animal",
         "energy_used": "Energy used",
         "soc_charged": "Charged while parked",
+        "battery_rise": "Battery level",
         "settings_title": "Parking Intelligence",
         "settings_desc": "Opens a session at every switch-off: location and GPS freshness, four-camera stills when you walk away and when you return, the vehicles that arrived or left next to you while sentry watched, and two notifications (\"Parked\", \"Back at car\"). Off = no threads, no store, no compute.",
         "settings_enabled": "Enable Parking Intelligence",

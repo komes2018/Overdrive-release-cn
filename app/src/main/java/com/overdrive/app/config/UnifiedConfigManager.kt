@@ -4416,11 +4416,15 @@ object UnifiedConfigManager {
      * FAIL-OPEN to false (full "onAndOff" behaviour) on any error, absence, or a
      * non-string value — a transient read glitch must NEVER silently disable
      * keep-awake or surveillance for an on-and-off user.
+     *
+     * Also true for the rest of a park ended by the low-battery cutoff
+     * ([com.overdrive.app.ui.model.ParkedShutdown.isSocCutoffLatched]).
      */
     @JvmStatic
     fun isVehicleOnOnlyMode(): Boolean =
-        try { getSurveillance().optString("operatingMode", "onAndOff") == "onOnly" }
-        catch (t: Throwable) { false }
+        (try { getSurveillance().optString("operatingMode", "onAndOff") == "onOnly" }
+        catch (t: Throwable) { false }) ||
+            com.overdrive.app.ui.model.ParkedShutdown.isSocCutoffLatched()
 
     /**
      * Lock-free, fail-open snapshot for lifecycle entry points that run on the
@@ -4434,7 +4438,7 @@ object UnifiedConfigManager {
      */
     @JvmStatic
     fun isVehicleOnOnlyModeSnapshot(): Boolean {
-        return try {
+        val configured = try {
             val file = File(CONFIG_PATH)
             val length = file.length()
             if (!file.isFile ||
@@ -4450,6 +4454,7 @@ object UnifiedConfigManager {
         } catch (t: Throwable) {
             false
         }
+        return configured || com.overdrive.app.ui.model.ParkedShutdown.isSocCutoffLatched()
     }
 
     // ==================== LISTENERS ====================

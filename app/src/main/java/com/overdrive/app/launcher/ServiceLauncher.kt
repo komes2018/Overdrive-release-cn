@@ -205,10 +205,8 @@ class ServiceLauncher(
         val commands = listOf(
             // Method 1: setprop (persistent property)
             "setprop persist.sys.acc.whitelist '$packageName' 2>&1",
-            // Method 2: service call with different transaction codes
-            "service call accmodemanager 1 s16 '$packageName' 2>/dev/null",
-            "service call accmodemanager 2 s16 '$packageName' 2>/dev/null",
-            "service call accmodemanager 3 s16 '$packageName' 2>/dev/null",
+            // Note: raw `service call accmodemanager 1/2/3` removed — transaction numbers vary
+            // by firmware and a wrong number can remove the app from BYD's ACC whitelist.
             // Method 3: appops
             "appops set $packageName RUN_IN_BACKGROUND allow 2>/dev/null",
             "appops set $packageName RUN_ANY_IN_BACKGROUND allow 2>/dev/null",

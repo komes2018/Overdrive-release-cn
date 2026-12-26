@@ -29,8 +29,11 @@ import java.lang.reflect.Method;
  *       {@code Runtime.exit(0)}.</li>
  * </ol>
  *
+ * <p>The watchdogs respawn the daemons, so the cutoff is first latched in
+ * {@code ParkedShutdown.SOC_CUTOFF_PATH}: the rest of the park then runs as "Vehicle ON only".
+ *
  * <p>The "is the device currently charging" guard prevents shutdown when SoC
- * is rising — same SoC reading, opposite intent.
+ * is rising or a charge gun is connected — same SoC reading, opposite intent.
  */
 public final class SocCutoffMonitor {
 
@@ -41,6 +44,7 @@ public final class SocCutoffMonitor {
     private static final long GRACE_DELAY_MS = 60_000L;
 
     private static volatile boolean running = false;
+    private static volatile boolean voluntaryParkedExitInProgress = false;
     private static volatile Double lastSocPercent = null;
     private static volatile long pendingShutdownTriggerAt = 0L;
     private static Object statisticListener;
@@ -64,6 +68,19 @@ public final class SocCutoffMonitor {
     }
 
     /**
+     * True once {@link #performShutdown(double)} has started a voluntary low-SoC exit
+     * while the vehicle is still parked. Checked by {@code AccSentryDaemon.shutdownDaemon()}
+     * so the JVM shutdown hook does not fabricate an ACC-ON edge or wake the panel.
+     */
+    public static boolean isVoluntaryParkedExitInProgress() {
+        return voluntaryParkedExitInProgress;
+    }
+
+    static void setVoluntaryParkedExitForTest(boolean inProgress) {
+        voluntaryParkedExitInProgress = inProgress;
+    }
+
+    /**
      * Caller-supplied context — usually the daemon's own
      * {@code appContext} (e.g. {@code AccSentryDaemon.getAppContext()}).
      * Doesn't reach into another daemon's class because the monitor must
@@ -74,6 +91,7 @@ public final class SocCutoffMonitor {
     public static synchronized void startMonitor(Context ctx) {
         if (running) return;
         appContext = ctx;
+        voluntaryParkedExitInProgress = false;
         running = true;
         logger.info("startMonitor: cutoff=" + cutoffPercent() + "%");
         registerStatisticListener();
@@ -84,6 +102,7 @@ public final class SocCutoffMonitor {
     public static synchronized void stopMonitor() {
         if (!running) return;
         running = false;
+        voluntaryParkedExitInProgress = false;
         unregisterStatisticListener();
         teardownInProcessSocMonitor();
         lastSocPercent = null;
@@ -158,6 +177,14 @@ public final class SocCutoffMonitor {
 
         int cutoff = cutoffPercent();
         if (pct <= cutoff) {
+            if (isChargingOrPluggedIn()) {
+                if (pendingShutdownTriggerAt != 0L) {
+                    logger.info("LOW SoC " + pct + "% but charging — cancelling pending shutdown");
+                    pendingShutdownTriggerAt = 0L;
+                }
+                lastSocPercent = pct;
+                return;
+            }
             long now = System.currentTimeMillis();
             if (pendingShutdownTriggerAt == 0L) {
                 pendingShutdownTriggerAt = now + GRACE_DELAY_MS;
@@ -167,6 +194,29 @@ public final class SocCutoffMonitor {
             }
         }
         lastSocPercent = pct;
+    }
+
+    /**
+     * A rising SoC is too slow a charging signal: whole-percent firmware on a slow AC charge can
+     * hold the same value for minutes. Use the fused verdict, and a plugged-in gun as a backstop
+     * (2=AC, 3=DC, 4=AC_DC; 5 is V2L, which discharges, so it does not count).
+     */
+    static boolean isChargingOrPluggedIn() {
+        try {
+            if (com.overdrive.app.monitor.ChargingDetector.getInstance().isCharging()) return true;
+        } catch (Throwable ignored) {}
+        try {
+            com.overdrive.app.byd.BydVehicleData d =
+                    com.overdrive.app.byd.BydDataCollector.getInstance().getData();
+            if (d != null) {
+                return isChargeGunConnected(d.chargingGunState);
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    static boolean isChargeGunConnected(int gunState) {
+        return gunState == 2 || gunState == 3 || gunState == 4;
     }
 
     private static void scheduleGraceCheck() {
@@ -187,6 +237,11 @@ public final class SocCutoffMonitor {
                 pendingShutdownTriggerAt = 0L;
                 return;
             }
+            if (isChargingOrPluggedIn()) {
+                logger.info("grace expired but vehicle is charging — abort");
+                pendingShutdownTriggerAt = 0L;
+                return;
+            }
             performShutdown(soc);
         }, "SocCutoffGrace");
         t.setDaemon(true);
@@ -199,6 +254,8 @@ public final class SocCutoffMonitor {
      */
     private static void performShutdown(double finalSoc) {
         logger.warn("performShutdown: SoC=" + finalSoc + "% — beginning voluntary exit");
+        voluntaryParkedExitInProgress = true;
+        latchForThisPark();
 
         // 1. Stop the V2 monitor's wake-lock + handler.
         try {
@@ -245,9 +302,8 @@ public final class SocCutoffMonitor {
             logger.warn("powerManagerGoToSleep failed: " + t.getMessage());
         }
 
-        // 3. Force-stop the whole app package — takes out every daemon
-        //    process under its UID at once (cam_daemon, acc_sentry, etc.),
-        //    so we don't need a separate pkill for each.
+        // 3. Force-stop the app package (UI keep-alive, revival alarms). The
+        //    shell-UID daemons survive it; their watchdogs respawn them into the latched park.
         try {
             String pkg = (appContext != null) ? appContext.getPackageName() : "com.overdrive.app";
             execShell("am force-stop " + pkg);
@@ -291,6 +347,27 @@ public final class SocCutoffMonitor {
         } catch (Throwable t) {
             logger.debug("execShell '" + cmd + "': " + t.getMessage());
         }
+    }
+
+    private static void latchForThisPark() {
+        latchForThisPark(new java.io.File(
+                com.overdrive.app.ui.model.ParkedShutdown.SOC_CUTOFF_PATH),
+                System.currentTimeMillis());
+    }
+
+    static boolean latchForThisPark(java.io.File latch, long nowMs) {
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(latch, false)) {
+            out.write(Long.toString(nowMs)
+                    .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        } catch (Throwable t) {
+            logger.warn("cutoff latch write failed (" + latch.getPath() + "): " + t.getMessage());
+            return false;
+        }
+        // The app UID reads it through UnifiedConfigManager.isVehicleOnOnlyMode().
+        latch.setReadable(true, false);
+        latch.setWritable(true, false);
+        logger.info("cutoff latched for this park: " + latch.getPath());
+        return true;
     }
 
     // ── BYD listener registration ───────────────────────────────────

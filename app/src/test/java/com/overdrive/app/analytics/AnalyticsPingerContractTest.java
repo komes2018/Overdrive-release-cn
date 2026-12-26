@@ -52,6 +52,22 @@ public class AnalyticsPingerContractTest {
         assertEquals("dilink4", AnalyticsPinger.resolveDilinkGen("dilink4", false, false, false));
         assertEquals("dilink100", AnalyticsPinger.resolveDilinkGen("default", false, false, true));
         assertEquals("dilink3", AnalyticsPinger.resolveDilinkGen("default", false, false, false));
+
+        // Hardware fallback when cameraMode is still "default": SM6350 / DiLink 4.0 and DiLink 5.0
+        // should not be misclassified as dilink3 in analytics or diagnostic bundles.
+        assertEquals("dilink4", AnalyticsPinger.resolveDilinkGen(
+                "default", false, false, false, "DiLink4.0 For BYD AUTO", "SM6350"));
+        assertEquals("dilink4", AnalyticsPinger.resolveDilinkGen(
+                "default", false, false, false, "BYD_AUTO", "sm6350"));
+        assertEquals("dilink5", AnalyticsPinger.resolveDilinkGen(
+                "default", false, false, false, "DiLink5.0 For BYD AUTO", "lahaina"));
+        assertEquals("dilink3", AnalyticsPinger.resolveDilinkGen(
+                "default", false, false, false, "DiLink3.0 For BYD AUTO", "trinket"));
+        // Explicit cameraMode still wins over hardware metadata.
+        assertEquals("dilink3", AnalyticsPinger.resolveDilinkGen(
+                "dilink3", false, false, false, "DiLink4.0 For BYD AUTO", "SM6350"));
+        assertEquals("dilink4", AnalyticsPinger.resolveDilinkGen(
+                "dilink4", false, false, false, "DiLink3.0 For BYD AUTO", "trinket"));
     }
 
     @Test

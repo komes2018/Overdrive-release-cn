@@ -291,6 +291,13 @@ public final class LogUploader {
         }
     }
 
+    // The notification body includes a user-configured phone label and free-form reason.
+    // Preserve its localized title, severity and tag, without parsing translated body text.
+    private static final Pattern REMOTE_ACCESS_BODY_REDACTOR = Pattern.compile(
+            "(?m)^((?:NotificationBus: \\[[^\\r\\n\\]]+\\]|\\[[^\\r\\n\\]]+\\] \\[[A-Z]+\\] \\[NotificationBus\\])"
+                    + " notification [A-Z]+ vehicle\\.security\\.remote_access \\[remote-access-(?:lock|unlock)\\] "
+                    + "[^\\r\\n]*? — )[^\\r\\n]*");
+
     // ---- Redaction ----
     // Strip values that could leak from a log shared on a public channel.
     // Conservative + line-oriented: we replace the VALUE after a known
@@ -396,7 +403,8 @@ public final class LogUploader {
 
     static String redact(String s) {
         if (s == null) return null;
-        String out = URL_REDACTOR.matcher(s).replaceAll("[REDACTED_URL]");
+        String out = REMOTE_ACCESS_BODY_REDACTOR.matcher(s).replaceAll("$1[REDACTED]");
+        out = URL_REDACTOR.matcher(out).replaceAll("[REDACTED_URL]");
         // Telegram token → mask whole match outside already-redacted URLs.
         out = REDACTORS[0].matcher(out).replaceAll("[REDACTED_TOKEN]");
         out = REDACTORS[1].matcher(out).replaceAll("$1[REDACTED]");

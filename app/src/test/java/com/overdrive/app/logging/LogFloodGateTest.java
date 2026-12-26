@@ -211,6 +211,23 @@ public class LogFloodGateTest {
         assertTrue(coordinator.contains("infoEventGate.offer("));
     }
 
+    @Test
+    public void accStatusAndMemorySnapshotsUseOneLineEach() throws Exception {
+        String src = read("src/main/java/com/overdrive/app/daemon/AccSentryDaemon.java");
+        String memory = src.substring(src.indexOf("private static void logMemoryStatus()"),
+                src.indexOf("private static void startStatusMonitoring()"));
+        assertTrue(memory.contains("log(\"Memory status: available="));
+        assertTrue(memory.contains("lowMemory="));
+        assertFalse(memory.contains("=== MEMORY STATUS ==="));
+        String status = src.substring(src.indexOf("private static void startStatusMonitoring()"),
+                src.indexOf("private static void stopStatusMonitoring()"));
+        assertTrue(status.contains("Status check: uptime="));
+        assertTrue(status.contains("log(status);"));
+        assertTrue(status.contains("currentMcuStatus=unavailable"));
+        assertTrue(status.contains("pumpFallbackReconcilerRetries();"));
+        assertFalse(status.contains("=== STATUS CHECK ==="));
+    }
+
     private static int sum(String summary) {
         int total = 0;
         for (String part : summary.split(" ")) {

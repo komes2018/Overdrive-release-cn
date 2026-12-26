@@ -206,6 +206,16 @@ TESTS=(
   --tests "com.overdrive.app.overlay.StatusOverlayGuardContractTest"
   --tests "com.overdrive.app.surveillance.ScreenDeterrentCooldownPolicyTest"
   --tests "com.overdrive.app.geo.ChinaMapLinksTest"
+  --tests "com.overdrive.app.power.SocCutoffLatchAndExitTest"
+  --tests "com.overdrive.app.camera.DirectPreviewRoutingAndCacheTest"
+  --tests "com.overdrive.app.wecom.WeComQueueHardeningTest"
+  --tests "com.overdrive.app.byd.TyreTemperatureFailureTest"
+  --tests "com.overdrive.app.daemon.AccSentryWhitelistStubContractTest"
+  --tests "com.overdrive.app.geo.FixCaptureTimeTest"
+  --tests "com.overdrive.app.byd.PassengerSeatbeltTrackerTest"
+  --tests "com.overdrive.app.byd.PassengerOccupancyTest"
+  --tests "com.overdrive.app.parking.ParkingControllerLifecycleTest"
+  --tests "com.overdrive.app.ui.vehicle.VehicleArtCoverageTest"
 )
 
 if [ "$#" -eq 0 ]; then

@@ -108,7 +108,7 @@
     <string name="camera_mode_title">攝入方式</string>
     <string name="camera_mode_subtitle">選擇與您的頭部相匹配的路徑.默認適用於大部分BYD車型;DiLink 4是需要在更新的裝修 (Han / Tang 2024+) 上, AVM HAL 發出預先編成的2x2圖像.</string>
     <string name="camera_mode_option_default">預設  在 Seal, Atto, Dolphin (大部分車輛) 上工作</string>
-    <string name="camera_mode_option_dilink4">DiLink 4 新的Han / Tang變體</string>
+    <string name="camera_mode_option_dilink4">DiLink 4（SM6350 / DiLink 4.0 平台，如 22 款及以後漢/唐/護衛艦 07 等）</string>
     <string name="camera_mode_current_default">目前:預設</string>
     <string name="camera_mode_current_dilink4">現在: 迪林克 4</string>
     <string name="camera_mode_save">應用模式</string>
@@ -136,7 +136,7 @@
     <string name="camera_selection_hint">自動選取對照相機的裝置.相機 1 = BYD Seal,相機 0 = Atto 裝置.</string>
     <!-- OEM Dashcam camera ID picker (Phase 5: separate forward-sensor pipeline) -->
     <string name="camera_oem_dashcam_title">OEM 行車記錄器相機 ID</string>
-    <string name="camera_oem_dashcam_hint">選擇指向前方行車記錄器感測器的 AVMCamera id。行車記錄器與 pano 相反：Seal/Han pano = 1 → dashcam = 0；Atto／Tang pano = 0 → dashcam = 1。保持 Auto 讓 OverDrive 自行選擇。</string>
+    <string name="camera_oem_dashcam_hint">選擇指向前方行車記錄器感測器的 AVMCamera ID。通常與 360 全景相反（如海豹 / 部分漢全景 = 1 → 行車記錄器 = 0；元 PLUS 全景 = 0 → 行車記錄器 = 1；唐/漢不同年款韌體可能有差異）。保持「自動」可讓 OverDrive 自行選擇。</string>
     <string name="camera_oem_dashcam_auto_resolved">自動 — 使用 id %1$d（全景為 id %2$d）</string>
     <string name="camera_oem_dashcam_auto_unavailable">自動 — 全景 id 為 %1$d，無法推斷行車記錄器</string>
     <string name="camera_oem_dashcam_save">儲存</string>
@@ -155,7 +155,9 @@
     <string name="camera_role_label">角色映射</string>
     <string name="camera_candidate_previous">上一篇:</string>
     <string name="camera_candidate_next">下一步</string>
-    <string name="camera_preview_unavailable">試試另一個候選人或刷新, 重新啟動對話區域,</string>
+    <string name="camera_preview_unavailable">預覽畫面尚未就緒。請嘗試其他攝影機編號，或在背景服務重啟後重新開啟此視窗刷新。</string>
+    <string name="camera_preview_busy">此攝影機正在錄影佔用中，暫不支援直接擷取預覽；可前往「即時監控」檢視，或變更編號並重啟背景服務後再預覽。</string>
+    <string name="camera_preview_warming_up">攝影機通道預熱中，請稍候…</string>
     <string name="camera_mapping_save">保存地圖</string>
     <string name="camera_mapping_clear">明確的角色</string>
     <string name="camera_mapping_saved">攝影機的映射保存.</string>
@@ -457,6 +459,9 @@
     <string name="dialog_reset_complete_title">完成重置</string>
     <string name="dialog_traffic_cannot_check_title">無法檢查狀況</string>
     <string name="dialog_traffic_cannot_check_message">應用程式需要ADB接入來管理系統包. 請確認:\n\n• 在開發者選項中已啟用USB Debugging\n• ADB授權提示已被接受\n\n狀態會自动更新,一旦連接.</string>
+
+    <string name="dialog_traffic_blocked_title">此車機韌體不支援修改</string>
+    <string name="dialog_traffic_blocked_message">目前車機韌體禁止透過 ADB 啟用或停用「比亞迪流量監控」，應用程式狀態將維持不變。</string>
     <string name="dialog_traffic_disable_title">關閉BYD交通監測器?</string>
     <string name="dialog_traffic_disable_message">BYD 交通監控器 (com.byd.trafficmonitor) 是一個內建系統應用程式,持續監控道路交通情況在背景下.\n\n️ 為什麼禁用它?\n\n• 使用移動數據 (即使停車時)\n• 使用CPU和電池在背景下\n• 不需要使用別的導航應用程式\n• 可以干擾Dashcam的網絡使用\n\n 這可以安全禁用.</string>
     <string name="dialog_traffic_enable_title">請重新啟動BYD交通監測器?</string>
@@ -1439,6 +1444,7 @@
     <string name="vehicle_model_sealu">宋 PLUS EV</string>
     <string name="vehicle_model_sealu_dmi">宋 PLUS DM-i</string>
     <string name="vehicle_model_seal6ev">秦 L EV / 海豹 06 EV</string>
+    <string name="vehicle_model_qin_l_dmi">秦 L DM-i</string>
     <string name="vehicle_model_m6">宋 MAX EV</string>
     <string name="vehicle_model_destroyer">驅逐艦 05</string>
     <string name="player_source_360">360° 環視</string>

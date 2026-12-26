@@ -1585,6 +1585,7 @@
             "sentry_unknown": "未知原因",
             "btn_walk": "步行导航找车",
             "energy_charged_soc": "+{0}% 电量（已充电）",
+            "energy_rose_soc": "+{0}% 电量",
             "energy_used_soc": "−{0}% 电量",
             "energy_charged": "充入 {0} kWh{1}",
             "energy_used": "消耗 {0} kWh{1}"

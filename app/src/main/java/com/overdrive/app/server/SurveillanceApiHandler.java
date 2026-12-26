@@ -3602,6 +3602,32 @@ public class SurveillanceApiHandler {
         out.flush();
     }
 
+    private static void sendPreviewBusy(OutputStream out, int cameraId) throws Exception {
+        String body = "{\"success\":false,\"error\":\"held-by-pipeline\",\"cameraId\":" + cameraId + "}";
+        byte[] payload = body.getBytes("UTF-8");
+        String header = "HTTP/1.1 409 Conflict\r\n" +
+                "Content-Type: application/json\r\n" +
+                "Content-Length: " + payload.length + "\r\n" +
+                "Cache-Control: no-cache\r\n" +
+                "Access-Control-Allow-Origin: *\r\n" +
+                "Connection: close\r\n\r\n";
+        out.write(header.getBytes());
+        out.write(payload);
+        out.flush();
+    }
+
+    /**
+     * Route a direct camera preview through the live panoramic pipeline whenever the
+     * requested ID matches either the resolved panoramic ID or the camera ID currently
+     * held by the running panoramic pipeline (e.g. after runtime dead-slot fallback or
+     * before a daemon restart applies a newly saved manual ID).
+     */
+    public static boolean shouldServePanoMosaicForDirectPreview(
+            int cameraId, int resolvedPanoCameraId, boolean pipelineRunning, int heldCameraId) {
+        if (cameraId == resolvedPanoCameraId) return true;
+        return pipelineRunning && heldCameraId >= 0 && heldCameraId == cameraId;
+    }
+
     /**
      * GET /api/surveillance/camera-preview?kind=&...
      *
@@ -3663,7 +3689,13 @@ public class SurveillanceApiHandler {
             //
             // Cold-start the pipeline if it's not running (fresh install /
             // proximity-guard mode before first dialog open).
-            if (cameraId == resolvedCamera.getPanoCameraId() && gpuPipeline != null) {
+            int heldPanoId = (gpuPipeline != null && gpuPipeline.getCamera() != null)
+                    ? gpuPipeline.getCamera().getCameraId() : -1;
+            boolean useLivePanoSampler = gpuPipeline != null
+                    && shouldServePanoMosaicForDirectPreview(
+                            cameraId, resolvedCamera.getPanoCameraId(),
+                            gpuPipeline.isRunning(), heldPanoId);
+            if (useLivePanoSampler) {
                 if (!gpuPipeline.isRunning()) {
                     if (requestColdStartAsync(gpuPipeline)) {
                         sendWarmingUp(out);
@@ -3673,6 +3705,13 @@ public class SurveillanceApiHandler {
                 if (gpuPipeline.getCamera() != null) {
                     jpegBytes = gpuPipeline.getCamera().sampleFullResMosaicJpeg();
                 }
+                if (jpegBytes == null || jpegBytes.length == 0) {
+                    sendWarmingUp(out);
+                    return;
+                }
+            } else if (com.overdrive.app.camera.CameraPreviewHelper.isCameraHeldByPipeline(cameraId)) {
+                sendPreviewBusy(out, cameraId);
+                return;
             } else {
                 // Other direct cameras (front-facing, dashcam, cabin, etc.)
                 // are single-feed and ImageReader-sizing works correctly.

@@ -4982,6 +4982,7 @@
         "animal": "动物",
         "energy_used": "驻车耗电",
         "soc_charged": "停车期间充电",
+        "battery_rise": "电量变化",
         "settings_title": "停车智能配置",
         "settings_desc": "在车辆熄火停泊期间记录环境、车位信息与安全概况。",
         "settings_enabled": "开启停车智能服务",

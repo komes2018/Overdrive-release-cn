@@ -20,6 +20,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -39,6 +41,14 @@ public final class WeComSink implements NotificationBus.Sink {
     private static final Object QUEUE_LOCK = new Object();
     private static final int CONNECT_TIMEOUT_MS = 5000;
     private static final int READ_TIMEOUT_MS = 8000;
+    public static final String KIND_REPORT = "report";
+    public static final String KIND_SENTRY = "sentry";
+    public static final long DEFAULT_QUEUE_TTL_MS = 24L * 3600L * 1000L;
+    public static final long SENTRY_QUEUE_TTL_MS = 3L * 3600L * 1000L;
+    public static final int MAX_QUEUE_SIZE = 10;
+    public static final int MAX_SENTRY_PENDING = 3;
+    public static final long MIN_REQUEUE_RETRY_DELAY_MS = 25_000L;
+    private static final Set<String> IN_FLIGHT_IDS = ConcurrentHashMap.newKeySet();
 
     private static final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "WeComSink");
@@ -211,13 +221,24 @@ public final class WeComSink implements NotificationBus.Sink {
 
             // 关键报告（行程结算、充电总结/状态、驻车耗电、严重告警）：发送前先持久化落盘，彻底免疫进程被系统杀或断网丢失
             if (isDurable) {
-                enqueuePending(eventId, text);
+                enqueuePending(eventId, text, KIND_REPORT, DEFAULT_QUEUE_TTL_MS);
+                IN_FLIGHT_IDS.add(eventId);
             }
 
             executor.execute(() -> {
-                boolean delivered = doSendTextWithResult(text);
-                if (isDurable && delivered) {
-                    dequeuePending(eventId);
+                try {
+                    boolean delivered = doSendTextWithResult(text);
+                    if (isDurable) {
+                        if (delivered) {
+                            dequeuePending(eventId);
+                        } else {
+                            markAttemptedPending(eventId, System.currentTimeMillis());
+                        }
+                    }
+                } finally {
+                    if (isDurable) {
+                        IN_FLIGHT_IDS.remove(eventId);
+                    }
                 }
             });
 
@@ -233,6 +254,31 @@ public final class WeComSink implements NotificationBus.Sink {
      */
     public static void sendText(String text) {
         executor.execute(() -> doSendText(text));
+    }
+
+    /**
+     * 发送哨兵文字告警并接入有界离线重试队列（最多保留最新 3 条、3 小时过期），
+     * 应对锁车瞬断/弱网窗口，同时避免断网一整晚后次日集中刷屏或挤掉行程/充电报告。
+     */
+    public static void sendDurableSentryText(String eventId, String text) {
+        if (text == null || text.isEmpty() || !isEnabled()) return;
+        final String id = (eventId != null && !eventId.trim().isEmpty())
+                ? eventId.trim()
+                : ("sentry:" + System.currentTimeMillis());
+        enqueuePending(id, text, KIND_SENTRY, SENTRY_QUEUE_TTL_MS);
+        IN_FLIGHT_IDS.add(id);
+        executor.execute(() -> {
+            try {
+                boolean delivered = doSendTextWithResult(text);
+                if (delivered) {
+                    dequeuePending(id);
+                } else {
+                    markAttemptedPending(id, System.currentTimeMillis());
+                }
+            } finally {
+                IN_FLIGHT_IDS.remove(id);
+            }
+        });
     }
 
     /**
@@ -254,35 +300,138 @@ public final class WeComSink implements NotificationBus.Sink {
     /**
      * 将待发送的重要消息持久化存盘（离线待发队列）。
      */
-    private static void enqueuePending(String id, String text) {
+    private static void enqueuePending(String id, String text, String kind, long ttlMs) {
         if (id == null || id.isEmpty() || text == null || text.isEmpty()) return;
         synchronized (QUEUE_LOCK) {
             try {
                 JSONArray queue = loadQueueFile();
+                enqueueItem(queue, id, text, kind, ttlMs, System.currentTimeMillis());
+                saveQueueFile(queue);
+                logger.info("Enqueued pending webhook message (" + kind + "): " + id);
+            } catch (Throwable t) {
+                logger.warn("enqueuePending failed: " + t.getMessage());
+            }
+        }
+    }
+
+    /**
+     * 向待发队列插入/更新单条记录并执行分类上限裁剪（纯函数，便于单测验证）。
+     * 哨兵告警最多保留 {@link #MAX_SENTRY_PENDING} 条；总队列超 {@link #MAX_QUEUE_SIZE} 时
+     * 优先淘汰最旧的哨兵告警，避免挤掉行程/驻车/充电报告。
+     */
+    public static void enqueueItem(JSONArray queue, String id, String text,
+                                   String kind, long ttlMs, long nowMs) throws Exception {
+        String safeKind = (kind == null || kind.isEmpty()) ? KIND_REPORT : kind;
+        long safeTtl = ttlMs > 0L ? ttlMs : DEFAULT_QUEUE_TTL_MS;
+
+        for (int i = 0; i < queue.length(); i++) {
+            JSONObject item = queue.optJSONObject(i);
+            if (item != null && id.equals(item.optString("id"))) {
+                item.put("text", text);
+                item.put("kind", safeKind);
+                item.put("ttlMs", safeTtl);
+                item.put("lastAttemptAt", nowMs);
+                return;
+            }
+        }
+
+        JSONObject item = new JSONObject();
+        item.put("id", id);
+        item.put("text", text);
+        item.put("kind", safeKind);
+        item.put("ttlMs", safeTtl);
+        item.put("createdAt", nowMs);
+        item.put("attempts", 0);
+        item.put("lastAttemptAt", 0L);
+        queue.put(item);
+
+        if (KIND_SENTRY.equals(safeKind)) {
+            int sentryCount = 0;
+            for (int i = 0; i < queue.length(); i++) {
+                JSONObject q = queue.optJSONObject(i);
+                if (q != null && KIND_SENTRY.equals(q.optString("kind"))) {
+                    sentryCount++;
+                }
+            }
+            while (sentryCount > MAX_SENTRY_PENDING) {
+                int oldestSentryIdx = findOldestKindIndex(queue, KIND_SENTRY);
+                if (oldestSentryIdx < 0) break;
+                queue.remove(oldestSentryIdx);
+                sentryCount--;
+            }
+        }
+
+        while (queue.length() > MAX_QUEUE_SIZE) {
+            int dropIdx = findOldestKindIndex(queue, KIND_SENTRY);
+            if (dropIdx < 0) dropIdx = 0;
+            queue.remove(dropIdx);
+        }
+    }
+
+    private static int findOldestKindIndex(JSONArray queue, String kind) {
+        for (int i = 0; i < queue.length(); i++) {
+            JSONObject q = queue.optJSONObject(i);
+            if (q != null && kind.equals(q.optString("kind"))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    public static boolean isItemExpired(JSONObject item, long nowMs) {
+        if (item == null) return true;
+        long createdAt = item.optLong("createdAt", nowMs);
+        long ttlMs = item.optLong("ttlMs", DEFAULT_QUEUE_TTL_MS);
+        if (ttlMs <= 0L) ttlMs = DEFAULT_QUEUE_TTL_MS;
+        return (nowMs - createdAt) > ttlMs;
+    }
+
+    public static boolean isRetryCooldownActive(JSONObject item, long nowMs) {
+        if (item == null) return false;
+        long lastAttemptAt = item.optLong("lastAttemptAt", 0L);
+        return lastAttemptAt > 0L && (nowMs - lastAttemptAt) < MIN_REQUEUE_RETRY_DELAY_MS;
+    }
+
+    /**
+     * 请求体已完整写入 socket 后再遇到读回包阶段断连/超时（如 Software caused connection abort），
+     * 服务端大概率已接收消息；此时停止紧接着的 3s/6s 热重试，避免短时间内连续重复推送。
+     */
+    public static boolean shouldStopImmediateRetryAfterWrite(boolean requestBodyWritten, Throwable error) {
+        if (!requestBodyWritten || error == null) return false;
+        if (error instanceof java.net.SocketException
+                || error instanceof java.net.SocketTimeoutException
+                || error instanceof javax.net.ssl.SSLException
+                || error instanceof java.io.EOFException) {
+            return true;
+        }
+        String msg = error.getMessage();
+        if (msg == null) return false;
+        String lower = msg.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("connection abort")
+                || lower.contains("connection reset")
+                || lower.contains("timed out");
+    }
+
+    private static void markAttemptedPending(String id, long attemptedAtMs) {
+        if (id == null || id.isEmpty()) return;
+        synchronized (QUEUE_LOCK) {
+            try {
+                JSONArray queue = loadQueueFile();
+                boolean changed = false;
                 for (int i = 0; i < queue.length(); i++) {
                     JSONObject item = queue.optJSONObject(i);
                     if (item != null && id.equals(item.optString("id"))) {
-                        item.put("text", text);
-                        item.put("lastAttemptAt", System.currentTimeMillis());
-                        saveQueueFile(queue);
-                        return;
+                        item.put("lastAttemptAt", attemptedAtMs);
+                        item.put("attempts", item.optInt("attempts", 0) + 1);
+                        changed = true;
+                        break;
                     }
                 }
-                JSONObject item = new JSONObject();
-                item.put("id", id);
-                item.put("text", text);
-                item.put("createdAt", System.currentTimeMillis());
-                item.put("attempts", 0);
-                queue.put(item);
-
-                // 队列上限保护（保留最新 10 条）
-                while (queue.length() > 10) {
-                    queue.remove(0);
+                if (changed) {
+                    saveQueueFile(queue);
                 }
-                saveQueueFile(queue);
-                logger.info("Enqueued pending webhook message: " + id);
             } catch (Throwable t) {
-                logger.warn("enqueuePending failed: " + t.getMessage());
+                logger.warn("markAttemptedPending failed: " + t.getMessage());
             }
         }
     }
@@ -342,8 +491,14 @@ public final class WeComSink implements NotificationBus.Sink {
                     long createdAt = item.optLong("createdAt", now);
                     int attempts = item.optInt("attempts", 0);
 
-                    // 1. 过期淘汰：超过 24 小时的旧消息不再补发
-                    if (now - createdAt > 24 * 3600 * 1000L) {
+                    // 0. 正在首发送达中或距上次尝试尚在冷却窗内：跳过防并发/高频双发
+                    if (IN_FLIGHT_IDS.contains(id) || isRetryCooldownActive(item, now)) {
+                        remaining.put(item);
+                        continue;
+                    }
+
+                    // 1. 过期淘汰：按单条 ttlMs 淘汰（报告默认 24h，哨兵默认 3h）
+                    if (isItemExpired(item, now)) {
                         logger.info("Dropping expired pending webhook notification: " + id);
                         continue;
                     }
@@ -574,6 +729,7 @@ public final class WeComSink implements NotificationBus.Sink {
     private static boolean postWithRetry(String webhookUrl, String jsonBody, int maxRetries) {
         for (int attempt = 1; attempt <= maxRetries; attempt++) {
             HttpURLConnection conn = null;
+            boolean requestBodyWritten = false;
             try {
                 URL url = new URL(webhookUrl);
                 conn = (HttpURLConnection) url.openConnection();
@@ -588,7 +744,9 @@ public final class WeComSink implements NotificationBus.Sink {
 
                 try (OutputStream os = conn.getOutputStream()) {
                     os.write(body);
+                    os.flush();
                 }
+                requestBodyWritten = true;
 
                 int code = conn.getResponseCode();
                 if (code == 200) {
@@ -598,7 +756,11 @@ public final class WeComSink implements NotificationBus.Sink {
                     logger.warn("WeCom HTTP " + code + " (attempt " + attempt + ")");
                 }
             } catch (Exception e) {
-                logger.warn("WeCom post error (attempt " + attempt + "/" + maxRetries + "): " + e.getMessage());
+                logger.warn("WeCom post error (attempt " + attempt + "/" + maxRetries
+                        + ", written=" + requestBodyWritten + "): " + e.getMessage());
+                if (shouldStopImmediateRetryAfterWrite(requestBodyWritten, e)) {
+                    return false;
+                }
             } finally {
                 if (conn != null) conn.disconnect();
             }
