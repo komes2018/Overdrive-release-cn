@@ -58,7 +58,7 @@ public class DirectPreviewRoutingAndCacheTest {
         String api = read("app/src/main/java/com/overdrive/app/server/SurveillanceApiHandler.java");
         assertTrue(api.contains("private static void sendPreviewBusy(OutputStream out, int cameraId)"));
         assertTrue(api.contains("HTTP/1.1 409 Conflict"));
-        assertTrue(api.contains("\"error\":\"held-by-pipeline\""));
+        assertTrue(api.contains("\\\"error\\\":\\\"held-by-pipeline\\\""));
         assertTrue(api.contains("shouldServePanoMosaicForDirectPreview("));
 
         String activity = read("app/src/main/java/com/overdrive/app/ui/MainActivity.kt");
