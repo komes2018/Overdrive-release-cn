@@ -491,7 +491,9 @@ public class SurveillanceIpcServer implements Runnable {
                     if (!com.overdrive.app.config.UnifiedConfigManager.setSurveillanceEnabled(true)) {
                         logger.warn("Failed to persist surveillanceEnabled=true via Telegram IPC");
                         response.put("success", false);
-                        response.put("error", "Failed to save the surveillance setting");
+                        response.put("error", Messages.getOrDefault(
+                                "errors.surv_save_failed",
+                                "Failed to save the surveillance setting"));
                         break;
                     }
                     if (!accOn) {
@@ -520,7 +522,9 @@ public class SurveillanceIpcServer implements Runnable {
                     if (!com.overdrive.app.config.UnifiedConfigManager.setSurveillanceEnabled(false)) {
                         logger.warn("Failed to persist surveillanceEnabled=false via Telegram IPC");
                         response.put("success", false);
-                        response.put("error", "Failed to save the surveillance setting");
+                        response.put("error", Messages.getOrDefault(
+                                "errors.surv_save_failed",
+                                "Failed to save the surveillance setting"));
                         break;
                     }
                     if (!accOn) {
@@ -533,7 +537,8 @@ public class SurveillanceIpcServer implements Runnable {
                     response.put("success", true);
                     response.put("enabled", false);
                     response.put("deferred", accOn);
-                    response.put("message", "Surveillance stopped");
+                    response.put("message", Messages.getOrDefault(
+                            "messages.surv_stopped", "Surveillance stopped"));
                     break;
                 }
                     
@@ -558,7 +563,9 @@ public class SurveillanceIpcServer implements Runnable {
                     if (!com.overdrive.app.config.UnifiedConfigManager.setSurveillanceEnabled(true)) {
                         logger.warn("Failed to persist surveillanceEnabled=true via app-UI IPC");
                         response.put("success", false);
-                        response.put("error", "Failed to save the surveillance setting");
+                        response.put("error", Messages.getOrDefault(
+                                "errors.surv_save_failed",
+                                "Failed to save the surveillance setting"));
                         break;
                     }
                     // OEM resolver: survSuppressed depends on master toggle.
@@ -579,7 +586,9 @@ public class SurveillanceIpcServer implements Runnable {
                     if (!com.overdrive.app.config.UnifiedConfigManager.setSurveillanceEnabled(false)) {
                         logger.warn("Failed to persist surveillanceEnabled=false via app-UI IPC");
                         response.put("success", false);
-                        response.put("error", "Failed to save the surveillance setting");
+                        response.put("error", Messages.getOrDefault(
+                                "errors.surv_save_failed",
+                                "Failed to save the surveillance setting"));
                         break;
                     }
                     if (!accOn) {
@@ -626,7 +635,8 @@ public class SurveillanceIpcServer implements Runnable {
                         break;
                     }
                     response.put("success", true);
-                    response.put("message", "Config updated");
+                    response.put("message", Messages.getOrDefault(
+                            "messages.ipc_config_updated", "Config updated"));
                     break;
                 }
 
@@ -721,7 +731,8 @@ public class SurveillanceIpcServer implements Runnable {
                     JSONObject bundle = request.optJSONObject("bundle");
                     if (bundle == null) {
                         response.put("success", false);
-                        response.put("error", "missing bundle");
+                        response.put("error", Messages.getOrDefault(
+                            "errors.ipc_missing_bundle", "missing bundle"));
                         break;
                     }
                     com.overdrive.app.config.ConfigBackupService.ApplyResult res;
@@ -793,7 +804,8 @@ public class SurveillanceIpcServer implements Runnable {
                         applyRoi(roiData);
                     }
                     response.put("success", true);
-                    response.put("message", "ROI updated");
+                    response.put("message", Messages.getOrDefault(
+                            "messages.ipc_roi_updated", "ROI updated"));
                     break;
                 
                 // ==================== SAFE LOCATION COMMANDS ====================
@@ -1995,7 +2007,7 @@ public class SurveillanceIpcServer implements Runnable {
         }
 
         response.put("success", true);
-        response.put("message", "ABRP config updated");
+        response.put("message", Messages.getOrDefault("messages.ipc_abrp_updated", "ABRP config updated"));
     }
 
     private void handleGetAbrpConfig(JSONObject response) throws Exception {
@@ -2044,7 +2056,7 @@ public class SurveillanceIpcServer implements Runnable {
         }
 
         response.put("success", true);
-        response.put("message", "ABRP token deleted");
+        response.put("message", Messages.getOrDefault("messages.ipc_abrp_deleted", "ABRP token deleted"));
     }
 
     // ==================== MQTT HANDLER METHODS ====================
@@ -2071,7 +2083,7 @@ public class SurveillanceIpcServer implements Runnable {
         if (added != null) {
             response.put("success", true);
             response.put("connection", added.toSafeJson());
-            response.put("message", "MQTT connection added");
+            response.put("message", Messages.getOrDefault("messages.ipc_mqtt_added", "MQTT connection added"));
         } else {
             response.put("success", false);
             response.put("error", Messages.get("errors.max_connections_reached", com.overdrive.app.mqtt.MqttConnectionStore.MAX_CONNECTIONS));
@@ -2095,7 +2107,7 @@ public class SurveillanceIpcServer implements Runnable {
         boolean updated = mqttManager.updateConnection(id, request);
         response.put("success", updated);
         if (updated) {
-            response.put("message", "MQTT connection updated");
+            response.put("message", Messages.getOrDefault("messages.ipc_mqtt_updated", "MQTT connection updated"));
         } else {
             response.put("error", Messages.get("errors.connection_not_found", id));
         }
@@ -2118,7 +2130,7 @@ public class SurveillanceIpcServer implements Runnable {
         boolean deleted = mqttManager.deleteConnection(id);
         response.put("success", deleted);
         if (deleted) {
-            response.put("message", "MQTT connection deleted");
+            response.put("message", Messages.getOrDefault("messages.ipc_mqtt_deleted", "MQTT connection deleted"));
         } else {
             response.put("error", Messages.get("errors.connection_not_found", id));
         }
@@ -2153,7 +2165,8 @@ public class SurveillanceIpcServer implements Runnable {
         android.content.Context ctx = CameraDaemon.getAppContext();
         if (ctx == null) {
             response.put("success", false);
-            response.put("error", "App context not ready");
+            response.put("error", Messages.getOrDefault(
+                    "errors.app_context_not_ready", "App context not ready"));
             return;
         }
 
@@ -2223,7 +2236,8 @@ public class SurveillanceIpcServer implements Runnable {
         try { updater.close(); } catch (Exception ignored) {}
         if (resultRef[0] == null) {
             response.put("success", false);
-            response.put("error", "Update check timed out");
+            response.put("error", Messages.getOrDefault(
+                    "errors.update_check_timeout", "Update check timed out"));
             return;
         }
         // Merge result fields into response
@@ -2249,7 +2263,8 @@ public class SurveillanceIpcServer implements Runnable {
         android.content.Context ctx = CameraDaemon.getAppContext();
         if (ctx == null) {
             response.put("success", false);
-            response.put("error", "App context not ready");
+            response.put("error", Messages.getOrDefault(
+                    "errors.app_context_not_ready", "App context not ready"));
             return;
         }
         com.overdrive.app.updater.AppUpdater updater =
@@ -2290,7 +2305,8 @@ public class SurveillanceIpcServer implements Runnable {
         try { updater.close(); } catch (Exception ignored) {}
         if (resultRef[0] == null) {
             response.put("success", false);
-            response.put("error", "Version list timed out");
+            response.put("error", Messages.getOrDefault(
+                    "errors.version_list_timeout", "Version list timed out"));
             return;
         }
         java.util.Iterator<String> keys = resultRef[0].keys();
@@ -2321,14 +2337,16 @@ public class SurveillanceIpcServer implements Runnable {
         // public mode any more than the HTTP twin lets a tunnel visitor do so).
         if (CameraDaemon.isPublicMode()) {
             response.put("success", false);
-            response.put("error", "Update disabled in public mode");
+            response.put("error", Messages.getOrDefault(
+                    "errors.update_public_mode", "Update disabled in public mode"));
             return;
         }
         String value = request.optString("channel", "");
         if (!com.overdrive.app.updater.AppUpdater.CHANNEL_ALPHA.equals(value)
                 && !com.overdrive.app.updater.AppUpdater.CHANNEL_BRAVEHEART.equals(value)) {
             response.put("success", false);
-            response.put("error", "Invalid update channel");
+            response.put("error", Messages.getOrDefault(
+                    "errors.update_invalid_channel", "Invalid update channel"));
             return;
         }
         boolean ok = com.overdrive.app.config.UnifiedConfigManager.setUpdateChannel(value);
@@ -2337,7 +2355,9 @@ public class SurveillanceIpcServer implements Runnable {
             com.overdrive.app.config.UnifiedConfigManager.forceReload();
             response.put("channel", value);
         } else {
-            response.put("error", "Could not save the update channel");
+            response.put("error", Messages.getOrDefault(
+                    "errors.update_channel_save_failed",
+                    "Could not save the update channel"));
         }
     }
 
@@ -2359,7 +2379,8 @@ public class SurveillanceIpcServer implements Runnable {
         android.content.Context ctx = CameraDaemon.getAppContext();
         if (ctx == null) {
             response.put("success", false);
-            response.put("error", "App context not ready");
+            response.put("error", Messages.getOrDefault(
+                    "errors.app_context_not_ready", "App context not ready"));
             return;
         }
 
@@ -2367,7 +2388,8 @@ public class SurveillanceIpcServer implements Runnable {
         // is already owner-paired but this keeps the policy uniform.
         if (CameraDaemon.isPublicMode()) {
             response.put("success", false);
-            response.put("error", "Update disabled in public mode");
+            response.put("error", Messages.getOrDefault(
+                    "errors.update_public_mode", "Update disabled in public mode"));
             return;
         }
 
@@ -2378,7 +2400,10 @@ public class SurveillanceIpcServer implements Runnable {
         // install, INSTALL_STALE_MS self-recovers).
         if (!com.overdrive.app.updater.AppUpdater.tryBeginInstall()) {
             response.put("success", false);
-            response.put("error", "Update already in progress");
+            response.put("code", "update_already_in_progress");
+            response.put("error", Messages.getOrDefault(
+                    "errors.update_already_in_progress",
+                    "Update already in progress"));
             return;
         }
 
@@ -2404,7 +2429,9 @@ public class SurveillanceIpcServer implements Runnable {
                 com.overdrive.app.updater.AppUpdater.endInstall();
                 try { updater.close(); } catch (Exception ignored) {}
                 response.put("success", false);
-                response.put("error", "Version is not on the active channel");
+                response.put("error", Messages.getOrDefault(
+                        "errors.update_inactive_channel",
+                        "Version is not on the active channel"));
                 return;
             }
             // Bound the alpha resolve so it can't run past the app's IPC read
@@ -2453,14 +2480,18 @@ public class SurveillanceIpcServer implements Runnable {
                 com.overdrive.app.updater.AppUpdater.endInstall();
                 try { updater.close(); } catch (Exception ignored) {}
                 response.put("success", false);
-                response.put("error", "Pre-install check failed: resolve timed out");
+                response.put("error", Messages.getOrDefault(
+                        "errors.update_preinstall_timeout",
+                        "Pre-install check failed: resolve timed out"));
                 return;
             }
             if (aErr[0] != null) {
                 com.overdrive.app.updater.AppUpdater.endInstall();
                 try { updater.close(); } catch (Exception ignored) {}
                 response.put("success", false);
-                response.put("error", "Pre-install check failed: " + aErr[0]);
+                response.put("error", Messages.getOrDefault(
+                        "errors.update_preinstall_fmt",
+                        "Pre-install check failed: {0}", aErr[0]));
                 return;
             }
             versionRef[0] = aResolved[0];
@@ -2495,14 +2526,17 @@ public class SurveillanceIpcServer implements Runnable {
                 com.overdrive.app.updater.AppUpdater.endInstall();
                 try { updater.close(); } catch (Exception ignored) {}
                 response.put("success", false);
-                response.put("error", "Pre-install check failed: " + err[0]);
+                response.put("error", Messages.getOrDefault(
+                        "errors.update_preinstall_fmt",
+                        "Pre-install check failed: {0}", err[0]));
                 return;
             }
             if (!available[0]) {
                 com.overdrive.app.updater.AppUpdater.endInstall();
                 try { updater.close(); } catch (Exception ignored) {}
                 response.put("success", false);
-                response.put("error", "No update available");
+                response.put("error", Messages.getOrDefault(
+                    "errors.update_no_available", "No update available"));
                 return;
             }
         }
@@ -2765,7 +2799,9 @@ public class SurveillanceIpcServer implements Runnable {
     private void handleUploadLog(JSONObject request, JSONObject response) throws Exception {
         if (!com.overdrive.app.logging.LogUploader.isUploadConfigured()) {
             response.put("success", false);
-            response.put("error", "Log upload is not available in this build");
+            response.put("error", Messages.getOrDefault(
+                    "errors.log_upload_unavailable",
+                    "Log upload is not available in this build"));
             return;
         }
         String daemon = request.optString("daemon", "").trim().toLowerCase(java.util.Locale.US);
@@ -2776,8 +2812,10 @@ public class SurveillanceIpcServer implements Runnable {
         String path = com.overdrive.app.logging.DaemonLogPaths.pathFor(daemon);
         if (path == null) {
             response.put("success", false);
-            response.put("error", "Unknown daemon. Try: "
-                    + com.overdrive.app.logging.DaemonLogPaths.keyList());
+            response.put("error", Messages.getOrDefault(
+                    "errors.log_unknown_daemon_fmt",
+                    "Unknown daemon. Try: {0}",
+                    com.overdrive.app.logging.DaemonLogPaths.keyList()));
             return;
         }
         String version = com.overdrive.app.updater.AppUpdater.getDisplayVersionFromFile();
@@ -2790,14 +2828,17 @@ public class SurveillanceIpcServer implements Runnable {
             response.put("sizeBytes", res.sizeBytes);
             response.put("expiresAt", res.expiresAt);
         } else {
-            response.put("error", res.error != null ? res.error : "upload failed");
+            response.put("error", res.error != null ? res.error
+                    : Messages.getOrDefault("errors.log_upload_failed", "upload failed"));
         }
     }
 
     private void handleUploadDiagnosticBundle(JSONObject request, JSONObject response) throws Exception {
         if (!com.overdrive.app.logging.LogUploader.isUploadConfigured()) {
             response.put("success", false);
-            response.put("error", "Log upload is not available in this build");
+            response.put("error", Messages.getOrDefault(
+                    "errors.log_upload_unavailable",
+                    "Log upload is not available in this build"));
             return;
         }
         String issue = request.optString("issue", "");
@@ -2813,7 +2854,8 @@ public class SurveillanceIpcServer implements Runnable {
             response.put("daemonCount", res.daemonCount);
             response.put("expiresAt", res.expiresAt);
         } else {
-            response.put("error", res.error != null ? res.error : "upload failed");
+            response.put("error", res.error != null ? res.error
+                    : Messages.getOrDefault("errors.log_upload_failed", "upload failed"));
         }
     }
 

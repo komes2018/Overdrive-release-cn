@@ -1579,9 +1579,14 @@ object HotspotManager {
     private fun friendlyName(mac: String): String {
         val parts = mac.split(":")
         return if (parts.size >= 2) {
-            "Device ${parts[parts.size - 2]}:${parts[parts.size - 1]}"
+            val suffix = "${parts[parts.size - 2]}:${parts[parts.size - 1]}"
+            com.overdrive.app.server.Messages.getOrDefault(
+                "messages.hotspot_device_fmt", "Device {0}", suffix
+            )
         } else {
-            "Device"
+            com.overdrive.app.server.Messages.getOrDefault(
+                "messages.hotspot_device", "Device"
+            )
         }
     }
 

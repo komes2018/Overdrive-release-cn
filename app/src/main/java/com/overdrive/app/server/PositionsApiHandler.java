@@ -267,8 +267,11 @@ public final class PositionsApiHandler {
         // (source="captured"). Freely-named entries are the separate user-created profiles.
         String[] ps = readProfileSlot(ctx, slot);   // [nickName, slotName]
         String profile = ps[0];
-        String slotName = (ps[1] != null) ? ps[1] : ("Posisjon " + slot);
-        String name = (profile != null ? profile : "default") + " - " + slotName;
+        String slotName = (ps[1] != null)
+                ? ps[1]
+                : Messages.getOrDefault("seatpos.default_slot_fmt", "Position {0}", slot);
+        String defaultProfile = Messages.getOrDefault("seatpos.default_profile", "default");
+        String name = (profile != null ? profile : defaultProfile) + " - " + slotName;
         long now = System.currentTimeMillis();
         // A captured entry mirrors the car, so it takes the ambient state too — the whole
         // point of storing it here is that the car's own slots carry geometry ONLY, so an

@@ -187,7 +187,9 @@ public final class GenAiIncidentPacks {
                 .put("filename", video.getName())
                 .put("recordingType", inferType(video.getName()))
                 .put("title", report.optString(
-                        "title", "OverDrive 事件证据报告"))
+                        "title", Messages.getOrDefault(
+                                "incident_pack.report_title",
+                                "OverDrive Incident Evidence Report")))
                 .put("video", json()
                         .put("sizeBytes", videoSize)
                         .put("mtimeMs", videoMtime)
@@ -217,7 +219,20 @@ public final class GenAiIncidentPacks {
             byte[] sourceBytes = jsonBytes(source);
             byte[] readmeBytes = humanReadableReport(
                     metadata, evidence, report, preview.bytes != null);
-            byte[] pdfBytes = pdfReport(readmeBytes);
+            final JSONObject pdfReportData =
+                    "evidence_only".equals(metadata.optString("reportMode", ""))
+                            ? Messages.withLocale("en", () -> {
+                                JSONObject generationObj = report.optJSONObject("generation");
+                                String reason = generationObj == null
+                                        ? "genai_unavailable"
+                                        : generationObj.optString("reason", "genai_unavailable");
+                                return fallbackReport(evidence, createdAt, reason);
+                            })
+                            : report;
+            byte[] pdfTextBytes = Messages.withLocale("en", () ->
+                    humanReadableReport(
+                            metadata, evidence, pdfReportData, preview.bytes != null));
+            byte[] pdfBytes = pdfReport(pdfTextBytes);
             byte[] metadataBytes = jsonBytes(metadata);
             byte[] evidenceBytes = jsonBytes(evidence);
             byte[] reportBytes = jsonBytes(report);
@@ -813,44 +828,58 @@ public final class GenAiIncidentPacks {
         }
 
         StringBuilder summary = new StringBuilder()
-                .append(capitalize(evidence.optString(
-                        "sourceType", "recording")))
-                .append(" recording");
+                .append(Messages.getOrDefault(
+                        "incident_pack.fallback_summary_head",
+                        "{0} recording",
+                        capitalize(evidence.optString("sourceType", "recording"))));
         long durationMs = evidence.optLong("durationMs", 0L);
         if (durationMs > 0L) {
             summary.append(" (")
                     .append(readableDuration(durationMs))
                     .append(')');
         }
-        summary.append(" logged ")
-                .append(eventCount)
-                .append(" local detection interval")
-                .append(eventCount == 1 ? "" : "s");
+        summary.append(Messages.getOrDefault(
+                "incident_pack.fallback_summary_events",
+                eventCount == 1
+                        ? " logged {0} local detection interval"
+                        : " logged {0} local detection intervals",
+                eventCount));
         if (!classes.isEmpty()) {
-            summary.append(" for ")
-                    .append(joinWords(classes));
+            summary.append(Messages.getOrDefault(
+                    "incident_pack.fallback_summary_for",
+                    " for {0}",
+                    joinWords(classes)));
         }
         if (!cameras.isEmpty()) {
-            summary.append(" on the ")
-                    .append(joinWords(cameras))
-                    .append(" camera")
-                    .append(cameras.size() == 1 ? "" : "s");
+            summary.append(Messages.getOrDefault(
+                    "incident_pack.fallback_summary_cams",
+                    cameras.size() == 1
+                            ? " on the {0} camera"
+                            : " on the {0} cameras",
+                    joinWords(cameras)));
         }
         if (place != null) {
             String location = approximatePlace(place);
             if (!location.isEmpty()) {
-                summary.append(" near ").append(location);
+                summary.append(Messages.getOrDefault(
+                        "incident_pack.fallback_summary_near",
+                        " near {0}",
+                        location));
             }
         }
         summary.append('.');
         if (peakConfidence >= 0D) {
-            summary.append(" Peak detector confidence was ")
-                    .append(percent(peakConfidence));
+            summary.append(Messages.getOrDefault(
+                    "incident_pack.fallback_summary_conf",
+                    " Peak detector confidence was {0}",
+                    percent(peakConfidence)));
             if (peakCount > 0) {
-                summary.append(", with up to ")
-                        .append(peakCount)
-                        .append(" simultaneous detection")
-                        .append(peakCount == 1 ? "" : "s");
+                summary.append(Messages.getOrDefault(
+                        "incident_pack.fallback_summary_simul",
+                        peakCount == 1
+                                ? ", with up to {0} simultaneous detection"
+                                : ", with up to {0} simultaneous detections",
+                        peakCount));
             }
             summary.append('.');
         }
@@ -860,20 +889,29 @@ public final class GenAiIncidentPacks {
             String proximity = clean(
                     stats.optString("peakProximity", ""), 24);
             if (!severity.isEmpty() || !proximity.isEmpty()) {
-                summary.append(" Local classification");
+                summary.append(Messages.getOrDefault(
+                        "incident_pack.fallback_summary_local_cls",
+                        " Local classification"));
                 if (!severity.isEmpty()) {
-                    summary.append(" was ").append(severity);
+                    summary.append(Messages.getOrDefault(
+                            "incident_pack.fallback_summary_was",
+                            " was {0}",
+                            severity));
                 }
                 if (!proximity.isEmpty()) {
-                    summary.append(" at ").append(proximity)
-                            .append(" proximity");
+                    summary.append(Messages.getOrDefault(
+                            "incident_pack.fallback_summary_at_prox",
+                            " at {0} proximity",
+                            proximity));
                 }
                 summary.append('.');
             }
         }
-        summary.append(" AI provider analysis was unavailable; ")
-                .append("this report was generated deterministically ")
-                .append("from on-vehicle evidence.");
+        summary.append(Messages.getOrDefault(
+                "incident_pack.fallback_summary_tail",
+                " AI provider analysis was unavailable; "
+                        + "this report was generated deterministically "
+                        + "from on-vehicle evidence."));
 
         JSONArray observations = new JSONArray();
         if (stats != null) {
@@ -885,17 +923,26 @@ public final class GenAiIncidentPacks {
                     stats.optLong("peakSeverityMs", 0L));
             if (!severity.isEmpty() || !proximity.isEmpty()) {
                 StringBuilder text = new StringBuilder(
-                        "The sidecar's peak classification");
+                        Messages.getOrDefault(
+                                "incident_pack.obs_sidecar_peak",
+                                "The sidecar's peak classification"));
                 if (!severity.isEmpty()) {
-                    text.append(" was ").append(severity);
+                    text.append(Messages.getOrDefault(
+                            "incident_pack.fallback_summary_was",
+                            " was {0}",
+                            severity));
                 }
                 if (peakMs > 0L) {
-                    text.append(" at ").append(
-                            readableOffset(peakMs));
+                    text.append(Messages.getOrDefault(
+                            "incident_pack.obs_at_time",
+                            " at {0}",
+                            readableOffset(peakMs)));
                 }
                 if (!proximity.isEmpty()) {
-                    text.append("; closest recorded proximity band was ")
-                            .append(proximity);
+                    text.append(Messages.getOrDefault(
+                            "incident_pack.obs_closest_prox",
+                            "; closest recorded proximity band was {0}",
+                            proximity));
                 }
                 observations.put(json()
                         .put("text", text.append('.').toString())
@@ -919,27 +966,36 @@ public final class GenAiIncidentPacks {
         }
         if (place != null && !approximatePlace(place).isEmpty()) {
             observations.put(json()
-                    .put("text", "Approximate recording location: "
-                            + approximatePlace(place)
-                            + ". Exact coordinates are intentionally omitted.")
+                    .put("text", Messages.getOrDefault(
+                            "incident_pack.obs_approx_loc",
+                            "Approximate recording location: {0}. Exact coordinates are intentionally omitted.",
+                            approximatePlace(place)))
                     .put("confidence", "high")
                     .put("evidenceRefs", new JSONArray()));
         }
 
         SafeJson body = json()
-                .put("title", "OverDrive 事件证据报告")
+                .put("title", Messages.getOrDefault(
+                        "incident_pack.report_title",
+                        "OverDrive Incident Evidence Report"))
                 .put("summary", summary.toString())
                 .put("observations", observations)
                 .put("unknowns", new JSONArray()
-                        .put("The sidecar cannot establish identity, intent, "
-                                + "ownership, or whether a person contacted "
-                                + "the vehicle.")
-                        .put("Proximity values are categorical app bands, "
-                                + "not measured physical distances.")
-                        .put("No video or image was interpreted by the AI "
-                                + "provider (" + clean(reason, 80)
-                                + "); review the included preview and source "
-                                + "video for visual context."));
+                        .put(Messages.getOrDefault(
+                                "incident_pack.unknown_identity",
+                                "The sidecar cannot establish identity, intent, "
+                                        + "ownership, or whether a person contacted "
+                                        + "the vehicle."))
+                        .put(Messages.getOrDefault(
+                                "incident_pack.unknown_proximity",
+                                "Proximity values are categorical app bands, "
+                                        + "not measured physical distances."))
+                        .put(Messages.getOrDefault(
+                                "incident_pack.unknown_no_media",
+                                "No video or image was interpreted by the AI "
+                                        + "provider ({0}); review the included preview "
+                                        + "and source video for visual context.",
+                                clean(reason, 80))));
         JSONArray timeline = new JSONArray();
         if (events != null) {
             for (int i = 0;
@@ -951,8 +1007,10 @@ public final class GenAiIncidentPacks {
                 timeline.put(json()
                         .put("atMs", Math.max(0L,
                                 event.optLong("startMs", 0L)))
-                        .put("label", capitalize(type)
-                                + " detection")
+                        .put("label", Messages.getOrDefault(
+                                "incident_pack.timeline_label_fmt",
+                                "{0} detection",
+                                capitalize(type)))
                         .put("observation", eventObservation(event))
                         .put("evidenceRefs", new JSONArray()
                                 .put(event.optString(
@@ -974,76 +1032,111 @@ public final class GenAiIncidentPacks {
         addJsonStrings(cameras, event.optJSONArray("cameras"));
         StringBuilder text = new StringBuilder();
         if (!cameras.isEmpty()) {
-            text.append(capitalize(joinWords(cameras))).append(" camera")
-                    .append(cameras.size() == 1 ? "" : "s")
-                    .append(" recorded ");
+            text.append(Messages.getOrDefault(
+                    "incident_pack.event_obs_cams",
+                    cameras.size() == 1
+                            ? "{0} camera recorded "
+                            : "{0} cameras recorded ",
+                    capitalize(joinWords(cameras))));
         } else {
-            text.append("The local detector recorded ");
+            text.append(Messages.getOrDefault(
+                    "incident_pack.event_obs_local",
+                    "The local detector recorded "));
         }
-        text.append(type).append(" activity through ")
-                .append(readableOffset(end))
-                .append(" (")
-                .append(readableDuration(end - start))
-                .append(')');
+        text.append(Messages.getOrDefault(
+                "incident_pack.event_obs_body",
+                "{0} activity through {1} ({2})",
+                type,
+                readableOffset(end),
+                readableDuration(end - start)));
         double confidence = event.optDouble("maxConf", -1D);
         if (confidence >= 0D) {
-            text.append("; peak detector confidence ")
-                    .append(percent(confidence));
+            text.append(Messages.getOrDefault(
+                    "incident_pack.obs_peak_conf",
+                    "; peak detector confidence {0}",
+                    percent(confidence)));
         }
         int maxCount = event.optInt("maxCount", 0);
         if (maxCount > 0) {
-            text.append("; up to ").append(maxCount)
-                    .append(" simultaneous detection")
-                    .append(maxCount == 1 ? "" : "s");
+            text.append(Messages.getOrDefault(
+                    "incident_pack.obs_up_to_simul",
+                    maxCount == 1
+                            ? "; up to {0} simultaneous detection"
+                            : "; up to {0} simultaneous detections",
+                    maxCount));
         }
         return text.append('.').toString();
     }
 
     private static String actorObservation(JSONObject actor) {
-        String label = capitalize(clean(
-                actor.optString("class", "actor"), 32)) + " track";
+        String label = Messages.getOrDefault(
+                "incident_pack.actor_track_fmt",
+                "{0} track",
+                capitalize(clean(actor.optString("class", "actor"), 32)));
         StringBuilder text = new StringBuilder(label);
         boolean hasFirst = actor.has("firstSeenMs");
         boolean hasLast = actor.has("lastSeenMs");
         if (hasFirst || hasLast) {
-            text.append(" was ");
             if (hasFirst) {
-                text.append("first seen at ")
-                        .append(readableOffset(Math.max(
-                                0L, actor.optLong("firstSeenMs", 0L))));
-                if (hasLast) text.append(" and ");
-            }
-            if (hasLast) {
-                text.append("last seen at ")
-                        .append(readableOffset(Math.max(
-                                0L, actor.optLong("lastSeenMs", 0L))));
+                text.append(Messages.getOrDefault(
+                        "incident_pack.actor_first_seen",
+                        " was first seen at {0}",
+                        readableOffset(Math.max(
+                                0L, actor.optLong("firstSeenMs", 0L)))));
+                if (hasLast) {
+                    text.append(Messages.getOrDefault(
+                            "incident_pack.actor_and_last_seen",
+                            " and last seen at {0}",
+                            readableOffset(Math.max(
+                                    0L, actor.optLong("lastSeenMs", 0L)))));
+                }
+            } else {
+                text.append(Messages.getOrDefault(
+                        "incident_pack.actor_last_seen_only",
+                        " was last seen at {0}",
+                        readableOffset(Math.max(
+                                0L, actor.optLong("lastSeenMs", 0L)))));
             }
         }
         double confidence = actor.optDouble(
                 "peakConfidence", -1D);
         if (confidence >= 0D) {
-            text.append("; peak detector confidence ")
-                    .append(percent(confidence));
+            text.append(Messages.getOrDefault(
+                    "incident_pack.obs_peak_conf",
+                    "; peak detector confidence {0}",
+                    percent(confidence)));
         }
         String proximity = clean(
                 actor.optString("peakProximity", ""), 24);
         if (!proximity.isEmpty()) {
-            text.append("; peak proximity ").append(proximity);
+            text.append(Messages.getOrDefault(
+                    "incident_pack.actor_peak_prox",
+                    "; peak proximity {0}",
+                    proximity));
         }
         String trend = clean(actor.optString("trend", ""), 24);
         if (!trend.isEmpty()) {
-            text.append("; proximity trend ")
-                    .append(trend.toLowerCase(Locale.US));
+            text.append(Messages.getOrDefault(
+                    "incident_pack.actor_trend",
+                    "; proximity trend {0}",
+                    trend.toLowerCase(Locale.US)));
         }
         if (actor.has("isStatic")) {
             text.append(actor.optBoolean("isStatic", false)
-                    ? "; classified as static"
-                    : "; classified as non-static");
+                    ? Messages.getOrDefault(
+                            "incident_pack.actor_static",
+                            "; classified as static")
+                    : Messages.getOrDefault(
+                            "incident_pack.actor_non_static",
+                            "; classified as non-static"));
         }
         String camera = clean(
                 actor.optString("peakCamera", ""), 24);
         if (!camera.isEmpty()) {
-            text.append("; peak camera ").append(camera);
+            text.append(Messages.getOrDefault(
+                    "incident_pack.actor_peak_camera",
+                    "; peak camera {0}",
+                    camera));
         }
         return text.append('.').toString();
     }
@@ -1633,63 +1726,100 @@ public final class GenAiIncidentPacks {
         JSONObject stats = evidence.optJSONObject("stats");
         JSONObject place = evidence.optJSONObject("approximatePlace");
         List<String> cameras = evidenceCameras(evidence);
-        text.append("OverDrive Incident Evidence Pack\n")
-                .append("================================\n\n")
+        text.append(Messages.getOrDefault(
+                        "incident_pack.pack_banner",
+                        "OverDrive Incident Evidence Pack"))
+                .append("\n================================\n\n")
                 .append(clean(report.optString(
-                        "title", "OverDrive Incident Evidence Report"), 120))
-                .append("\n\nSUMMARY\n-------\n")
+                        "title", Messages.getOrDefault(
+                                "incident_pack.report_title",
+                                "OverDrive Incident Evidence Report")), 120))
+                .append("\n\n")
+                .append(Messages.getOrDefault("incident_pack.sec_summary", "SUMMARY"))
+                .append("\n-------\n")
                 .append(clean(report.optString("summary", ""), 1200))
-                .append("\n\nRECORDING\n---------\n")
-                .append("Report generated: ")
-                .append(readableTime(metadata.optLong("createdAtMs", 0L)))
-                .append("\nRecording time: ")
-                .append(recordingTime(
-                        metadata.optString("filename", ""),
-                        video == null ? 0L
-                                : video.optLong("mtimeMs", 0L)))
-                .append("\nType: ")
-                .append(clean(metadata.optString(
-                        "recordingType", "unknown"), 40))
-                .append("\nFile: ")
-                .append(clean(metadata.optString("filename", ""), 240))
-                .append("\nVideo: media/recording.mp4 (when included)\n");
+                .append("\n\n")
+                .append(Messages.getOrDefault("incident_pack.sec_recording", "RECORDING"))
+                .append("\n---------\n")
+                .append(Messages.getOrDefault(
+                        "incident_pack.report_generated",
+                        "Report generated: {0}",
+                        readableTime(metadata.optLong("createdAtMs", 0L))))
+                .append('\n')
+                .append(Messages.getOrDefault(
+                        "incident_pack.recording_time",
+                        "Recording time: {0}",
+                        recordingTime(
+                                metadata.optString("filename", ""),
+                                video == null ? 0L : video.optLong("mtimeMs", 0L))))
+                .append('\n')
+                .append(Messages.getOrDefault(
+                        "incident_pack.type",
+                        "Type: {0}",
+                        clean(metadata.optString("recordingType", "unknown"), 40)))
+                .append('\n')
+                .append(Messages.getOrDefault(
+                        "incident_pack.file",
+                        "File: {0}",
+                        clean(metadata.optString("filename", ""), 240)))
+                .append('\n')
+                .append(Messages.getOrDefault(
+                        "incident_pack.video_line",
+                        "Video: media/recording.mp4 (when included)"))
+                .append('\n');
         long durationMs = evidence.optLong("durationMs", 0L);
         if (durationMs > 0L) {
-            text.append("Duration: ")
-                    .append(readableDuration(durationMs))
+            text.append(Messages.getOrDefault(
+                            "incident_pack.duration",
+                            "Duration: {0}",
+                            readableDuration(durationMs)))
                     .append('\n');
         }
         if (place != null && !approximatePlace(place).isEmpty()) {
-            text.append("Approximate location: ")
-                    .append(approximatePlace(place))
+            text.append(Messages.getOrDefault(
+                            "incident_pack.approx_location",
+                            "Approximate location: {0}",
+                            approximatePlace(place)))
                     .append('\n');
         }
         if (!cameras.isEmpty()) {
-            text.append("Cameras with detections: ")
-                    .append(joinWords(cameras))
+            text.append(Messages.getOrDefault(
+                            "incident_pack.cameras_with_detections",
+                            "Cameras with detections: {0}",
+                            joinWords(cameras)))
                     .append('\n');
         }
         if (previewIncluded) {
-            text.append("Representative frame: ")
-                    .append(ZIP_PREVIEW)
-                    .append(" (included in this pack)\n");
-        }
-        if (video != null) {
-            text.append("Size: ")
-                    .append(readableBytes(
-                            video.optLong("sizeBytes", 0L)))
-                    .append("\nSHA-256: ")
-                    .append(clean(video.optString("sha256", ""), 64))
+            text.append(Messages.getOrDefault(
+                            "incident_pack.representative_frame",
+                            "Representative frame: {0} (included in this pack)",
+                            ZIP_PREVIEW))
                     .append('\n');
         }
-        text.append("Pack ID: ")
-                .append(clean(metadata.optString("packId", ""), 40))
-                .append("\nReport mode: ")
-                .append(generation == null
-                        ? "evidence only"
-                        : clean(generation.optString(
-                                "mode", "evidence_only"), 40)
-                                .replace('_', ' '));
+        if (video != null) {
+            text.append(Messages.getOrDefault(
+                            "incident_pack.size",
+                            "Size: {0}",
+                            readableBytes(video.optLong("sizeBytes", 0L))))
+                    .append('\n')
+                    .append(Messages.getOrDefault(
+                            "incident_pack.sha256",
+                            "SHA-256: {0}",
+                            clean(video.optString("sha256", ""), 64)))
+                    .append('\n');
+        }
+        text.append(Messages.getOrDefault(
+                        "incident_pack.pack_id",
+                        "Pack ID: {0}",
+                        clean(metadata.optString("packId", ""), 40)))
+                .append('\n')
+                .append(Messages.getOrDefault(
+                        "incident_pack.report_mode",
+                        "Report mode: {0}",
+                        generation == null
+                                ? Messages.getOrDefault("incident_pack.evidence_only", "evidence only")
+                                : clean(generation.optString("mode", "evidence_only"), 40)
+                                        .replace('_', ' ')));
         if (generation != null
                 && !generation.optString("reason", "").isEmpty()) {
             text.append(" (")
@@ -1698,52 +1828,89 @@ public final class GenAiIncidentPacks {
                     .append(')');
         }
         if (stats != null) {
-            text.append("\n\nDETECTION SUMMARY\n-----------------\n")
-                    .append("Person intervals: ")
-                    .append(stats.optInt("person", 0))
-                    .append("\nVehicle intervals: ")
-                    .append(stats.optInt("car", 0))
-                    .append("\nBike intervals: ")
-                    .append(stats.optInt("bike", 0))
-                    .append("\nAnimal intervals: ")
-                    .append(stats.optInt("animal", 0));
+            text.append("\n\n")
+                    .append(Messages.getOrDefault(
+                            "incident_pack.sec_detection_summary",
+                            "DETECTION SUMMARY"))
+                    .append("\n-----------------\n")
+                    .append(Messages.getOrDefault(
+                            "incident_pack.person_intervals",
+                            "Person intervals: {0}",
+                            stats.optInt("person", 0)))
+                    .append('\n')
+                    .append(Messages.getOrDefault(
+                            "incident_pack.vehicle_intervals",
+                            "Vehicle intervals: {0}",
+                            stats.optInt("car", 0)))
+                    .append('\n')
+                    .append(Messages.getOrDefault(
+                            "incident_pack.bike_intervals",
+                            "Bike intervals: {0}",
+                            stats.optInt("bike", 0)))
+                    .append('\n')
+                    .append(Messages.getOrDefault(
+                            "incident_pack.animal_intervals",
+                            "Animal intervals: {0}",
+                            stats.optInt("animal", 0)));
             String severity = clean(
                     stats.optString("peakSeverity", ""), 24);
             String proximity = clean(
                     stats.optString("peakProximity", ""), 24);
             if (!severity.isEmpty()) {
-                text.append("\nPeak severity: ").append(severity);
+                text.append('\n').append(Messages.getOrDefault(
+                        "incident_pack.peak_severity",
+                        "Peak severity: {0}",
+                        severity));
             }
             if (!proximity.isEmpty()) {
-                text.append("\nPeak proximity band: ")
-                        .append(proximity);
+                text.append('\n').append(Messages.getOrDefault(
+                        "incident_pack.peak_proximity",
+                        "Peak proximity band: {0}",
+                        proximity));
             }
             if (stats.has("peakSeverityMs")) {
-                text.append("\nPeak time: ")
-                        .append(readableOffset(Math.max(
-                                0L, stats.optLong(
-                                        "peakSeverityMs", 0L))));
+                text.append('\n').append(Messages.getOrDefault(
+                        "incident_pack.peak_time",
+                        "Peak time: {0}",
+                        readableOffset(Math.max(
+                                0L, stats.optLong("peakSeverityMs", 0L)))));
             }
         }
-        text.append("\n\nTIMELINE\n--------\n");
+        text.append("\n\n")
+                .append(Messages.getOrDefault("incident_pack.sec_timeline", "TIMELINE"))
+                .append("\n--------\n");
         appendTimeline(text, report.optJSONArray("timeline"));
-        text.append("\nOBSERVATIONS\n------------\n");
+        text.append('\n')
+                .append(Messages.getOrDefault("incident_pack.sec_observations", "OBSERVATIONS"))
+                .append("\n------------\n");
         appendObservations(text, report.optJSONArray("observations"));
-        text.append("\nUNKNOWNS\n--------\n");
+        text.append('\n')
+                .append(Messages.getOrDefault("incident_pack.sec_unknowns", "UNKNOWNS"))
+                .append("\n--------\n");
         appendStrings(text, report.optJSONArray("unknowns"));
-        text.append("\nLIMITATIONS\n-----------\n");
+        text.append('\n')
+                .append(Messages.getOrDefault("incident_pack.sec_limitations", "LIMITATIONS"))
+                .append("\n-----------\n");
         appendStrings(text, report.optJSONArray("limitations"));
-        text.append("\nINTEGRITY\n---------\n")
-                .append("See manifest.json for per-file SHA-256 hashes and ")
-                .append("manifest.sha256 for the manifest hash.\n");
+        text.append('\n')
+                .append(Messages.getOrDefault("incident_pack.sec_integrity", "INTEGRITY"))
+                .append("\n---------\n")
+                .append(Messages.getOrDefault(
+                        "incident_pack.integrity_note",
+                        "See manifest.json for per-file SHA-256 hashes and "
+                                + "manifest.sha256 for the manifest hash."))
+                .append('\n');
         return text.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     private static void appendTimeline(
             StringBuilder text, JSONArray items) {
         if (items == null || items.length() == 0) {
-            text.append("- No structured timeline events were available. ")
-                    .append("Review media/recording.mp4.\n");
+            text.append(Messages.getOrDefault(
+                            "incident_pack.no_timeline",
+                            "- No structured timeline events were available. "
+                                    + "Review media/recording.mp4."))
+                    .append('\n');
             return;
         }
         for (int i = 0; i < items.length(); i++) {
@@ -1752,7 +1919,9 @@ public final class GenAiIncidentPacks {
             text.append("- ")
                     .append(readableOffset(item.optLong("atMs", 0L)))
                     .append(" · ")
-                    .append(clean(item.optString("label", "Event"), 120))
+                    .append(clean(item.optString(
+                            "label",
+                            Messages.getOrDefault("incident_pack.default_event_label", "Event")), 120))
                     .append(": ")
                     .append(clean(item.optString("observation", ""), 500))
                     .append(refs(item.optJSONArray("evidenceRefs")))
@@ -1763,7 +1932,10 @@ public final class GenAiIncidentPacks {
     private static void appendObservations(
             StringBuilder text, JSONArray items) {
         if (items == null || items.length() == 0) {
-            text.append("- No validated observations were available.\n");
+            text.append(Messages.getOrDefault(
+                            "incident_pack.no_observations",
+                            "- No validated observations were available."))
+                    .append('\n');
             return;
         }
         for (int i = 0; i < items.length(); i++) {
@@ -1783,7 +1955,10 @@ public final class GenAiIncidentPacks {
     private static void appendStrings(
             StringBuilder text, JSONArray items) {
         if (items == null || items.length() == 0) {
-            text.append("- None recorded.\n");
+            text.append(Messages.getOrDefault(
+                            "incident_pack.none_recorded",
+                            "- None recorded."))
+                    .append('\n');
             return;
         }
         for (int i = 0; i < items.length(); i++) {
@@ -1868,11 +2043,13 @@ public final class GenAiIncidentPacks {
                     Locale.US, "%.1f KB",
                     safe / 1_000D);
         }
-        return safe + " bytes";
+        return Messages.getOrDefault("incident_pack.bytes_fmt", "{0} bytes", safe);
     }
 
     private static String readableTime(long timestampMs) {
-        if (timestampMs <= 0L) return "Unknown";
+        if (timestampMs <= 0L) {
+            return Messages.getOrDefault("incident_pack.unknown_time", "Unknown");
+        }
         return java.text.DateFormat.getDateTimeInstance(
                         java.text.DateFormat.MEDIUM,
                         java.text.DateFormat.MEDIUM)

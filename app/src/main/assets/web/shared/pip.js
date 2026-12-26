@@ -73,11 +73,11 @@ BYD.pip = {
                 <div class="decoder-badge" id="pipDecoderBadge"></div>
             </div>
             <div class="pip-footer">
-                <button class="pip-cam-btn" id="pip_vm4" onclick="BYD.pip.setView(4)" title="${BYD.i18n.t('pip.title_left_camera')}">L</button>
-                <button class="pip-cam-btn" id="pip_vm1" onclick="BYD.pip.setView(1)" title="${BYD.i18n.t('pip.title_front_camera')}">F</button>
-                <button class="pip-cam-btn" id="pip_vm0" onclick="BYD.pip.setView(0)" title="${BYD.i18n.t('pip.title_all_cameras')}">ALL</button>
-                <button class="pip-cam-btn" id="pip_vm3" onclick="BYD.pip.setView(3)" title="${BYD.i18n.t('pip.title_rear_camera')}">R</button>
-                <button class="pip-cam-btn" id="pip_vm2" onclick="BYD.pip.setView(2)" title="${BYD.i18n.t('pip.title_right_camera')}">RT</button>
+                <button class="pip-cam-btn" id="pip_vm4" onclick="BYD.pip.setView(4)" data-i18n="pip.btn_left" data-i18n-attr="title:pip.title_left_camera" title="${BYD.i18n.t('pip.title_left_camera') || '左侧摄像头'}">${BYD.i18n.t('pip.btn_left') || '左'}</button>
+                <button class="pip-cam-btn" id="pip_vm1" onclick="BYD.pip.setView(1)" data-i18n="pip.btn_front" data-i18n-attr="title:pip.title_front_camera" title="${BYD.i18n.t('pip.title_front_camera') || '前视摄像头'}">${BYD.i18n.t('pip.btn_front') || '前'}</button>
+                <button class="pip-cam-btn" id="pip_vm0" onclick="BYD.pip.setView(0)" data-i18n="pip.btn_all" data-i18n-attr="title:pip.title_all_cameras" title="${BYD.i18n.t('pip.title_all_cameras') || '所有摄像头'}">${BYD.i18n.t('pip.btn_all') || '全'}</button>
+                <button class="pip-cam-btn" id="pip_vm3" onclick="BYD.pip.setView(3)" data-i18n="pip.btn_rear" data-i18n-attr="title:pip.title_rear_camera" title="${BYD.i18n.t('pip.title_rear_camera') || '后视摄像头'}">${BYD.i18n.t('pip.btn_rear') || '后'}</button>
+                <button class="pip-cam-btn" id="pip_vm2" onclick="BYD.pip.setView(2)" data-i18n="pip.btn_right" data-i18n-attr="title:pip.title_right_camera" title="${BYD.i18n.t('pip.title_right_camera') || '右侧摄像头'}">${BYD.i18n.t('pip.btn_right') || '右'}</button>
             </div>
         </div>`;
         

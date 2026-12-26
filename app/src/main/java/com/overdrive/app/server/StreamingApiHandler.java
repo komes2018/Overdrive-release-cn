@@ -920,7 +920,7 @@ public class StreamingApiHandler {
                 startCamViewArmRetry(mode, target, autoHide, showSession);
                 JSONObject pending = new JSONObject();
                 pending.put("success", false); pending.put("starting", true);
-                pending.put("error", "Pipeline starting — retrying");
+                pending.put("error", Messages.getOrDefault("errors.stream_pipeline_starting_retry", "Pipeline starting — retrying"));
                 pending.put("errorCode", "pano_starting");
                 pending.put("retrying", true);
                 HttpResponse.sendJson(out, pending.toString());
@@ -940,7 +940,7 @@ public class StreamingApiHandler {
                 startCamViewArmRetry(mode, target, autoHide, showSession);
                 JSONObject pending = new JSONObject();
                 pending.put("success", false); pending.put("starting", true);
-                pending.put("error", "Camera-view lane arming — retrying");
+                pending.put("error", Messages.getOrDefault("errors.stream_camera_arming_retry", "Camera-view lane arming — retrying"));
                 pending.put("errorCode", "camview_starting");
                 // Tell callers a retry is already running so they don't need to poll.
                 pending.put("retrying", true);
@@ -955,7 +955,7 @@ public class StreamingApiHandler {
                 JSONObject sup = new JSONObject();
                 sup.put("success", false);
                 sup.put("superseded", true);
-                sup.put("error", "Request superseded by a newer show or hide");
+                sup.put("error", Messages.getOrDefault("errors.stream_superseded", "Request superseded by a newer show or hide"));
                 HttpResponse.sendJson(out, sup.toString());
                 return true;
             }
@@ -1526,8 +1526,10 @@ public class StreamingApiHandler {
         if (!pushFailed.isEmpty()) {
             response.put("persisted", true);
             response.put("pushFailed", new JSONArray(pushFailed));
-            response.put("error", "saved, but could not apply live: "
-                + String.join(", ", pushFailed));
+            response.put("error", Messages.getOrDefault(
+                    "errors.stream_saved_apply_failed_fmt",
+                    "saved, but could not apply live: {0}",
+                    String.join(", ", pushFailed)));
         }
         HttpResponse.sendJson(out, response.toString());
     }
@@ -1547,7 +1549,7 @@ public class StreamingApiHandler {
             JSONObject pending = new JSONObject();
             pending.put("success", false);
             pending.put("starting", true);
-            pending.put("error", "Pipeline starting — try again in a few seconds");
+            pending.put("error", Messages.getOrDefault("errors.stream_pipeline_starting", "Pipeline starting — try again in a few seconds"));
             pending.put("errorCode", "pano_starting");
             HttpResponse.sendJson(out, pending.toString());
             return;
@@ -1572,7 +1574,7 @@ public class StreamingApiHandler {
                 JSONObject pending = new JSONObject();
                 pending.put("success", false);
                 pending.put("starting", true);
-                pending.put("error", "Blind-spot lane arming — try again in a few seconds");
+                pending.put("error", Messages.getOrDefault("errors.stream_blindspot_arming", "Blind-spot lane arming — try again in a few seconds"));
                 pending.put("errorCode", "bs_starting");
                 HttpResponse.sendJson(out, pending.toString());
                 return;
@@ -1906,7 +1908,7 @@ public class StreamingApiHandler {
             pending.put("success", false);
             pending.put("starting", true);
             pending.put("view", mode);
-            pending.put("error", "Blind-spot lane not yet armed — try again in a few seconds");
+            pending.put("error", Messages.getOrDefault("errors.stream_blindspot_not_armed", "Blind-spot lane not yet armed — try again in a few seconds"));
             pending.put("errorCode", "bs_starting");
             HttpResponse.sendJson(out, pending.toString());
             return;
@@ -2026,7 +2028,7 @@ public class StreamingApiHandler {
             JSONObject pending = new JSONObject();
             pending.put("success", false);
             pending.put("starting", true);
-            pending.put("error", "Pipeline starting — try again in a few seconds");
+            pending.put("error", Messages.getOrDefault("errors.stream_pipeline_starting", "Pipeline starting — try again in a few seconds"));
             pending.put("errorCode", "pano_starting");
             pending.put("dilink5", diLink5);
             HttpResponse.sendJson(out, pending.toString());
@@ -2290,7 +2292,7 @@ public class StreamingApiHandler {
             pending.put("success", false);
             pending.put("viewMode", viewMode);
             pending.put("starting", true);
-            pending.put("error", "Pipeline starting — try again in a few seconds");
+            pending.put("error", Messages.getOrDefault("errors.stream_pipeline_starting", "Pipeline starting — try again in a few seconds"));
             pending.put("errorCode", "pano_starting");
             HttpResponse.sendJson(out, pending.toString());
             return;
@@ -2463,7 +2465,7 @@ public class StreamingApiHandler {
             pending.put("viewMode", 6);
             pending.put("starting", true);
             pending.put("errorCode", "pano_starting");
-            pending.put("error", "Pipeline starting — try again in a few seconds");
+            pending.put("error", Messages.getOrDefault("errors.stream_pipeline_starting", "Pipeline starting — try again in a few seconds"));
             HttpResponse.sendJson(out, pending.toString());
             return;
         }
@@ -2491,7 +2493,7 @@ public class StreamingApiHandler {
             pending.put("viewMode", 6);
             pending.put("starting", true);
             pending.put("errorCode", "stream_starting");
-            pending.put("error", "Streaming starting — try again in a few seconds");
+            pending.put("error", Messages.getOrDefault("errors.stream_starting", "Streaming starting — try again in a few seconds"));
             HttpResponse.sendJson(out, pending.toString());
             return;
         }
@@ -2558,7 +2560,7 @@ public class StreamingApiHandler {
             pending.put("viewMode", 6);
             pending.put("starting", true);
             pending.put("errorCode", "oem_starting");
-            pending.put("error", "OEM Dashcam starting — try again in a few seconds");
+            pending.put("error", Messages.getOrDefault("errors.stream_oem_starting", "OEM Dashcam starting — try again in a few seconds"));
             HttpResponse.sendJson(out, pending.toString());
             return;
         }
@@ -2636,7 +2638,7 @@ public class StreamingApiHandler {
             err.put("success", false);
             err.put("viewMode", 6);
             err.put("errorCode", "oem_disabled");
-            err.put("error", "OEM Dashcam disabled on this vehicle");
+            err.put("error", Messages.getOrDefault("errors.stream_oem_disabled", "OEM Dashcam disabled on this vehicle"));
             HttpResponse.sendJson(out, err.toString());
             return true;
         }
@@ -2654,7 +2656,7 @@ public class StreamingApiHandler {
                     err.put("success", false);
                     err.put("viewMode", 6);
                     err.put("errorCode", "oem_unsupported");
-                    err.put("error", "OEM Dashcam unavailable: " + reason);
+                    err.put("error", Messages.getOrDefault("errors.stream_oem_unavailable_fmt", "OEM Dashcam unavailable: {0}", reason));
                     HttpResponse.sendJson(out, err.toString());
                     return true;
                 }

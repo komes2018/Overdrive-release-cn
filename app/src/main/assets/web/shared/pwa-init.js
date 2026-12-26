@@ -224,6 +224,11 @@
             if (m) return m[1].trim();
             return 'Android';
         }
+        var tr = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('notif.default_browser_label') : null;
+        if (tr && tr !== 'notif.default_browser_label') return tr;
+        var docLang = String((document.documentElement && document.documentElement.lang) || navigator.language || '').toLowerCase();
+        if (docLang.indexOf('zh-tw') === 0 || docLang.indexOf('zh-hk') === 0 || docLang.indexOf('zh-hant') === 0) return '瀏覽器';
+        if (docLang.indexOf('zh') === 0) return '浏览器';
         return 'Browser';
     }
 

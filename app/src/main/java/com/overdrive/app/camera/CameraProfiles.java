@@ -162,7 +162,8 @@ public final class CameraProfiles {
         JSONArray out = new JSONArray();
         JSONObject autoOption = new JSONObject();
         putSafely(autoOption, "id", PROFILE_AUTO);
-        putSafely(autoOption, "label", "Auto detect");
+        putSafely(autoOption, "label", com.overdrive.app.server.Messages.getOrDefault(
+                "camera.profile_auto", "Auto detect"));
         out.put(autoOption);
         for (Map.Entry<String, CameraProfile> entry : PROFILES.entrySet()) {
             out.put(entry.getValue().toJson());

@@ -69,7 +69,8 @@ public final class MessageOverlayController {
     public static DisplayResult showToastAcknowledged(
             String message, String duration, String position, String severity) {
         if (message == null || message.trim().isEmpty()) {
-            return DisplayResult.failed("Message is required");
+            return DisplayResult.failed(com.overdrive.app.server.Messages.getOrDefault(
+                    "comm.overlay_msg_required", "Message is required"));
         }
         return dispatchAcknowledged(ackArgs ->
                 toastCommand(message, duration, position, severity, ackArgs));
@@ -97,7 +98,8 @@ public final class MessageOverlayController {
             String severity, int timeoutSec) {
         if ((title == null || title.trim().isEmpty())
                 && (message == null || message.trim().isEmpty())) {
-            return DisplayResult.failed("Message is required");
+            return DisplayResult.failed(com.overdrive.app.server.Messages.getOrDefault(
+                    "comm.overlay_msg_required", "Message is required"));
         }
         return dispatchAcknowledged(ackArgs ->
                 dialogCommand(title, message, button, severity, timeoutSec, ackArgs));
@@ -136,21 +138,30 @@ public final class MessageOverlayController {
                 String reason = input.readUTF();
                 if (!token.equals(receivedToken)) {
                     return DisplayResult.failed(
-                            "Message acknowledgement was rejected");
+                            com.overdrive.app.server.Messages.getOrDefault(
+                                    "comm.overlay_ack_rejected",
+                                    "Message acknowledgement was rejected"));
                 }
                 return "DISPLAYED".equals(status)
                         ? DisplayResult.displayed()
                         : DisplayResult.failed(
                                 reason == null || reason.trim().isEmpty()
-                                        ? "The car could not display the message"
+                                        ? com.overdrive.app.server.Messages.getOrDefault(
+                                                "comm.overlay_display_failed",
+                                                "The car could not display the message")
                                         : reason);
             } catch (SocketTimeoutException timeout) {
                 return DisplayResult.failed(
-                        "The car did not acknowledge the message");
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "comm.overlay_no_ack",
+                                "The car did not acknowledge the message"));
             }
         } catch (Throwable error) {
             logger.warn("Message acknowledgement failed: " + error.getMessage());
-            return DisplayResult.failed("The car message service is unavailable");
+            return DisplayResult.failed(
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.overlay_unavailable",
+                            "The car message service is unavailable"));
         }
     }
 

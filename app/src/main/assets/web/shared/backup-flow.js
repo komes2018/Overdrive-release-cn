@@ -104,7 +104,7 @@
             '<h3 class="about-subhead" data-i18n="backup.section_title">' + escapeHtml(t('backup.section_title', '备份与恢复')) + '</h3>' +
             '<p class="about-section-sub" data-i18n="backup.section_sub">' +
                 escapeHtml(t('backup.section_sub',
-                    'Save your Overdrive settings to a file, or restore them on this same head unit. The file includes your credentials — keep it private.')) +
+                    '将 OverDrive 设置导出为文件，或在本车机上恢复。该文件包含你的凭据，请妥善保密。')) +
             '</p>' +
             '<div class="support-tier-list">' +
               '<button type="button" class="tier-card" id="bkExport">' +
@@ -135,7 +135,7 @@
                 '<b data-i18n="backup.trips_opt_title">' + escapeHtml(t('backup.trips_opt_title', '包含历史行程记录')) + '</b>' +
                 '<span data-i18n="backup.trips_opt_desc">' +
                   escapeHtml(t('backup.trips_opt_desc',
-                    'Adds your trip stats (distance, energy, cost, scores, start/end locations) to the export. Detailed per-trip telemetry is not included. The file will contain your location history — keep it private.')) +
+                    '将行程统计（里程、能耗、费用、评分、起终点位置）加入导出文件，不包含逐秒详细遥测。文件将包含你的位置历史，请妥善保密。')) +
                 '</span>' +
               '</span>' +
             '</label>' +

@@ -26,7 +26,10 @@ public class UpdateDialog {
         // currentVersion (getDisplayVersion) and newVersion (extractVersion) are
         // already self-prefixed labels like "alpha-v26.1" / "v26.1" — do NOT add
         // another "v" or it reads "valpha-v26.1".
-        ((TextView) view.findViewById(R.id.updateCurrentVersion)).setText(currentVersion);
+        String shownCurrent = AppUpdater.DISPLAY_VERSION_FALLBACK.equals(currentVersion)
+                ? context.getString(R.string.version_manually_installed)
+                : currentVersion;
+        ((TextView) view.findViewById(R.id.updateCurrentVersion)).setText(shownCurrent);
         ((TextView) view.findViewById(R.id.updateNewVersion)).setText(newVersion);
 
         TextView notes = view.findViewById(R.id.updateReleaseNotes);
@@ -211,7 +214,7 @@ public class UpdateDialog {
 
         /** Animate progress bar to target percentage with raw status text. */
         public void setStep(String status, int targetPercent) {
-            statusText.setText(status);
+            statusText.setText(localizeStatus(context, status));
             percentText.setText(targetPercent + "%");
             animateTo(targetPercent);
         }
@@ -241,7 +244,7 @@ public class UpdateDialog {
         }
 
         public void setStatus(String status) {
-            statusText.setText(status);
+            statusText.setText(localizeStatus(context, status));
         }
 
         public void setProgress(int percent) {
@@ -250,7 +253,7 @@ public class UpdateDialog {
         }
 
         public void setIndeterminate(String status) {
-            statusText.setText(status);
+            statusText.setText(localizeStatus(context, status));
             setIcon(R.drawable.ic_arrow_down, false);
             // Switch the bar to the M3 indeterminate sweep so a download with no
             // Content-Length (CDN/proxy strips it) reads as "working" instead of
@@ -270,12 +273,87 @@ public class UpdateDialog {
         }
 
         public void showError(String error) {
-            statusText.setText(error);
+            statusText.setText(localizeError(context, error));
             setIcon(R.drawable.ic_error, true);
             percentText.setText("");
             progressBar.setProgress(0);
             dialog.setCancelable(true);
             dialog.setButton(AlertDialog.BUTTON_POSITIVE, context.getString(android.R.string.ok), (d, w) -> d.dismiss());
+        }
+
+        private static String localizeStatus(Context ctx, String status) {
+            if (status == null || status.isEmpty()) return "";
+            if (status.contains("Downloading update")) {
+                return ctx.getString(R.string.update_status_downloading_update);
+            }
+            if (status.contains("Downloading launcher")) {
+                return ctx.getString(R.string.update_status_downloading_launcher);
+            }
+            if (status.contains("Verifying download")) {
+                return ctx.getString(R.string.update_status_verifying_download);
+            }
+            if (status.contains("Stopping daemons & installing")) {
+                return ctx.getString(R.string.update_status_stopping_and_installing);
+            }
+            if (status.contains("Stopping daemons")) {
+                return ctx.getString(R.string.update_status_stopping_daemons);
+            }
+            if (status.contains("Update installed")) {
+                return ctx.getString(R.string.update_status_installed_restarting);
+            }
+            if ("Installing...".equalsIgnoreCase(status.trim())) {
+                return ctx.getString(R.string.update_status_installing);
+            }
+            return status;
+        }
+
+        private static String localizeError(Context ctx, String error) {
+            if (error == null || error.isEmpty()) return ctx.getString(R.string.errors_network);
+            if ("No channel configured".equalsIgnoreCase(error)) {
+                return ctx.getString(R.string.update_err_no_channel);
+            }
+            if ("No version in release".equalsIgnoreCase(error)) {
+                return ctx.getString(R.string.update_err_no_version);
+            }
+            if (error.contains("Update disabled in public mode")) {
+                return ctx.getString(R.string.update_err_public_mode);
+            }
+            if (error.contains("Another install is already in progress")
+                    || error.contains("Update already in progress")) {
+                return ctx.getString(R.string.update_err_already_in_progress);
+            }
+            if ("No update available".equalsIgnoreCase(error)) {
+                return ctx.getString(R.string.update_err_no_update);
+            }
+            if ("Update check timed out".equalsIgnoreCase(error)) {
+                return ctx.getString(R.string.update_err_check_timeout);
+            }
+            if (error.startsWith("Pre-install check failed:")) {
+                String detail = error.substring("Pre-install check failed:".length()).trim();
+                return ctx.getString(R.string.update_err_preinstall_fmt, detail);
+            }
+            if (error.startsWith("Install failed:")) {
+                String detail = error.substring("Install failed:".length()).trim();
+                return ctx.getString(R.string.update_err_install_failed_fmt, detail);
+            }
+            if ("Install failed".equalsIgnoreCase(error)) {
+                return ctx.getString(R.string.update_err_install_failed);
+            }
+            if (error.startsWith("Install crashed")) {
+                String detail = error.contains(":") ? error.substring(error.indexOf(':') + 1).trim() : "";
+                return detail.isEmpty()
+                        ? ctx.getString(R.string.update_err_install_crashed)
+                        : ctx.getString(R.string.update_err_install_crashed_fmt, detail);
+            }
+            if (error.startsWith("Execution failed:")) {
+                String detail = error.substring("Execution failed:".length()).trim();
+                return ctx.getString(R.string.update_err_exec_failed_fmt, detail);
+            }
+            if (error.startsWith("Script execution failed:")) {
+                String detail = error.substring("Script execution failed:".length()).trim();
+                return ctx.getString(R.string.update_err_exec_failed_fmt, detail);
+            }
+            return error;
         }
     }
 }

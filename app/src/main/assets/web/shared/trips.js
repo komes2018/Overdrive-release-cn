@@ -453,7 +453,12 @@ const TRIPS = {
         const rateInput = document.getElementById('rateInput');
         const currSelect = document.getElementById('currencySelect');
         if (rateInput && this.electricityRate > 0) rateInput.value = this.electricityRate;
-        if (currSelect) currSelect.value = this.currency;
+        if (currSelect) {
+            currSelect.value = this.currency;
+            if (window.BYD && typeof BYD.localizeCurrencySelect === 'function') {
+                BYD.localizeCurrencySelect(currSelect);
+            }
+        }
         // PHEV — server probe drives row visibility. Tank input is
         // shown in user's chosen unit; we convert L↔gal at the I/O
         // boundary so internal storage stays in litres.
@@ -609,7 +614,18 @@ const TRIPS = {
                 && window.BYD && BYD.i18n && typeof BYD.i18n.onChange === 'function') {
             this._rateNoteI18nHooked = true;
             const self = this;
-            BYD.i18n.onChange(function () { self.applyRateSourceNote(); });
+            BYD.i18n.onChange(function () {
+                if (window.BYD && typeof BYD.localizeCurrencySelect === 'function') {
+                    BYD.localizeCurrencySelect(document.getElementById('currencySelect'));
+                }
+                self.applyRateSourceNote();
+                if (typeof self.updateCurrencyIcons === 'function') self.updateCurrencyIcons();
+                if (typeof self.updatePeriodSummary === 'function') self.updatePeriodSummary();
+                if (typeof self.updateCostHero === 'function') self.updateCostHero();
+                if (self.trips && self.trips.length > 0 && typeof self.renderTripList === 'function') {
+                    self.renderTripList(self.trips);
+                }
+            });
         }
 
         const tRC = (k, fb, vars) => {
@@ -621,7 +637,7 @@ const TRIPS = {
         };
 
         if (this.lastChargeRate > 0) {
-            const cur = this.lastChargeCurrency || this.currency || '$';
+            const cur = this.displayCurrency(this.lastChargeCurrency);
             const rate = cur + this.lastChargeRate.toFixed(2);
             const label = this.lastChargeTariffLabel;
             txt.textContent = label
@@ -833,9 +849,23 @@ const TRIPS = {
         }
     },
 
+    displayCurrency(raw) {
+        var sym = (raw != null && raw !== '') ? raw : (this.currency || '$');
+        if (window.BYD && typeof BYD.formatCurrency === 'function') {
+            return BYD.formatCurrency(sym);
+        }
+        var lang = (window.BYD && BYD.i18n && BYD.i18n.getLang)
+            ? String(BYD.i18n.getLang() || '') : '';
+        if ((!lang || lang.toLowerCase().indexOf('zh') === 0)
+                && /^cn[¥￥]$/i.test(String(sym).replace(/^\s+|\s+$/g, ''))) {
+            return '¥';
+        }
+        return String(sym);
+    },
+
     updateCurrencyIcons() {
         // Cost circle icons show the user's selected currency symbol
-        const c = this.currency || '$';
+        var c = this.displayCurrency();
         const icon1 = document.getElementById('costCircleIcon');
         const icon2 = document.getElementById('costCircleIconActive');
         if (icon1) icon1.textContent = c;
@@ -957,8 +987,8 @@ const TRIPS = {
                 if (sdText) sdText.textContent = BYD.i18n.t('trip.sd_card_available');
                 if (sdSpaceInfo && s.sdCardTotalSpace) {
                     sdSpaceInfo.style.display = 'block';
-                    if (sdFree) sdFree.textContent = this.formatBytes(s.sdCardFreeSpace) + ' free';
-                    if (sdTotal) sdTotal.textContent = this.formatBytes(s.sdCardTotalSpace) + ' total';
+                    if (sdFree) sdFree.textContent = BYD.i18n.t('recording.size_free', { size: this.formatBytes(s.sdCardFreeSpace) });
+                    if (sdTotal) sdTotal.textContent = BYD.i18n.t('recording.size_total', { size: this.formatBytes(s.sdCardTotalSpace) });
                 }
             } else {
                 if (sdDot) { sdDot.classList.add('offline'); sdDot.classList.remove('online'); }
@@ -981,8 +1011,8 @@ const TRIPS = {
                 if (usbText) usbText.textContent = BYD.i18n.t('recording.usb_available');
                 if (usbSpaceInfo && s.usbTotalSpace) {
                     usbSpaceInfo.style.display = 'block';
-                    if (usbFree) usbFree.textContent = this.formatBytes(s.usbFreeSpace) + ' free';
-                    if (usbTotal) usbTotal.textContent = this.formatBytes(s.usbTotalSpace) + ' total';
+                    if (usbFree) usbFree.textContent = BYD.i18n.t('recording.size_free', { size: this.formatBytes(s.usbFreeSpace) });
+                    if (usbTotal) usbTotal.textContent = BYD.i18n.t('recording.size_total', { size: this.formatBytes(s.usbTotalSpace) });
                 }
             } else {
                 if (usbDot) { usbDot.classList.add('offline'); usbDot.classList.remove('online'); }
@@ -2201,7 +2231,7 @@ const TRIPS = {
         const tripCost = trip.tripCost || trip.trip_cost || 0;
         // Build cost string: prefer stored cost, then compute from energy, then from SoC
         let costStr = '';
-        const cur = trip.currency || this.currency || '$';
+        var cur = this.displayCurrency(trip.currency);
         if (tripCost > 0) {
             costStr = cur + tripCost.toFixed(2);
         } else if (energyUsed > 0 && this.electricityRate > 0) {
@@ -2589,11 +2619,12 @@ const TRIPS = {
             this.setEl('summaryEfficiency2', '--');
         }
 
+        var summaryCur = this.displayCurrency();
         if (totalCost > 0) {
-            this.setEl('summaryCost', (this.currency || '$') + totalCost.toFixed(1));
+            this.setEl('summaryCost', summaryCur + totalCost.toFixed(1));
         } else if (totalEnergy > 0 && this.electricityRate > 0) {
             const computed = totalEnergy * this.electricityRate;
-            this.setEl('summaryCost', (this.currency || '$') + computed.toFixed(1));
+            this.setEl('summaryCost', summaryCur + computed.toFixed(1));
         } else {
             this.setEl('summaryCost', '--');
         }
@@ -2660,14 +2691,15 @@ const TRIPS = {
             const kwhPerDist = BYD.units.mode === 'mi' ? kwhPerKm / BYD.units.KM_TO_MI : kwhPerKm;
             noRate.style.display = 'none';
             dataDiv.style.display = 'block';
-            this.setEl('costPerKmValue', this.currency + costPerDist.toFixed(2));
+            var heroCur = this.displayCurrency();
+            this.setEl('costPerKmValue', heroCur + costPerDist.toFixed(2));
             this.setEl('costPerKmUnit', BYD.units.perDistLabel());
             // Formula capsule below circle (single source of truth — no duplicate text)
             const formulaCapsule = document.getElementById('costFormulaCapsule');
             if (formulaCapsule) {
                 formulaCapsule.textContent = BYD.i18n.t('trip.card.cost_formula', {
                     kwh: kwhPerDist.toFixed(3),
-                    rate: this.currency + this.electricityRate
+                    rate: heroCur + this.electricityRate
                 });
                 formulaCapsule.style.display = '';
             }
@@ -2791,11 +2823,14 @@ const TRIPS = {
                 if (capsule && builtIn > 0) {
                     const delta = predicted - builtIn;
                     const deltaSign = delta >= 0 ? '+' : '';
-                    capsule.innerHTML = predicted + ' vs ' + builtIn + ' ' + distLbl + ' <span style="opacity:0.7;margin-left:2px;">(' + deltaSign + delta + ')</span>';
+                    var vsText = BYD.i18n.t('trip.range_vs_fmt', { pred: predicted, builtin: builtIn, unit: distLbl })
+                        || (predicted + ' 对比表显 ' + builtIn + ' ' + distLbl);
+                    capsule.innerHTML = vsText + ' <span style="opacity:0.7;margin-left:2px;">(' + deltaSign + delta + ')</span>';
                     capsule.className = 'range-delta-capsule ' + (delta >= 0 ? 'better' : 'worse');
                     capsule.style.display = '';
                 } else if (capsule) {
-                    capsule.textContent = lower + ' – ' + upper + ' ' + distLbl + ' range';
+                    capsule.textContent = BYD.i18n.t('trip.range_band_fmt', { low: lower, high: upper, unit: distLbl })
+                        || ('预估区间 ' + lower + ' – ' + upper + ' ' + distLbl);
                     capsule.className = 'range-delta-capsule neutral';
                     capsule.style.display = '';
                 }
@@ -3361,7 +3396,7 @@ const TRIPS = {
             // Trip cost — total stays in the existing detail tile, with a
             // separate breakdown card for PHEV trips that ran ICE.
             const detailCost = trip.tripCost || trip.trip_cost || 0;
-            const detailCurrency = trip.currency || this.currency || '$';
+            var detailCurrency = this.displayCurrency(trip.currency);
             this.setEl('detailCost', (!recovered && detailCost > 0) ? detailCurrency + detailCost.toFixed(2) : '--');
             if (recovered) { this.renderCostBreakdown(null, detailCurrency); } else { this.renderCostBreakdown(trip, detailCurrency); }
 
@@ -3751,7 +3786,7 @@ const TRIPS = {
             const tripEnergy = trip.energyUsedKwh || trip.energy_used_kwh || 0;
             const tripCost = trip.tripCost || trip.trip_cost || 0;
             const avgCost = stats.avgCost || 0;
-            const currency = trip.currency || this.currency || '$';
+            var currency = this.displayCurrency(trip.currency);
             const tripDur = trip.durationSeconds || trip.duration_seconds || 0;
             const avgDur = stats.avgDurationSeconds || 0;
             const tripDist = trip.distanceKm || trip.distance_km || 0;
@@ -4158,7 +4193,8 @@ const TRIPS = {
             var d = document.createElement('div');
             return function (s) { d.textContent = s == null ? '' : String(s); return d.innerHTML; };
         })();
-        var curEsc = esc(currency);
+        var displayCur = this.displayCurrency(currency);
+        var curEsc = esc(displayCur);
 
         var rows = [];
         var title = '<div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.6px;margin-bottom:8px;">'
@@ -4168,7 +4204,7 @@ const TRIPS = {
             rows.push('<div style="display:flex;justify-content:space-between;font-size:13px;color:var(--text-secondary);margin-bottom:4px;">'
                 + '<span>' + this.ICON_ELECTRIC + ' ' + esc(BYD.i18n.t('trip.cost_electric_line', {
                     kwh: energyKwh.toFixed(1),
-                    rate: currency + rate.toFixed(2)
+                    rate: displayCur + rate.toFixed(2)
                   })) + '</span>'
                 + '<span style="color:var(--text-primary);">' + curEsc + electricCost.toFixed(2) + '</span>'
                 + '</div>');
@@ -4177,7 +4213,7 @@ const TRIPS = {
             rows.push('<div style="display:flex;justify-content:space-between;font-size:13px;color:var(--text-secondary);margin-bottom:4px;">'
                 + '<span>' + this.ICON_PETROL + ' ' + esc(BYD.i18n.t('trip.cost_petrol_line', {
                     litres: litres.toFixed(2),
-                    rate: currency + fuelPrice.toFixed(2)
+                    rate: displayCur + fuelPrice.toFixed(2)
                   })) + '</span>'
                 + '<span style="color:var(--text-primary);">' + curEsc + fuelCost.toFixed(2) + '</span>'
                 + '</div>');

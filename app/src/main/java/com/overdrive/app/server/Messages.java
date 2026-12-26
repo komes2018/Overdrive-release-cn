@@ -36,6 +36,27 @@ public final class Messages {
 
     public static String get(String key) { return get(key, (Object[]) null); }
 
+    /**
+     * Resolve a localized message, falling back to {@code fallback} (formatted with {@code args})
+     * when catalogs are unavailable (e.g. unit tests or missing key).
+     */
+    public static String getOrDefault(String key, String fallback, Object... args) {
+        String raw = null;
+        try {
+            raw = get(key, args);
+        } catch (Throwable ignored) {}
+        if (raw != null && !raw.equals(key)) {
+            return raw;
+        }
+        if (fallback == null) return key;
+        if (args == null || args.length == 0) return fallback;
+        try {
+            return MessageFormatSafe.format(fallback, Locale.ROOT, args);
+        } catch (Throwable ignored) {
+            return fallback;
+        }
+    }
+
     public static String get(String key, Object... args) {
         String lang = REQUEST_LOCALE.get();
         if (lang == null) lang = LocaleManager.get();
@@ -114,7 +135,7 @@ public final class Messages {
             // Only a real Context can tell us the asset is absent. Before DaemonBootstrap has
             // one, return without recording a miss — latching here would disable this fallback
             // for the whole process, which is what let raw keys leak in the first place.
-            android.content.Context ctx = com.overdrive.app.daemon.DaemonBootstrap.getContext();
+            android.content.Context ctx = resolveContext();
             if (ctx == null || ctx.getAssets() == null) return null;
             cat = loadAsset(lang);
             if (cat == null) {
@@ -126,9 +147,21 @@ public final class Messages {
         return walk(cat, key);
     }
 
-    private static JSONObject loadAsset(String lang) {
+    private static android.content.Context resolveContext() {
         try {
             android.content.Context ctx = com.overdrive.app.daemon.DaemonBootstrap.getContext();
+            if (ctx != null) return ctx;
+        } catch (Throwable ignored) {}
+        try {
+            return LocaleManager.getAppContext();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JSONObject loadAsset(String lang) {
+        try {
+            android.content.Context ctx = resolveContext();
             if (ctx == null) return null;
             android.content.res.AssetManager am = ctx.getAssets();
             if (am == null) return null;

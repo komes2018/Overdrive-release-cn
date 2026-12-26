@@ -93,16 +93,21 @@ public final class LogUploader {
      */
     public static Result upload(String logFilePath, String daemonLabel, String appVersion) {
         if (!isUploadConfigured()) {
-            return Result.failure("Upload not configured in this build");
+            return Result.failure(com.overdrive.app.server.Messages.getOrDefault(
+                    "errors.log_upload_unavailable",
+                    "Upload not configured in this build"));
         }
         String content;
         try {
             content = readTailWithPrevious(logFilePath, MAX_TAIL_BYTES);
         } catch (Exception e) {
-            return Result.failure("Could not read log: " + e.getMessage());
+            return Result.failure(com.overdrive.app.server.Messages.getOrDefault(
+                    "errors.log_read_failed_fmt",
+                    "Could not read log: {0}", e.getMessage()));
         }
         if (content == null || content.trim().isEmpty()) {
-            return Result.failure("Log is empty or missing");
+            return Result.failure(com.overdrive.app.server.Messages.getOrDefault(
+                    "errors.log_empty_or_missing", "Log is empty or missing"));
         }
         content = redact(content);
 
@@ -120,7 +125,9 @@ public final class LogUploader {
             return Result.success(res.code, gzBytes.length, 1, res.expiresAt);
         } catch (Exception e) {
             Log.w(TAG, "Upload failed: " + e.getMessage());
-            return Result.failure(e.getMessage() != null ? e.getMessage() : "upload failed");
+            return Result.failure(e.getMessage() != null ? e.getMessage()
+                    : com.overdrive.app.server.Messages.getOrDefault(
+                            "errors.log_upload_failed", "upload failed"));
         }
     }
 
@@ -130,14 +137,18 @@ public final class LogUploader {
      */
     public static Result uploadBundle(String issueTag, String appVersion) {
         if (!isUploadConfigured()) {
-            return Result.failure("Upload not configured in this build");
+            return Result.failure(com.overdrive.app.server.Messages.getOrDefault(
+                    "errors.log_upload_unavailable",
+                    "Upload not configured in this build"));
         }
         DiagnosticBundleBuilder.BundleResult bundle;
         try {
             bundle = DiagnosticBundleBuilder.buildDefaultBundle(issueTag, appVersion);
         } catch (Exception e) {
             Log.w(TAG, "Bundle build failed: " + e.getMessage());
-            return Result.failure("Could not build diagnostic bundle: " + e.getMessage());
+            return Result.failure(com.overdrive.app.server.Messages.getOrDefault(
+                    "errors.log_bundle_failed_fmt",
+                    "Could not build diagnostic bundle: {0}", e.getMessage()));
         }
         try {
             Map<String, String> headers = new LinkedHashMap<>();
@@ -154,7 +165,9 @@ public final class LogUploader {
             return Result.success(res.code, bundle.zipBytes.length, bundle.daemonCount, res.expiresAt);
         } catch (Exception e) {
             Log.w(TAG, "Bundle upload failed: " + e.getMessage());
-            return Result.failure(e.getMessage() != null ? e.getMessage() : "upload failed");
+            return Result.failure(e.getMessage() != null ? e.getMessage()
+                    : com.overdrive.app.server.Messages.getOrDefault(
+                            "errors.log_upload_failed", "upload failed"));
         }
     }
 
@@ -522,7 +535,10 @@ public final class LogUploader {
             }
             JSONObject json = new JSONObject(body);
             String code = json.optString("code", "");
-            if (code.isEmpty()) return Result.failure("No code returned");
+            if (code.isEmpty()) {
+                return Result.failure(com.overdrive.app.server.Messages.getOrDefault(
+                        "errors.log_no_code", "No code returned"));
+            }
             int size = json.optInt("size", content != null ? content.length : 0);
             long expiresAt = json.optLong("expiresAt", 0L);
             return Result.success(code, size, 0, expiresAt);

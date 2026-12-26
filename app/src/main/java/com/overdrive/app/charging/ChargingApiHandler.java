@@ -10,6 +10,7 @@ import com.overdrive.app.monitor.ChargingStateData;
 import com.overdrive.app.monitor.DrivingRangeData;
 import com.overdrive.app.monitor.SocHistoryDatabase;
 import com.overdrive.app.monitor.VehicleDataMonitor;
+import com.overdrive.app.server.Messages;
 import com.overdrive.app.trips.TripAnalyticsManager;
 import com.overdrive.app.trips.TripConfig;
 
@@ -212,7 +213,7 @@ public class ChargingApiHandler {
             try {
                 if (!response.has("success")) response.put("success", false);
                 if (!response.has("bootstrap")) response.put("bootstrap", bootstrap);
-                response.put("error", e.getMessage() != null ? e.getMessage() : "bootstrap failed");
+                response.put("error", e.getMessage() != null ? e.getMessage() : Messages.getOrDefault("errors.charging_bootstrap_failed", "bootstrap failed"));
             } catch (Exception ignored) {}
         }
         return response;
@@ -370,12 +371,12 @@ public class ChargingApiHandler {
         } catch (Exception e) {
             logger.warn("Bootstrap section failed: " + e.getMessage());
             JSONObject err = new JSONObject();
-            try { err.put("error", e.getMessage() != null ? e.getMessage() : "section failed"); } catch (Exception ignored) {}
+            try { err.put("error", e.getMessage() != null ? e.getMessage() : Messages.getOrDefault("errors.charging_section_failed", "section failed")); } catch (Exception ignored) {}
             return err;
         }
         if (section == null) {
             JSONObject err = new JSONObject();
-            try { err.put("error", "empty section"); } catch (Exception ignored) {}
+            try { err.put("error", Messages.getOrDefault("errors.charging_empty_section", "empty section")); } catch (Exception ignored) {}
             return err;
         }
         section.remove("success");
@@ -1294,7 +1295,7 @@ public class ChargingApiHandler {
             if (lat == 0 && lng == 0) {
                 // Without a position the profile could never match a charge, so
                 // refuse rather than silently creating a dead entry at (0,0).
-                return errorResponse("No location available — wait for a GPS fix or pass lat/lng", 400);
+                return errorResponse(Messages.getOrDefault("errors.charging_no_location", "No location available — wait for a GPS fix or pass lat/lng"), 400);
             }
 
             ChargingConfig cfg = manager.getConfig();
@@ -1412,14 +1413,14 @@ public class ChargingApiHandler {
             return "DC rate must be between 0 and 100000";
         }
         if (isCreate && !(ac > 0) && !(dc > 0)) {
-            return "Enter an AC or DC rate";
+            return Messages.getOrDefault("errors.charging_enter_rate", "Enter an AC or DC rate");
         }
         // A complete zero-rate update can be rejected without reading state.
         // Partial updates are validated against the fresh durable profile by
         // TariffManager.update() under the config lock.
         if (!isCreate && b.has("acRate") && b.has("dcRate")
                 && !(ac > 0) && !(dc > 0)) {
-            return "Enter an AC or DC rate";
+            return Messages.getOrDefault("errors.charging_enter_rate", "Enter an AC or DC rate");
         }
 
         if (b.has("radiusM")) {
@@ -1595,7 +1596,7 @@ public class ChargingApiHandler {
         try {
             if (removed < 0) {
                 response.put("success", false);
-                response.put("error", "Failed to clear history");
+                response.put("error", Messages.getOrDefault("errors.charging_clear_failed", "Failed to clear history"));
                 response.put("_status", 500);
                 return response;
             }

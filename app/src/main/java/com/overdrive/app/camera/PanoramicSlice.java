@@ -57,6 +57,11 @@ public enum PanoramicSlice {
         return displayName;
     }
 
+    public String getLocalizedDisplayName() {
+        return com.overdrive.app.server.Messages.getOrDefault(
+                "camera.slice_fmt", displayName, index + 1);
+    }
+
     public int getIndex() {
         return index;
     }
@@ -68,7 +73,7 @@ public enum PanoramicSlice {
     public JSONObject toJson() {
         JSONObject out = new JSONObject();
         putSafely(out, "id", id);
-        putSafely(out, "label", displayName);
+        putSafely(out, "label", getLocalizedDisplayName());
         putSafely(out, "index", index + 1);
         putSafely(out, "offsetX", stripOffsetX);
         return out;

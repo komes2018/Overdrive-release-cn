@@ -74,7 +74,7 @@
         { divider: true, label: '集成', i18n: 'nav.integrations_group' },
         { href: 'telegram.html',                          i18n: 'nav.telegram',       label: 'Telegram',       svg: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>', svgExtra: 'stroke-linecap="round" stroke-linejoin="round"' },
         { href: 'mqtt.html',                              i18n: 'nav.mqtt',           label: 'MQTT',           svg: '<circle cx="12" cy="12" r="2"/><path d="M8.46 15.54A5 5 0 0 1 7 12a5 5 0 0 1 1.46-3.54"/><path d="M15.54 8.46A5 5 0 0 1 17 12a5 5 0 0 1-1.46 3.54"/><path d="M5.64 18.36A9 9 0 0 1 3 12a9 9 0 0 1 2.64-6.36"/><path d="M18.36 5.64A9 9 0 0 1 21 12a9 9 0 0 1-2.64 6.36"/>', svgExtra: 'stroke-linecap="round"' },
-        { href: 'byd-cloud.html',                         i18n: 'nav.byd_cloud',      label: 'BYD云',      svg: '<path d="M17.5 19a4.5 4.5 0 1 0-2.83-7.97A6 6 0 0 0 4 12.45a3 3 0 0 0 .5 5.95"/><path d="M17.5 19h-12"/>', svgExtra: 'stroke-linecap="round" stroke-linejoin="round"' },
+        { href: 'byd-cloud.html',                         i18n: 'nav.byd_cloud',      label: '比亚迪云',      svg: '<path d="M17.5 19a4.5 4.5 0 1 0-2.83-7.97A6 6 0 0 0 4 12.45a3 3 0 0 0 .5 5.95"/><path d="M17.5 19h-12"/>', svgExtra: 'stroke-linecap="round" stroke-linejoin="round"' },
 
         // ===== Diagnostics ===== — Performance is the only diagnostics-ish
         // page that exists on web; the native diagnostics fragment is native.
@@ -134,7 +134,8 @@
             // aria-label doubles as the tooltip text in the collapsed-rail
             // state (see app-shell.css `.nav-link:hover::after`).
             html += '<a href="' + item.href + '" class="' + cls + '"' + aria
-                +     ' aria-label="' + item.label + '">'
+                +     ' aria-label="' + item.label + '"'
+                +     (item.i18n ? ' data-i18n-attr="aria-label:' + item.i18n + '"' : '') + '>'
                 +   '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' + extra + '>'
                 +     item.svg
                 +   '</svg>'

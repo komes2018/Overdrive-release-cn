@@ -296,7 +296,9 @@ public final class CabinAudioWebSocket {
                         sendJson(new JSONObject()
                                 .put("type", paused ? "paused" : "resumed")
                                 .put("reason",
-                                        paused ? "Push-to-talk active" : ""));
+                                        paused ? Messages.getOrDefault(
+                                                "comm.ptt_active",
+                                                "Push-to-talk active") : ""));
                         lastSendProgressAt = System.currentTimeMillis();
                         continue;
                     }

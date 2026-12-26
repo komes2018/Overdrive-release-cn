@@ -902,10 +902,14 @@ BYD.performance = {
         const capacity = Number(cpu.capacityPercent);
 
         this._setText('topCpuBusy', isFinite(busy) ? this._formatOne(busy) + '%' : '--%');
+        var _tPerf = function (key, vars, fb) {
+            var v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(key, vars) : null;
+            return (v && v !== key) ? v : fb;
+        };
         this._setText(
             'topCpuDetail',
             isFinite(rawBusy) && isFinite(capacity)
-                ? this._formatOne(rawBusy) + ' / ' + this._formatOne(capacity) + '% top'
+                ? _tPerf('performance.top_cpu_fmt', { raw: this._formatOne(rawBusy), cap: this._formatOne(capacity) }, this._formatOne(rawBusy) + ' / ' + this._formatOne(capacity) + '% 峰值')
                 : '--');
         this._setText(
             'topTasks',
@@ -915,8 +919,8 @@ BYD.performance = {
         this._setText(
             'topTasksDetail',
             tasks.sleeping != null
-                ? tasks.sleeping + ' sleeping'
-                    + (tasks.zombie ? ' · ' + tasks.zombie + ' zombie' : '')
+                ? _tPerf('performance.tasks_sleeping_fmt', { n: tasks.sleeping }, '休眠 ' + tasks.sleeping)
+                    + (tasks.zombie ? ' · ' + _tPerf('performance.tasks_zombie_fmt', { n: tasks.zombie }, '僵尸 ' + tasks.zombie) : '')
                 : '--');
         this._setText(
             'topMemory',
@@ -924,7 +928,7 @@ BYD.performance = {
         this._setText(
             'topMemoryDetail',
             memory.totalBytes != null
-                ? this.formatBytes(memory.totalBytes) + ' total'
+                ? _tPerf('recording.size_total', { size: this.formatBytes(memory.totalBytes) }, '总计 ' + this.formatBytes(memory.totalBytes))
                 : '--');
         this._setText(
             'topSwap',
@@ -932,7 +936,7 @@ BYD.performance = {
         this._setText(
             'topSwapDetail',
             swap.totalBytes != null
-                ? this.formatBytes(swap.totalBytes) + ' total'
+                ? _tPerf('recording.size_total', { size: this.formatBytes(swap.totalBytes) }, '总计 ' + this.formatBytes(swap.totalBytes))
                 : '--');
         this._setText('topSource', data.source || 'top -b -n 1');
 
@@ -969,7 +973,7 @@ BYD.performance = {
             main.setAttribute('role', 'cell');
             const command = document.createElement('div');
             command.className = 'process-command';
-            command.textContent = process.command || 'unknown';
+            command.textContent = process.command || _tPerf('performance.process_unknown', null, '未知');
             command.title = process.command || '';
             const detail = document.createElement('div');
             detail.className = 'process-detail';
@@ -1993,10 +1997,13 @@ BYD.performance = {
             // #socCurrent (updateSocStats) and the EV dashboard writes #evSocValue. Marking only
             // the first left the cue invisible on whichever layout was showing the other, which
             // defeats the point of the marker.
+            var staleSuffix = (window.BYD && BYD.i18n && BYD.i18n.t)
+                ? BYD.i18n.t('performance.soc_stale_suffix') : null;
+            if (!staleSuffix || staleSuffix === 'performance.soc_stale_suffix') staleSuffix = ' \u2022 数据陈旧';
             ['socCurrent', 'evSocValue'].forEach(function (id) {
                 const el = document.getElementById(id);
                 if (el && el.textContent && el.textContent.indexOf('\u2022') === -1) {
-                    el.textContent = el.textContent + ' \u2022 stale';
+                    el.textContent = el.textContent + staleSuffix;
                 }
             });
         }

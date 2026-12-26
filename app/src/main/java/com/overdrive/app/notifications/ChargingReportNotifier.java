@@ -1,6 +1,7 @@
 package com.overdrive.app.notifications;
 
 import com.overdrive.app.logging.DaemonLogger;
+import com.overdrive.app.util.CurrencyFormatter;
 
 import org.json.JSONObject;
 
@@ -177,9 +178,7 @@ public final class ChargingReportNotifier {
 
         // 7. 预估费用
         if (Double.isFinite(s.sessionCost) && s.sessionCost > 0.005) {
-            String curr = (s.currency != null && !s.currency.trim().isEmpty())
-                    ? s.currency.trim()
-                    : "¥";
+            String curr = CurrencyFormatter.formatForChinese(s.currency, "¥");
             sb.append("\n• 预估费用：约 ").append(curr)
                     .append(String.format(Locale.CHINA, "%.2f", s.sessionCost));
             if (s.tariffLabel != null && !s.tariffLabel.trim().isEmpty()) {

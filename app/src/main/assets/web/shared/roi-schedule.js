@@ -406,18 +406,32 @@ var RoiEditor = (function() {
 var ScheduleEditor = (function() {
     'use strict';
     var rules = [];
-    // i18n: derive short weekday names from Intl using a known week (Sun..Sat).
-    var dayNames = (function() {
-        var out = [];
+    // i18n: derive short weekday names lazily at render time from Intl using a known week (Sun..Sat).
+    function getDayNames() {
+        var lang = (window.BYD && BYD.i18n && BYD.i18n.getLang) ? String(BYD.i18n.getLang() || '') : 'zh-CN';
         try {
-            var fmt = new Intl.DateTimeFormat(BYD.i18n.getLang(), { weekday: 'short' });
+            var fmt = new Intl.DateTimeFormat(lang || 'zh-CN', { weekday: 'short' });
+            var out = [];
             for (var w = 0; w < 7; w++) out.push(fmt.format(new Date(2024, 0, 7 + w)));
+            return out;
         } catch (e) {
-            out = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+            if (!lang || lang.toLowerCase().indexOf('zh') === 0) {
+                return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+            }
+            return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
         }
-        return out;
-    })();
-    function init() { return loadConfig(); }
+    }
+    var _scheduleI18nHooked = false;
+    function init() {
+        if (!_scheduleI18nHooked && window.BYD && BYD.i18n && typeof BYD.i18n.onChange === 'function') {
+            _scheduleI18nHooked = true;
+            BYD.i18n.onChange(function () {
+                if (document.getElementById('scheduleRules')) renderRules();
+                else updateSummary();
+            });
+        }
+        return loadConfig();
+    }
     function pad(n) { return n < 10 ? '0'+n : ''+n; }
 
     function toggle() {
@@ -461,7 +475,7 @@ var ScheduleEditor = (function() {
             (function(ri){ rm.onclick = function(){ removeRule(ri); }; })(r); hdr.appendChild(rm); div.appendChild(hdr);
             var dr = document.createElement('div'); dr.style.cssText = 'display:flex;gap:3px;margin-bottom:10px;';
             for (var d = 0; d < 7; d++) {
-                var btn = document.createElement('button'); btn.textContent = dayNames[d];
+                var btn = document.createElement('button'); btn.textContent = getDayNames()[d];
                 var act = rule.days.indexOf(d) >= 0;
                 btn.style.cssText = 'flex:1;padding:6px 0;border-radius:6px;font-size:11px;font-weight:500;border:1px solid '+(act?'var(--brand-primary)':'var(--card-border)')+';cursor:pointer;background:'+(act?'var(--brand-primary)':'transparent')+';color:'+(act?'#fff':'var(--text-muted)')+';';
                 (function(ri,di){ btn.onclick = function(){ var idx=rules[ri].days.indexOf(di); if(idx>=0) rules[ri].days.splice(idx,1); else { rules[ri].days.push(di); rules[ri].days.sort(); } renderRules(); }; })(r,d);
@@ -498,7 +512,7 @@ var ScheduleEditor = (function() {
         var parts = [];
         for (var i = 0; i < rules.length; i++) {
             var r = rules[i], ds = [];
-            for (var d = 0; d < r.days.length; d++) ds.push(dayNames[r.days[d]]);
+            for (var d = 0; d < r.days.length; d++) ds.push(getDayNames()[r.days[d]]);
             var ts = pad(r.startHour)+':'+pad(r.startMin)+'\u2013'+pad(r.endHour)+':'+pad(r.endMin);
             if (r.startHour>r.endHour||(r.startHour===r.endHour&&r.startMin>r.endMin)) ts += ' ' + BYD.i18n.t('roi.next_day_paren');
             parts.push(ds.join(',')+' '+ts);

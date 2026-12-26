@@ -225,7 +225,12 @@ public final class ParkingApiHandler {
         return true;
     }
 
-    /** Sentry recordings stamped with the session id; time-window fallback for unstamped clips. */
+    static ParkingSession findSession(String id) {
+        if (id == null || id.isEmpty() || !SAFE_SEGMENT.matcher(id).matches()) return null;
+        return withStore(st -> st.getSession(id));
+    }
+
+    /** Sentry recordings stamped with the session id, plus unstamped clips inside the session window. */
     private static JSONArray eventsFor(ParkingSession s) {
         JSONArray arr = new JSONArray();
         try {
@@ -234,14 +239,11 @@ public final class ParkingApiHandler {
             RecordingsIndex.Filter f = new RecordingsIndex.Filter();
             f.type = "sentry";
             f.parkingSessionId = s.sessionId;
-            List<JSONObject> rows = idx.queryRecordings(f, 300, 0);
-            if (rows.isEmpty()) {
-                RecordingsIndex.Filter t = new RecordingsIndex.Filter();
-                t.type = "sentry";
-                t.fromMs = s.startedMs;
-                t.toMs = s.endedMs > 0 ? s.endedMs : System.currentTimeMillis();
-                rows = idx.queryRecordings(t, 300, 0);
+            if (s.startedMs > 0L) {
+                f.parkingWindowStartMs = s.startedMs;
+                f.parkingWindowEndMs = s.endedMs > 0L ? s.endedMs : System.currentTimeMillis();
             }
+            List<JSONObject> rows = idx.queryRecordings(f, 300, 0);
             for (JSONObject row : rows) arr.put(row);
         } catch (Throwable ignored) {}
         return arr;

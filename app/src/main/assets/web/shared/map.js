@@ -162,10 +162,14 @@ BYD.map = {
                 const ago = this.formatTimeAgo(gpsData.lastUpdate);
                 if (gpsData.isCached) {
                     // Location is from cache (ACC likely off, no recent GPS)
-                    this._setFreshness(lastUpdateEl, ago + ' (cached)', 'is-stale');
+                    var cachedTxt = (window.BYD && BYD.i18n && BYD.i18n.t)
+                        ? BYD.i18n.t('map.freshness_cached', { time: ago }) : null;
+                    this._setFreshness(lastUpdateEl, (cachedTxt && cachedTxt !== 'map.freshness_cached') ? cachedTxt : (ago + '（缓存）'), 'is-stale');
                 } else if (gpsData.isStale) {
                     // Location is stale but not too old
-                    this._setFreshness(lastUpdateEl, ago + ' (stale)', 'is-stale');
+                    var staleTxt = (window.BYD && BYD.i18n && BYD.i18n.t)
+                        ? BYD.i18n.t('map.freshness_stale', { time: ago }) : null;
+                    this._setFreshness(lastUpdateEl, (staleTxt && staleTxt !== 'map.freshness_stale') ? staleTxt : (ago + '（已过期）'), 'is-stale');
                 } else {
                     this._setFreshness(lastUpdateEl, ago, 'is-live');
                 }

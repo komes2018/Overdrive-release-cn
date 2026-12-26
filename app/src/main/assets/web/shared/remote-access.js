@@ -556,7 +556,7 @@ var RemoteAccess = (function () {
             !finite(config.nearWindowMs) || config.nearWindowMs < 4000 || config.nearWindowMs > 60000 ||
             !finite(config.nearDwellMs) || config.nearDwellMs < 2000 || config.nearDwellMs > 30000 ||
             !finite(config.cooldownMs) || config.cooldownMs < 10000 || config.cooldownMs > 300000) {
-            throw new Error('Use 4–60 second filter windows, 2–30 second confirmations, and a 10–300 second cooldown.');
+            throw new Error(tr('err_timing_ranges', '请使用 4–60 秒滤波窗口、2–30 秒确认时长以及 10–300 秒冷却间隔。'));
         }
         return config;
     }
@@ -729,10 +729,10 @@ var RemoteAccess = (function () {
     }
     function eventAgeText(age) {
         if (age === null) return '—';
-        if (age < 1000) return '<1s ago';
-        if (age < 60000) return Math.floor(age / 1000) + 's ago';
-        if (age < 3600000) return Math.floor(age / 60000) + 'm ago';
-        return Math.floor(age / 3600000) + 'h ago';
+        if (age < 1000) return tr('age_lt_1s', '<1 秒前');
+        if (age < 60000) return tr('age_sec_fmt', '{n} 秒前', { n: Math.floor(age / 1000) });
+        if (age < 3600000) return tr('age_min_fmt', '{n} 分钟前', { n: Math.floor(age / 60000) });
+        return tr('age_hr_fmt', '{n} 小时前', { n: Math.floor(age / 3600000) });
     }
     function keyFobView() {
         var fob = state.status && state.status.keyFob || {};
@@ -862,9 +862,10 @@ var RemoteAccess = (function () {
             var slot = slots[index], name = String(phone.name || signal.deviceName || tr('phone_n_fmt', '手机 {n}', { n: index + 1 }));
             var shortName = name.replace(/\s+/g, ' ').trim();
             if (shortName.length > 9) shortName = shortName.slice(0, 8) + '…';
+            var nearbyLabel = tr('marker_nearby_fmt', '{name} · 在附近', { name: name });
             var marker = svgNode('g', { 'class': 'ra-phone-marker', role: 'img',
-                'aria-label': name + ' · Nearby', transform: 'translate(' + slot[0] + ' ' + slot[1] + ')' });
-            marker.appendChild(svgNode('title', {}, name + ' · Nearby'));
+                'aria-label': nearbyLabel, transform: 'translate(' + slot[0] + ' ' + slot[1] + ')' });
+            marker.appendChild(svgNode('title', {}, nearbyLabel));
             marker.appendChild(svgNode('circle', { 'class': 'ra-phone-halo', r: '22' }));
             marker.appendChild(svgNode('circle', { 'class': 'ra-phone-disc', r: '16' }));
             marker.appendChild(svgNode('rect', { x: '-5.5', y: '-9', width: '11', height: '18',

@@ -94,6 +94,10 @@ public final class LocaleManager {
         }
     }
 
+    static Context getAppContext() {
+        return appContext;
+    }
+
     private static SharedPreferences preferences() {
         Context context = appContext;
         return context == null

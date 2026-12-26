@@ -2273,8 +2273,8 @@ BYD.surveillance = {
                       const wakeOnly = self.config.keepUsbPowerControl === 'android_wake_only';
                       const msg = wakeOnly
                           ? (on
-                              ? 'Android wake requested while parked; hardware power remains best-effort'
-                              : 'The head unit may sleep while parked (next ACC-OFF)')
+                              ? t('surveillance.android_wake_saved_on', '已请求驻车期间保持 Android 唤醒；硬件供电将尽力维持')
+                              : t('surveillance.android_wake_saved_off', '车机在驻车期间可能进入休眠（下次熄火下电生效）'))
                           : (on
                               ? t('surveillance.keep_usb_saved_on', 'USB will stay powered while parked')
                               : t('surveillance.keep_usb_saved_off', 'USB will sleep while parked (next ACC-OFF)'));
@@ -4746,7 +4746,9 @@ BYD.surveillance = {
             console.error('[deterrent] upload failed:', err && err.message);
             var msg = err && err.message ? err.message : '';
             if (msg.indexOf('HTTP ') === 0) {
-                self._uploadToastError(null, 'Server returned ' + msg);
+                var srvMsg = (BYD.i18n && BYD.i18n.t)
+                    ? BYD.i18n.t('surveillance.screen_deterrent_server_returned', { msg: msg }) : null;
+                self._uploadToastError(null, (srvMsg && srvMsg !== 'surveillance.screen_deterrent_server_returned') ? srvMsg : ('服务端返回：' + msg));
             } else {
                 self._uploadToastError('surveillance.screen_deterrent_network_error',
                                        msg || 'Network error');
@@ -4863,8 +4865,11 @@ BYD.surveillance = {
             self.updateScreenDeterrentUI();
         }).catch(function(e) {
             console.warn('Failed to clear screen deterrent image:', e);
-            self._uploadToastError(null,
-                e && e.message ? e.message : 'Could not remove the asset');
+            if (e && e.message) {
+                self._uploadToastError(null, e.message);
+            } else {
+                self._uploadToastError('surveillance.screen_deterrent_remove_failed', '无法移除该素材');
+            }
         });
     },
 

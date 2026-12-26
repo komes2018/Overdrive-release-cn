@@ -536,7 +536,10 @@ public final class BluetoothAccessMonitor {
         if (bonded != null) for (BluetoothDevice device : bonded) {
             String name = device.getName();
             result.put(new JSONObject().put("address", device.getAddress().toUpperCase(Locale.US))
-                    .put("name", name == null || name.trim().isEmpty() ? "Paired device" : name)
+                    .put("name", name == null || name.trim().isEmpty()
+                            ? com.overdrive.app.server.Messages.getOrDefault(
+                                    "errors.bt_paired_device", "Paired device")
+                            : name)
                     .put("connected", adapter.isEnabled() && connected(device, adapter)));
         }
         return result;

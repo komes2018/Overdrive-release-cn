@@ -2651,15 +2651,20 @@ public class VehicleControlApiHandler {
 
                         if (bootId == null || bootId.isEmpty()) {
                             response.put("success", false);
-                            response.put("error", "IVI reboot safety guard is unavailable");
+                            response.put("error", Messages.getOrDefault(
+                                    "errors.ivi_reboot_guard_unavailable",
+                                    "IVI reboot safety guard is unavailable"));
                         } else if (remainingMs > 0L) {
                             response.put("success", false);
-                            response.put("error", "IVI reboot cooldown active ("
-                                    + ((remainingMs + 999L) / 1000L)
-                                    + " seconds remaining)");
+                            response.put("error", Messages.getOrDefault(
+                                    "errors.ivi_reboot_cooldown_fmt",
+                                    "IVI reboot cooldown active ({0} seconds remaining)",
+                                    ((remainingMs + 999L) / 1000L)));
                         } else if (!persistIviRebootGuard(bootId, elapsedMs)) {
                             response.put("success", false);
-                            response.put("error", "Could not persist IVI reboot safety guard");
+                            response.put("error", Messages.getOrDefault(
+                                    "errors.ivi_reboot_guard_persist_failed",
+                                    "Could not persist IVI reboot safety guard"));
                         } else if (DrivingSafetyGuard.getIviRebootBlockReason() != null) {
                             // Re-check after persistence at the final actuation boundary.
                             response.put("success", false);
@@ -2671,7 +2676,9 @@ public class VehicleControlApiHandler {
                                             + "sleep 2; reboot >/dev/null 2>&1")
                                     .start();
                             response.put("success", true);
-                            response.put("message", "IVI reboot requested");
+                            response.put("message", Messages.getOrDefault(
+                                    "messages.ivi_reboot_requested",
+                                    "IVI reboot requested"));
                             logger.info("IVI reboot requested from "
                                     + (automationRequest
                                     ? "automation/key mapping" : "Vehicle Control"));

@@ -61,6 +61,8 @@
         'parking.status_paused': 'On · not running', 'parking.load_more': 'Load more sessions', 'parking.filter_all': 'All', 'parking.filter_days_90': '90 Days',
         'parking.enable': 'Turn on Parking Intelligence', 'parking.gps_label': 'GPS', 'parking.sentry_label': 'Sentry',
         'parking.energy_used': 'Energy used', 'parking.soc_charged': 'Charged while parked',
+        'parking.live_tag': 'LIVE',
+        'events.severity_critical': 'Critical', 'events.severity_alert': 'Alert', 'events.severity_notice': 'Notice',
         'trip.filter.days_7': '7 Days', 'trip.filter.days_30': '30 Days'
     };
     function fallback(key, vars) {
@@ -226,7 +228,7 @@
         $('pkHeroSub').textContent = fmtDay(cur.startedMs) + ' · ' + fmtTime(cur.startedMs)
             + ' · ' + t('parking.gps_' + gpsQuality(cur).toLowerCase()) + ' · ' + t('parking.sentry_' + (cur.sentryState || 'unknown'))
             + (hasEnergy(cur) ? ' · ' + fmtEnergy(cur) : '');
-        $('pkHeroTag').textContent = 'LIVE';
+        $('pkHeroTag').textContent = t('parking.live_tag');
         $('pkHeroDuration').textContent = fmtDur(Date.now() - cur.startedMs);
         $('pkHeroEvents').textContent = String(cur.eventCount || 0);
         $('pkHeroNeighbours').textContent = String(cur.neighbourCount || 0);
@@ -261,7 +263,7 @@
             '<div class="park-card-top">' +
                 '<div style="display:flex;align-items:center;flex-wrap:wrap;padding-right:48px;">' +
                     '<span class="park-time">' + esc(fmtTime(s.startedMs)) + '</span>' +
-                    (isCurrent ? '<span class="park-live-tag">LIVE</span>' : '') +
+                    (isCurrent ? '<span class="park-live-tag">' + esc(t('parking.live_tag')) + '</span>' : '') +
                 '</div>' +
             '</div>' +
             '<div class="park-place" title="' + esc(place) + '">' + esc(place) + '</div>' +
@@ -502,7 +504,8 @@
         if (n.departedMs) times.push(esc(t('parking.left_at', { t: fmtTime(n.departedMs) })) + clipLink(n.departureEvent));
         if (!n.arrivedMs && !n.departedMs && n.lastSeenMs) times.push(esc(t('parking.last_seen', { t: fmtTime(n.lastSeenMs) })) + clipLink(n.arrivalEvent));
         var frames = (n.frames || []).map(function (f) {
-            return '<div class="pk-frame" data-lightbox data-img="/parking/asset/' + encodeURIComponent(sessionId) + '/' + encodeURIComponent(f.name) + '" title="' + esc(f.side || '') + '"></div>';
+            var sideText = f.side ? t('parking.side_' + String(f.side).toLowerCase()) : '';
+            return '<div class="pk-frame" data-lightbox data-img="/parking/asset/' + encodeURIComponent(sessionId) + '/' + encodeURIComponent(f.name) + '" title="' + esc(sideText) + '"></div>';
         }).join('');
         var kind = n.kind === 'CLOSE_PASS' ? t('parking.kind_close_pass') : classLabel(n.classGroup);
         return '<div class="pk-neigh">' +
@@ -535,7 +538,12 @@
         } else {
             body = events.map(function (r) {
                 var thumb = r.heroThumbnailUrl || r.thumbnailUrl || '';
-                var sev = r.peakSeverity ? tag(r.peakSeverity, r.peakSeverity === 'CRITICAL' ? 'bad' : 'warn') : '';
+                var rawSev = (r.peakSeverity || '').toUpperCase();
+                var sevLabel = rawSev === 'CRITICAL' ? t('events.severity_critical')
+                    : (rawSev === 'ALERT' || rawSev === 'WARNING' || rawSev === 'WARN') ? t('events.severity_alert')
+                    : (rawSev === 'NOTICE' || rawSev === 'INFO') ? t('events.severity_notice')
+                    : (r.peakSeverity || '');
+                var sev = rawSev ? tag(sevLabel, rawSev === 'CRITICAL' ? 'bad' : 'warn') : '';
                 var counts = [];
                 if (r.personCount) counts.push('👤 ' + r.personCount);
                 if (r.vehicleCount) counts.push('🚗 ' + r.vehicleCount);

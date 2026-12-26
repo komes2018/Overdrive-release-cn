@@ -150,7 +150,10 @@ public final class GenAiConfig {
      * erases it.
      */
     public static SaveResult save(JSONObject input) {
-        if (input == null) return SaveResult.error("Missing configuration.");
+        if (input == null) {
+            return SaveResult.error(com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.cfg_err_missing", "Missing configuration."));
+        }
 
         JSONObject currentRoot = UnifiedConfigManager.loadConfig();
         JSONObject existing = currentRoot.optJSONObject(SECTION);
@@ -166,7 +169,8 @@ public final class GenAiConfig {
                     ? normalizeProvider(input.optString("provider", oldProvider))
                     : oldProvider;
             if (!isKnownProvider(provider)) {
-                return SaveResult.error("Unsupported provider.");
+                return SaveResult.error(com.overdrive.app.server.Messages.getOrDefault(
+                        "genai.cfg_err_unsupported_provider", "Unsupported provider."));
             }
 
             String baseUrl;
@@ -244,7 +248,8 @@ public final class GenAiConfig {
             } else if (input.has("apiKey")) {
                 String plain = input.optString("apiKey", "").trim();
                 if (plain.length() > MAX_API_KEY_CHARS) {
-                    return SaveResult.error("API key is too long.");
+                    return SaveResult.error(com.overdrive.app.server.Messages.getOrDefault(
+                            "genai.cfg_err_key_too_long", "API key is too long."));
                 }
                 if (!plain.isEmpty()) {
                     String encrypted = CredentialCipher.encrypt(plain);
@@ -252,7 +257,9 @@ public final class GenAiConfig {
                             || !plain.equals(CredentialCipher.decrypt(encrypted))) {
                         logger.warn("Credential encryption failed; GenAI config was not saved");
                         return SaveResult.error(
-                                "Could not protect the API key on this device.");
+                                com.overdrive.app.server.Messages.getOrDefault(
+                                        "genai.cfg_err_key_protect_failed",
+                                        "Could not protect the API key on this device."));
                     }
                     storedKey = encrypted;
                 }
@@ -291,14 +298,16 @@ public final class GenAiConfig {
                     candidate.routineLearningEnabled);
 
             if (!UnifiedConfigManager.updateSection(SECTION, section)) {
-                return SaveResult.error("Could not save GenAI settings.");
+                return SaveResult.error(com.overdrive.app.server.Messages.getOrDefault(
+                        "genai.cfg_err_save_failed", "Could not save GenAI settings."));
             }
             return SaveResult.success(candidate);
         } catch (IllegalArgumentException e) {
             return SaveResult.error(e.getMessage());
         } catch (Exception e) {
             logger.warn("GenAI config save failed: " + e.getMessage());
-            return SaveResult.error("Could not save GenAI settings.");
+            return SaveResult.error(com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.cfg_err_save_failed", "Could not save GenAI settings."));
         }
     }
 
@@ -350,25 +359,37 @@ public final class GenAiConfig {
 
     private String validationError() {
         if (!isKnownInsightSchedule(insightSchedule)) {
-            return "Unsupported insight schedule.";
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.cfg_err_insight_schedule", "Unsupported insight schedule.");
         }
         if (insightHour < 0 || insightHour > 23) {
-            return "Insight hour must be between 0 and 23.";
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.cfg_err_insight_hour", "Insight hour must be between 0 and 23.");
         }
         if (insightMinute < 0 || insightMinute > 59) {
-            return "Insight minute must be between 0 and 59.";
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.cfg_err_insight_minute", "Insight minute must be between 0 and 59.");
         }
         if (insightDay < 1 || insightDay > 7) {
-            return "Insight day must be between 1 and 7.";
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.cfg_err_insight_day", "Insight day must be between 1 and 7.");
         }
         if (!GenAiContext.isInsightMode(insightMode)) {
-            return "Unsupported insight type.";
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.cfg_err_insight_mode", "Unsupported insight type.");
         }
         if (!enabled) return null;
-        if (!isKnownProvider(provider)) return "Unsupported provider.";
-        if (model.isEmpty()) return "Choose a text model before enabling GenAI.";
+        if (!isKnownProvider(provider)) {
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.cfg_err_unsupported_provider", "Unsupported provider.");
+        }
+        if (model.isEmpty()) {
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.cfg_err_choose_model", "Choose a text model before enabling GenAI.");
+        }
         if (providerRequiresApiKey(provider) && apiKey.isEmpty()) {
-            return "Add the provider API key before enabling GenAI.";
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.cfg_err_add_key", "Add the provider API key before enabling GenAI.");
         }
         return null;
     }
@@ -452,7 +473,8 @@ public final class GenAiConfig {
         if (value.isEmpty()) value = defaultBaseUrl(provider);
         if (value.isEmpty()) return "";
         if (value.length() > MAX_BASE_URL_CHARS) {
-            throw new IllegalArgumentException("Provider URL is too long.");
+            throw new IllegalArgumentException(com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.cfg_err_url_too_long", "Provider URL is too long."));
         }
         try {
             URI uri = new URI(value);
@@ -460,29 +482,41 @@ public final class GenAiConfig {
             if (!"https".equalsIgnoreCase(scheme)
                     && !"http".equalsIgnoreCase(scheme)) {
                 throw new IllegalArgumentException(
-                        "Provider URL must use HTTP or HTTPS.");
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.cfg_err_url_scheme",
+                                "Provider URL must use HTTP or HTTPS."));
             }
             if (uri.getHost() == null || uri.getHost().trim().isEmpty()) {
                 throw new IllegalArgumentException(
-                        "Provider URL must include a host.");
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.cfg_err_url_host",
+                                "Provider URL must include a host."));
             }
             if (uri.getUserInfo() != null) {
                 throw new IllegalArgumentException(
-                        "Provider URL must not contain credentials.");
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.cfg_err_url_creds",
+                                "Provider URL must not contain credentials."));
             }
             if (uri.getQuery() != null || uri.getFragment() != null) {
                 throw new IllegalArgumentException(
-                        "Provider URL must not contain a query or fragment.");
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.cfg_err_url_query",
+                                "Provider URL must not contain a query or fragment."));
             }
             if ("http".equalsIgnoreCase(scheme)) {
                 if (!PROVIDER_OPENAI_COMPATIBLE.equals(
                         normalizeProvider(provider))) {
                     throw new IllegalArgumentException(
-                            "OpenAI, Anthropic, and Gemini require HTTPS.");
+                            com.overdrive.app.server.Messages.getOrDefault(
+                                    "genai.cfg_err_url_https",
+                                    "OpenAI, Anthropic, and Gemini require HTTPS."));
                 }
                 if (!isPrivateHttpHost(uri.getHost())) {
                     throw new IllegalArgumentException(
-                            "HTTP compatible endpoints must use localhost or a private IP address.");
+                            com.overdrive.app.server.Messages.getOrDefault(
+                                    "genai.cfg_err_url_private",
+                                    "HTTP compatible endpoints must use localhost or a private IP address."));
                 }
             }
             while (value.endsWith("/")) {
@@ -492,7 +526,8 @@ public final class GenAiConfig {
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (Exception e) {
-            throw new IllegalArgumentException("Provider URL is invalid.");
+            throw new IllegalArgumentException(com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.cfg_err_url_invalid", "Provider URL is invalid."));
         }
     }
 
@@ -544,12 +579,15 @@ public final class GenAiConfig {
     static String cleanModel(String raw) {
         String value = raw == null ? "" : raw.trim();
         if (value.length() > MAX_MODEL_CHARS) {
-            throw new IllegalArgumentException("Model name is too long.");
+            throw new IllegalArgumentException(com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.cfg_err_model_too_long", "Model name is too long."));
         }
         for (int i = 0; i < value.length(); i++) {
             if (Character.isISOControl(value.charAt(i))) {
                 throw new IllegalArgumentException(
-                        "Model name contains invalid characters.");
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.cfg_err_model_chars",
+                                "Model name contains invalid characters."));
             }
         }
         return value;
@@ -590,7 +628,9 @@ public final class GenAiConfig {
         static SaveResult error(String error) {
             return new SaveResult(false,
                     error == null || error.trim().isEmpty()
-                            ? "Invalid GenAI configuration." : error,
+                            ? com.overdrive.app.server.Messages.getOrDefault(
+                                    "genai.cfg_err_invalid", "Invalid GenAI configuration.")
+                            : error,
                     null);
         }
     }

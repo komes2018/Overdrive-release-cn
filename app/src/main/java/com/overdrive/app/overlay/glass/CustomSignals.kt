@@ -140,7 +140,7 @@ object CustomSignals {
         m["charge_added_kwh"] = d(cc?.addedKwh)
         m["charge_cost"] = d(cc?.cost)
         // the builtin both costs are shown in: the trip's currency, else the charging session's
-        m["currency"] = trip?.currency ?: cc?.currency
+        m["currency"] = GlassStrings.formatCurrency(trip?.currency ?: cc?.currency)
         m["tyre_fl"] = d(ty?.getOrNull(0))
         m["tyre_fr"] = d(ty?.getOrNull(1))
         m["tyre_rl"] = d(ty?.getOrNull(2))

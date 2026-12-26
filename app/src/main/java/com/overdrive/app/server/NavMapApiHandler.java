@@ -121,7 +121,7 @@ public class NavMapApiHandler {
 
             if (apiKey.isEmpty()) {
                 response.put("success", false);
-                response.put("error", "Routing API key is required");
+                response.put("error", Messages.getOrDefault("errors.nav_routing_key_required", "Routing API key is required"));
                 HttpResponse.sendJson(out, response.toString());
                 return;
             }

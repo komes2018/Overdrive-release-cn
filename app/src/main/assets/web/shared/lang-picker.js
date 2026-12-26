@@ -100,7 +100,7 @@
                 '<div class="lang-sheet-handle"></div>' +
                 '<div class="lang-sheet-header">' +
                     '<h3 class="lang-sheet-title">' + esc(BYD.i18n.t('common.select_language')) + '</h3>' +
-                    '<button class="lang-sheet-close" type="button" aria-label="Close">' +
+                    '<button class="lang-sheet-close" type="button" data-i18n-attr="aria-label:common.close" aria-label="' + esc(BYD.i18n.t('common.close') || '关闭') + '">' +
                         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
                     '</button>' +
                 '</div>' +

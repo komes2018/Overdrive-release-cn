@@ -3024,7 +3024,7 @@
                 } else if (net.type === 'cellular') {
                     netName = BYD.i18n.t('status.mobile_data') || 'Mobile Data';
                 } else if (net.type === 'ethernet') {
-                    netName = 'Ethernet';
+                    netName = BYD.i18n.t('status.ethernet') || '以太网';
                 }
                 setText('dashNetwork', netName || (BYD.i18n.t('status.no_network') || 'No Network'));
                 var netIpEl = document.getElementById('dashNetworkIp');

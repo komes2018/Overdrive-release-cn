@@ -412,7 +412,7 @@ public final class KeymapApiHandler {
             // nothing but a bare integer ever reaches the `input keyevent` shell argument.
             if (keycode < 0 || keycode > 1000) {
                 resp.put("success", false);
-                resp.put("error", "invalid keycode");
+                resp.put("error", Messages.getOrDefault("errors.keymap_invalid_keycode", "invalid keycode"));
                 HttpResponse.sendJson(out, resp.toString());
                 return;
             }
@@ -617,7 +617,7 @@ public final class KeymapApiHandler {
         response.put("a11yBound", a11yBound);
         response.put("a11yPending", a11yEnabled && !a11yBound);
         response.put("restartRequired", ok && restartRequired);
-        if (!ok) response.put("error", "Failed to persist keymap config");
+        if (!ok) response.put("error", Messages.getOrDefault("errors.keymap_persist_failed", "Failed to persist keymap config"));
         HttpResponse.sendJson(out, response.toString());
     }
 
@@ -1021,7 +1021,7 @@ public final class KeymapApiHandler {
             int status = r.optInt("httpStatus", 200);
             r.remove("httpStatus");
             if (status != 200) {
-                HttpResponse.sendError(out, status, r.optString("error", "Refused"));
+                HttpResponse.sendError(out, status, r.optString("error", Messages.getOrDefault("errors.keymap_refused", "Refused")));
             } else {
                 HttpResponse.sendJson(out, r.toString());
             }
@@ -1050,7 +1050,7 @@ public final class KeymapApiHandler {
         if (req == null) {
             JSONObject r = new JSONObject();
             r.put("success", false);
-            r.put("error", "Missing action");
+            r.put("error", Messages.getOrDefault("errors.keymap_missing_action", "Missing action"));
             return r;
         }
         return "sequence".equals(req.optString("kind", "")) ? runSequence(req) : runStep(req);
@@ -1077,7 +1077,7 @@ public final class KeymapApiHandler {
             default: {
                 JSONObject r = new JSONObject();
                 r.put("success", false);
-                r.put("error", "Unknown keymap action kind: " + kind);
+                r.put("error", Messages.getOrDefault("errors.keymap_unknown_kind_fmt", "Unknown keymap action kind: {0}", kind));
                 return r;
             }
         }
@@ -1173,7 +1173,7 @@ public final class KeymapApiHandler {
         if (before == null || after == null) {
             response.put("success", false);
             response.put("status", ManualClipService.Status.INVALID_WINDOW.name());
-            response.put("error", "beforeSeconds and afterSeconds must be integers");
+            response.put("error", Messages.getOrDefault("errors.keymap_clip_ints", "beforeSeconds and afterSeconds must be integers"));
             return response;
         }
 
@@ -1202,7 +1202,7 @@ public final class KeymapApiHandler {
         org.json.JSONArray steps = req.optJSONArray("steps");
         if (steps == null || steps.length() == 0) {
             response.put("success", false);
-            response.put("error", "Sequence has no steps");
+            response.put("error", Messages.getOrDefault("errors.keymap_seq_empty", "Sequence has no steps"));
             return response;
         }
         org.json.JSONArray results = new org.json.JSONArray();
@@ -1217,7 +1217,7 @@ public final class KeymapApiHandler {
             // directly instead; config validation and the UI enforce the same.
             if ("manualClip".equals(step.optString("kind", ""))) {
                 response.put("success", false);
-                response.put("error", "manualClip must be a direct key binding");
+                response.put("error", Messages.getOrDefault("errors.keymap_manual_clip_direct", "manualClip must be a direct key binding"));
                 return response;
             }
             JSONObject r = runStep(step);
@@ -1232,7 +1232,7 @@ public final class KeymapApiHandler {
         boolean anyRan = ran > 0;
         logger.info("Keymap sequence: " + steps.length() + " step(s), ran=" + ran + ", allOk=" + allOk);
         response.put("success", allOk && anyRan);
-        if (!anyRan) response.put("error", "Sequence had no runnable steps");
+        if (!anyRan) response.put("error", Messages.getOrDefault("errors.keymap_seq_no_runnable", "Sequence had no runnable steps"));
         response.put("steps", results);
         return response;
     }
@@ -1251,14 +1251,14 @@ public final class KeymapApiHandler {
 
         if (key == null || key.isBlank()) {
             response.put("success", false);
-            response.put("error", "Missing catalog key");
+            response.put("error", Messages.getOrDefault("errors.keymap_missing_catalog_key", "Missing catalog key"));
             return response;
         }
 
         VehicleControlCatalog.ControlEntity entity = VehicleControlCatalog.get(key);
         if (entity == null) {
             response.put("success", false);
-            response.put("error", "Unknown control entity: " + key);
+            response.put("error", Messages.getOrDefault("errors.keymap_unknown_entity_fmt", "Unknown control entity: {0}", key));
             return response;
         }
 
@@ -1314,7 +1314,7 @@ public final class KeymapApiHandler {
             case "find_car": cmd = new VehicleCommandRouter.FindCarCommand(); break;
             default:
                 response.put("success", false);
-                response.put("error", "Unknown vehicle action: " + action);
+                response.put("error", Messages.getOrDefault("errors.keymap_unknown_veh_action_fmt", "Unknown vehicle action: {0}", action));
                 return response;
         }
 
@@ -1346,14 +1346,14 @@ public final class KeymapApiHandler {
 
         if (path == null || path.isBlank()) {
             response.put("success", false);
-            response.put("error", "Missing api path");
+            response.put("error", Messages.getOrDefault("errors.keymap_missing_api_path", "Missing api path"));
             return response;
         }
 
         HttpServer server = CameraDaemon.getHttpServer();
         if (server == null) {
             response.put("success", false);
-            response.put("error", "HTTP server not available");
+            response.put("error", Messages.getOrDefault("errors.keymap_http_unavailable", "HTTP server not available"));
             return response;
         }
 
@@ -1390,12 +1390,12 @@ public final class KeymapApiHandler {
         String id = req.optString("id", "");
         if (id == null || id.isBlank()) {
             response.put("success", false);
-            response.put("error", "Missing automation id");
+            response.put("error", Messages.getOrDefault("errors.keymap_missing_auto_id", "Missing automation id"));
             return response;
         }
         if (!com.overdrive.app.automation.Automations.automationExists(id)) {
             response.put("success", false);
-            response.put("error", "Unknown automation: " + id);
+            response.put("error", Messages.getOrDefault("errors.keymap_unknown_auto_fmt", "Unknown automation: {0}", id));
             return response;
         }
         if (com.overdrive.app.automation.Automations.isManualOnly(id)) {
@@ -1429,12 +1429,12 @@ public final class KeymapApiHandler {
         String id = req.optString("id", "");
         if (id == null || id.isBlank()) {
             response.put("success", false);
-            response.put("error", "Missing action group id");
+            response.put("error", Messages.getOrDefault("errors.keymap_missing_group_id", "Missing action group id"));
             return response;
         }
         if (!com.overdrive.app.automation.ActionGroups.exists(id)) {
             response.put("success", false);
-            response.put("error", "Unknown action group: " + id);
+            response.put("error", Messages.getOrDefault("errors.keymap_unknown_group_fmt", "Unknown action group: {0}", id));
             return response;
         }
         // IN-FLIGHT GUARD. A physical button gets mashed, and each press would otherwise spawn
@@ -1446,7 +1446,7 @@ public final class KeymapApiHandler {
         if (!GROUPS_IN_FLIGHT.add(id)) {
             logger.info("Keymap action group " + id + " already running — ignoring repeat press");
             response.put("success", true);
-            response.put("message", "Already running");
+            response.put("message", Messages.getOrDefault("messages.keymap_already_running", "Already running"));
             return response;
         }
         Thread t = new Thread(() -> {
@@ -1469,7 +1469,7 @@ public final class KeymapApiHandler {
             GROUPS_IN_FLIGHT.remove(id);
             logger.error("Keymap action group " + id + ": could not start worker", e);
             response.put("success", false);
-            response.put("error", "Could not start action group");
+            response.put("error", Messages.getOrDefault("errors.keymap_start_group_failed", "Could not start action group"));
             return response;
         }
         logger.info("Keymap action group dispatched: " + id);
@@ -1495,7 +1495,7 @@ public final class KeymapApiHandler {
                 com.overdrive.app.byd.RadioControl.parse(req.optString("radio", ""));
         if (radio == null) {
             response.put("success", false);
-            response.put("error", "Unknown or missing radio (expected wifi/bluetooth/data)");
+            response.put("error", Messages.getOrDefault("errors.keymap_unknown_radio", "Unknown or missing radio (expected wifi/bluetooth/data)"));
             return response;
         }
         // Accept either an explicit boolean or an on/off state string.
@@ -1505,7 +1505,7 @@ public final class KeymapApiHandler {
         boolean ok = com.overdrive.app.byd.RadioControl.set(radio, enable);
         logger.info("Keymap radio '" + radio + "' " + (enable ? "on" : "off") + " -> " + (ok ? "SUCCESS" : "FAILED"));
         response.put("success", ok);
-        if (!ok) response.put("error", "Radio toggle failed");
+        if (!ok) response.put("error", Messages.getOrDefault("errors.keymap_radio_toggle_failed", "Radio toggle failed"));
         return response;
     }
 
@@ -1519,14 +1519,14 @@ public final class KeymapApiHandler {
         String pkg = req.optString("package", "");
         if (pkg == null || pkg.isBlank()) {
             response.put("success", false);
-            response.put("error", "Missing app package");
+            response.put("error", Messages.getOrDefault("errors.keymap_missing_app_pkg", "Missing app package"));
             return response;
         }
         boolean split = req.optBoolean("split", false);
         boolean ok = com.overdrive.app.launcher.AppLauncher.launch(pkg, split);
         logger.info("Keymap openApp '" + pkg + "'" + (split ? " [split]" : "") + " -> " + (ok ? "SUCCESS" : "FAILED"));
         response.put("success", ok);
-        if (!ok) response.put("error", "Could not launch " + pkg);
+        if (!ok) response.put("error", Messages.getOrDefault("errors.keymap_launch_failed_fmt", "Could not launch {0}", pkg));
         return response;
     }
 
@@ -1581,14 +1581,14 @@ public final class KeymapApiHandler {
             // Signal a 403 to the single-fire caller; runSequence strips this and
             // just treats the step as failed. Never executes when the gate is off.
             response.put("success", false);
-            response.put("error", "Advanced keymap actions are disabled.");
+            response.put("error", Messages.getOrDefault("errors.keymap_advanced_disabled", "Advanced keymap actions are disabled."));
             response.put("httpStatus", 403);
             return response;
         }
         String cmd = req.optString("cmd", "");
         if (cmd.isBlank()) {
             response.put("success", false);
-            response.put("error", "Missing shell command");
+            response.put("error", Messages.getOrDefault("errors.keymap_missing_shell", "Missing shell command"));
             return response;
         }
         try {

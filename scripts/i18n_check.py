@@ -81,12 +81,59 @@ def warn(msg):
     print(f"::warning::{msg}")
 
 
-def trivial_identical(s):
-    """URLs, format strings, brand names and 1-2 word abbreviations are
-    legitimately identical across locales — don't flag them."""
-    if "http" in s or "%" in s or "/" in s:
+# Checks (errors fail the job):
+#   * Android XML: every string/plurals resource in res/values exists in
+#     res/values-zh-rCN with the same quantity set and the same format specifiers
+#   * JSON packs: every key present in en.json exists in zh-CN.json
+#   * placeholders / HTML tags are identical between source and translation
+#   * res/values-zh mirrors res/values-zh-rCN
+#   * static i18n key references in web HTML/JS and Java/Kotlin exist in catalogs
+#   * self-mounting web/shared/*.js DOMContentLoaded scripts guard against pre-i18n races
+#
+# Checks (warnings only):
+#   * keys in zh-CN.json that no longer exist in en.json (stale keys)
+#   * Traditional Chinese characters or Taiwan/HK wording leftovers
+#   * placeholders that appear to have been translated
+#   * EN == ZH identical values outside the explicit brand/protocol/unit allowlist
+
+# Explicit allowlist for strings that are legitimately identical between EN and zh-CN
+# (brands, protocols, CLI commands, units, URLs, format-only templates, short codes).
+IDENTICAL_ALLOWLIST = {
+    "OverDrive", "OVERDRIVE", "ABRP", "MQTT", "Telegram", "Tailscale", "WireGuard",
+    "Sing-Box", "Home Assistant", "GitHub Issues", "Google Drive", "OneDrive",
+    "Dropbox", "Nextcloud", "WebDAV / NAS", "SFTP", "GPS", "USB", "VIN", "ACC",
+    "ECO", "CPU", "PID", "RSSI", "SOH", "SOC", "URL:", "kWh", "/kWh", "dBm", "bar",
+    "kPa", "PSI", "SoC %", "SOC %", "SOH: --%", "SOH {pct}%", "MQTT: {0}",
+    "{n} kWh", "{n} Mbps", "{kwh} kWh/km × {rate}/kWh", "{used} / {total} MB",
+    "<{threshold}", ">{threshold}", "USB / Overdrive / trips", "xxxxxxxx",
+    "ABRP - OverDrive", "MQTT - OverDrive", "WireGuard - OverDrive",
+    "Telegram - OverDrive", "overdrive-backup.json", "adb connect %1$s",
+    "adb shell touch /data/local/tmp/.overdrive_pin_reset",
+    "%1$s (PID: %2$d)", "%1$.1f kWh · %2$s", "OverDrive %1$s · %2$s",
+    "%1$.1f kWh", "github.com/komes2018/Overdrive-release-cn",
+}
+IDENTICAL_KEY_ALLOWLIST = {"log_entry_default_tag"}
+
+# Web/JS doc examples or dynamic-prefix fragments that are not literal keys.
+WEB_REF_IGNORE_PREFIXES = (
+    "window.", "document.", "console.", "math.", "object.", "array.",
+    "json.", "location.", "navigator.",
+)
+WEB_REF_IGNORE_KEYS = {"foo.bar"}
+
+
+def trivial_identical(s, key=None):
+    """Explicit allowlist check for strings legitimately identical across locales."""
+    if key in IDENTICAL_KEY_ALLOWLIST:
         return True
-    if re.fullmatch(r"[A-Za-z0-9_.+\- ]+", s) and len(s.split()) <= 2:
+    s_stripped = s.strip()
+    if s_stripped in IDENTICAL_ALLOWLIST:
+        return True
+    if s_stripped.startswith(("http://", "https://")):
+        return True
+    # Strings with only placeholders, digits, punctuation, and whitespace
+    no_ph = FMT.sub("", s_stripped)
+    if not re.search(r"[A-Za-z]{3,}", no_ph):
         return True
     return False
 
@@ -153,7 +200,7 @@ def compare_xml():
                     warn(f"[{target}] `{k}` HTML tag count differs")
                 if TRANSLATED_PH.search(b):
                     err(f"[{target}] `{k}` placeholder appears translated: {b[:60]}")
-                if a == b and re.search(r"[A-Za-z]{3,}", a) and not trivial_identical(a):
+                if a == b and re.search(r"[A-Za-z]{3,}", a) and not trivial_identical(a, k):
                     warn(f"[{target}] `{k}` identical to English: {a[:50]}")
         for k in tgt:
             if k not in src:
@@ -205,7 +252,113 @@ def compare_json():
                 warn(f"[{label}] `{k}` HTML tag count differs")
             if TRANSLATED_PH.search(b):
                 err(f"[{label}] `{k}` placeholder appears translated: {b[:60]}")
+            if a == b and re.search(r"[A-Za-z]{3,}", a) and not trivial_identical(a, k):
+                warn(f"[{label}] `{k}` identical to English: {a[:50]}")
         print(f"{label}: en={len(en)} zh={len(zh)} missing={len(missing)} stale={len(extra)}")
+
+
+def check_key_references():
+    """Verify static i18n key references in web HTML/JS and Java/Kotlin exist in catalogs."""
+    web_en = flat(json.load(open(JSON_PAIRS[0][0], encoding="utf-8")))
+    web_zh = flat(json.load(open(JSON_PAIRS[0][1], encoding="utf-8")))
+    srv_en = flat(json.load(open(JSON_PAIRS[1][0], encoding="utf-8")))
+    srv_zh = flat(json.load(open(JSON_PAIRS[1][1], encoding="utf-8")))
+
+    def is_dynamic_call_end(txt, end_pos):
+        tail = txt[end_pos:end_pos + 16].lstrip()
+        return tail.startswith("+")
+
+    web_root = os.path.join(ASSETS, "web")
+    missing_web: set[tuple[str, str]] = set()
+    # Match literal keys not followed by `+` string concatenation
+    re_data_i18n = re.compile(r"""data-i18n\s*=\s*["']([a-z][a-z0-9_]*\.[a-z0-9_.]+)["']""")
+    re_data_attr = re.compile(r"""data-i18n-attr\s*=\s*["']([^"']+)["']""")
+    re_byd_t = re.compile(r"""\bBYD\.i18n\.(?:t|plural)\s*\(\s*["']([a-z][a-z0-9_]*\.[a-z0-9_.]+)["']""")
+    re_local_t = re.compile(r"""\b(?:_t|tt|tr|t)\s*\(\s*["']([a-z][a-z0-9_]*\.[a-z0-9_.]+)["']""")
+    for base, _, fnames in os.walk(web_root):
+        for fn in sorted(fnames):
+            if not fn.endswith((".html", ".js")):
+                continue
+            p = os.path.join(base, fn)
+            rel = os.path.relpath(p, ROOT)
+            txt = open(p, encoding="utf-8").read()
+            # Strip line/block comments for doc examples in core.js
+            is_core = fn == "core.js"
+            for m in re_data_i18n.finditer(txt):
+                k = m.group(1)
+                if k.endswith("_") or k.endswith(".") or is_dynamic_call_end(txt, m.end()):
+                    continue
+                if k not in web_en or k not in web_zh:
+                    missing_web.add((rel, k))
+            for m in re_data_attr.finditer(txt):
+                for part in m.group(1).split(";"):
+                    if ":" not in part:
+                        continue
+                    k = part.split(":", 1)[1].strip()
+                    if re.fullmatch(r"[a-z][a-z0-9_]*\.[a-z0-9_.]+", k) and not k.endswith(("_", ".")):
+                        if k not in web_en or k not in web_zh:
+                            missing_web.add((rel, k))
+            for pat in (re_byd_t, re_local_t):
+                for m in pat.finditer(txt):
+                    k = m.group(1)
+                    if is_core and k in ("nav.live_view", "trip.tier_score", "trip.stored", "foo.bar"):
+                        continue
+                    if k in WEB_REF_IGNORE_KEYS or k.startswith(WEB_REF_IGNORE_PREFIXES):
+                        continue
+                    if k.endswith(("_", ".")) or is_dynamic_call_end(txt, m.end()):
+                        continue
+                    # Ignore plural base keys whose subkeys (.one/.other) exist
+                    if any(kk.startswith(k + ".") for kk in web_en):
+                        continue
+                    if k not in web_en or k not in web_zh:
+                        missing_web.add((rel, k))
+    for rel, k in sorted(missing_web):
+        err(f"[web-ref] missing key `{k}` referenced in {rel}")
+
+    java_root = os.path.join(ROOT, "app", "src", "main", "java")
+    missing_srv: set[tuple[str, str]] = set()
+    re_srv = re.compile(r"""\bMessages\.(?:get|getOrDefault)\s*\(\s*["']([a-z][a-z0-9_]*\.[a-zA-Z0-9_.]+)["']""")
+    for base, _, fnames in os.walk(java_root):
+        for fn in sorted(fnames):
+            if not fn.endswith((".java", ".kt")):
+                continue
+            p = os.path.join(base, fn)
+            rel = os.path.relpath(p, ROOT)
+            txt = open(p, encoding="utf-8").read()
+            for m in re_srv.finditer(txt):
+                k = m.group(1)
+                if k.endswith(("_", ".")) or is_dynamic_call_end(txt, m.end()):
+                    continue
+                if k not in srv_en or k not in srv_zh:
+                    missing_srv.add((rel, k))
+    for rel, k in sorted(missing_srv):
+        err(f"[server-ref] missing key `{k}` referenced in {rel}")
+    print(f"key refs: web_missing={len(missing_web)} server_missing={len(missing_srv)}")
+
+
+def check_web_init_races():
+    """Flag self-mounting web/shared/*.js scripts that run on DOMContentLoaded with i18n
+    but lack data-i18n attributes, BYD.i18n.onChange, or BYD.i18n.init() gating."""
+    shared_dir = os.path.join(ASSETS, "web", "shared")
+    flagged = 0
+    for fn in sorted(os.listdir(shared_dir)):
+        if not fn.endswith(".js"):
+            continue
+        p = os.path.join(shared_dir, fn)
+        txt = open(p, encoding="utf-8").read()
+        if "DOMContentLoaded" not in txt:
+            continue
+        if "BYD.i18n.t" not in txt and "i18n.t(" not in txt:
+            continue
+        # Only inspect scripts that actually inject/create DOM nodes
+        if not any(api in txt for api in ("createElement(", "innerHTML", "appendChild(")):
+            continue
+        if any(g in txt for g in ("data-i18n", "BYD.i18n.onChange", "i18n.init(")):
+            continue
+        rel = os.path.relpath(p, ROOT)
+        err(f"[web-race] {rel} mounts DOM on DOMContentLoaded using i18n without data-i18n / onChange / init().then guard")
+        flagged += 1
+    print(f"web init race check: flagged={flagged}")
 
 
 def check_variant():
@@ -230,6 +383,8 @@ def main():
     strict = "--strict" in sys.argv
     compare_xml()
     compare_json()
+    check_key_references()
+    check_web_init_races()
     check_variant()
     print(f"\nerrors={len(errors)} warnings={len(warnings)}")
     if errors:

@@ -261,7 +261,8 @@
         "private": "隱私權",
         "public": "公眾",
         "url_label": "URL：",
-        "charging": "充電中"
+        "charging": "充電中",
+        "ethernet": "乙太網路"
     },
     "common": {
         "save": "儲存",
@@ -318,7 +319,19 @@
         "remote_access": "遠端接入",
         "access_code": "接入代碼",
         "access_mode": "接入方式",
-        "saving": "拯救我們的生命."
+        "saving": "拯救我們的生命.",
+        "move_up": "上移",
+        "move_down": "下移",
+        "status_rec_badge": "● 錄製中",
+        "status_view_badge": "● 預覽中",
+        "status_off_badge": "○ 關閉",
+        "camera_n_fmt": "攝影機 {id}",
+        "rec_quality_low": "低畫質 (10fps, 2Mbps)",
+        "rec_quality_reduced": "均衡畫質 (15fps, 2.5Mbps)",
+        "rec_quality_normal": "標準畫質 (25fps, 4Mbps)",
+        "stream_quality_ultra_low": "極省流 (5fps, 400kbps)",
+        "stream_quality_lq": "流暢 (10fps, 800kbps)",
+        "stream_quality_hq": "高畫質 (15fps, 2Mbps)"
     },
     "errors": {
         "generic": "發生了一些問題.",
@@ -463,7 +476,8 @@
         "data_quota_err_threshold": "請輸入 50 到 100 之間的整數百分比。",
         "data_quota_status_wifi": "目前已連接 Wi-Fi（不限流量）· 本月行動數據已用：{used}",
         "data_quota_status_unlimited": "目前為不限流量 · 本月行動數據已用：{used}",
-        "data_quota_status_used": "本月行動數據已用：{used} / {limit} GB（{pct}%）"
+        "data_quota_status_used": "本月行動數據已用：{used} / {limit} GB（{pct}%）",
+        "default_browser_label": "瀏覽器"
     },
     "trip": {
         "tab_trips": "行程",
@@ -779,7 +793,9 @@
             "from": "起",
             "to": "迄",
             "apply": "套用"
-        }
+        },
+        "range_vs_fmt": "{pred} 對比錶顯 {builtin} {unit}",
+        "range_band_fmt": "預估區間 {low} – {high} {unit}"
     },
     "automation": {
         "tab_automations": "自動化",
@@ -919,7 +935,8 @@
         "bt_device_pick": "選擇已配對藍牙裝置…",
         "bt_device_custom": "手動輸入裝置名稱…",
         "bt_device_connected": "已連線",
-        "bt_device_hint": "可從下拉選單選擇已配對的藍牙裝置，或手動輸入完整裝置名稱。"
+        "bt_device_hint": "可從下拉選單選擇已配對的藍牙裝置，或手動輸入完整裝置名稱。",
+        "ref_missing_fmt": "{name}（已遺失）"
     },
     "recording": {
         "tab_status": "狀態",
@@ -1152,6 +1169,12 @@
         "empty_index_down_text": "錄影檔案已安全保存於儲存裝置，但媒體庫索引無法使用。正在自動重試…",
         "empty_none_title": "沒有任何錄音",
         "empty_none_text": "當有時, 錄音將會顯示在此.",
+        "parking_session_prefix": "本次停車",
+        "parking_session_banner": "目前僅顯示本次停車事件",
+        "parking_session_banner_at": "目前僅顯示停車 {time} 的事件",
+        "parking_session_clear": "查看全部",
+        "empty_parking_title": "本次停車暫無事件錄影",
+        "empty_parking_text": "目前已依本次停車紀錄篩選，歷史錄影仍在媒體庫中。",
         "no_preview": "暫無預覽",
         "badge_sentry": "哨兵",
         "badge_proximity": "靠近感應",
@@ -1235,7 +1258,8 @@
         "player_error_title": "目前瀏覽器無法播放此錄影",
         "player_error_codec_hint": "此錄影可能為 H.265 (HEVC) 編碼，目前瀏覽器不支援解碼。請點擊右下角「下載」後使用本機播放器觀看，或在「行車記錄 / 哨兵」設定中將視訊編碼改為 H.264。",
         "player_error_network_hint": "載入影片時發生網路錯誤，請檢查車機遠端連線狀態後重試。",
-        "player_error_generic_hint": "影片播放失敗（錯誤碼 {code}），可嘗試點擊右下角「下載」後於本機播放器開啟。"
+        "player_error_generic_hint": "影片播放失敗（錯誤碼 {code}），可嘗試點擊右下角「下載」後於本機播放器開啟。",
+        "create_evidence_pack": "產生 AI 事件證據包"
     },
     "surveillance": {
         "tab_general": "總統",
@@ -1683,7 +1707,11 @@
         "recording_quality": "監控畫質",
         "recording_quality_desc": "停車 (ACC 關閉) 監控錄影的 Quality — 與行車記錄器的畫質獨立。等級越高保留的細節越多,但佔用的儲存空間也越多。",
         "camera_fps": "監控 FPS",
-        "camera_fps_desc_split": "停車（ACC 關閉）監控的影格率 — 與行車記錄器獨立。停車時調低可節省電力與儲存空間。"
+        "camera_fps_desc_split": "停車（ACC 關閉）監控的影格率 — 與行車記錄器獨立。停車時調低可節省電力與儲存空間。",
+        "android_wake_saved_on": "已請求駐車期間保持 Android 喚醒；硬體供電將盡力維持",
+        "android_wake_saved_off": "車機在駐車期間可能進入休眠（下次熄火下電生效）",
+        "screen_deterrent_server_returned": "伺服器回傳：{msg}",
+        "screen_deterrent_remove_failed": "無法移除該素材"
     },
     "mqtt": {
         "tab_connections": "連接方式",
@@ -2042,7 +2070,12 @@
         "data_usage_background": "背景",
         "data_usage_no_data": "尚未記錄數據",
         "data_usage_collecting": "正在收集——用量將於未來幾天逐步累積後顯示。",
-        "data_usage_unavailable": "此裝置的核心不支援依應用程式統計數據。"
+        "data_usage_unavailable": "此裝置的核心不支援依應用程式統計數據。",
+        "top_cpu_fmt": "{raw} / {cap}% 峰值",
+        "tasks_sleeping_fmt": "休眠 {n}",
+        "tasks_zombie_fmt": "殭屍 {n}",
+        "process_unknown": "未知",
+        "soc_stale_suffix": " • 資料陳舊"
     },
     "update": {
         "check_for_updates": "查看更新",
@@ -2117,7 +2150,19 @@
         "uploaded_body": "請將此 8 位代碼傳送給維護者，並簡述遇到的問題現象：",
         "uploaded_where": "可透過小紅書私訊或 GitHub Issues 回報：",
         "uploaded_privacy": "已遮蔽機密 · 7 天後自動過期銷毀",
-        "copy_code": "複製代碼"
+        "copy_code": "複製代碼",
+        "daemon_camera": "攝影機守護行程",
+        "daemon_accsentry": "ACC 哨兵守護行程",
+        "daemon_sentry": "駐車哨兵守護行程",
+        "daemon_telegram": "Telegram 機器人",
+        "daemon_cloudflared": "Cloudflared 通道",
+        "daemon_zrok": "Zrok 通道",
+        "daemon_tailscale": "Tailscale",
+        "daemon_wireguard": "WireGuard",
+        "daemon_singbox": "Sing-box 代理",
+        "daemon_bydevent": "BYD 事件守護行程",
+        "rate_limited": "日誌上傳過於頻繁，請稍後再試",
+        "payload_too_large": "日誌體積超過 2 MiB 上限"
     },
     "vehicle": {
         "model_name_seal": "海豹 (Seal)",
@@ -2335,7 +2380,9 @@
     "map": {
         "your_vehicle": "您的車輛",
         "your_vehicle_sub": "OverDrive 監控",
-        "you_are_here": "你在這裡"
+        "you_are_here": "你在這裡",
+        "freshness_cached": "{time}（快取）",
+        "freshness_stale": "{time}（已過期）"
     },
     "pip": {
         "select_camera": "選擇相機",
@@ -2359,7 +2406,12 @@
         "connecting": "連線中…",
         "connection_failed": "聯繫失敗",
         "decoder_not_loaded": "沒有加載的解碼器",
-        "decoder_failed": "解碼失敗"
+        "decoder_failed": "解碼失敗",
+        "btn_left": "左",
+        "btn_front": "前",
+        "btn_all": "全",
+        "btn_rear": "後",
+        "btn_right": "右"
     },
     "stream": {
         "front_camera": "前部攝影機",
@@ -2413,7 +2465,8 @@
     "theme": {
         "dark": "深色",
         "light": "淺色",
-        "auto": "自動"
+        "auto": "自動",
+        "title": "主題"
     },
     "about": {
         "page_title": "關於 — OverDrive",
@@ -2443,7 +2496,9 @@
             "donate_note": "點擊二維碼可放大掃碼 · 每一份心意都會用於車型適配、加速下載與新功能打磨 · 贊助完全自願，不影響任何功能。",
             "website_title": "官方網站",
             "website_value": "komes2018.cloud · 功能介紹、安裝指南與更新日誌",
-            "website_url": "https://komes2018.cloud"
+            "website_url": "https://komes2018.cloud",
+            "donate_alipay_qr": "支付寶收款碼",
+            "donate_wechat_qr": "微信支付讚賞碼"
         },
         "thanks_subtitle": "在貢獻者和支持者的幫助下打造。"
     },
@@ -2749,7 +2804,9 @@
         "detail_odometer": "里程表",
         "odometer_short": "ODO",
         "detail_since_last_charge": "距上次充電",
-        "since_last_charge": "距上次充電已行駛 {distance}"
+        "since_last_charge": "距上次充電已行駛 {distance}",
+        "location": "充電位置",
+        "temp_avg_fmt": "平均 {temp}°"
     },
     "backup": {
         "restoring": "還原中…",
@@ -3330,7 +3387,13 @@
         "sealion7_walk_away": "斷線鎖車前須先偵測到遠離訊號",
         "bluetooth_walk_away_desc": "請在進階模式下校準靠近與遠離閾值。藍牙中斷後須連續多次偵測到弱訊號才會計入鎖車判定；處於遠離狀態的時間與斷線確認時間會合併計入鎖車確認時長。",
         "sealion7_walk_away_lock_detail": "每部活躍手機都必須有新鮮的「遠離」訊號。僅在偵測到遠離訊號後再中斷連線，方確認為離車。",
-        "phone_disconnection_without_away": "手機未偵測到連續遠離訊號即中斷，離車自動鎖車已暫停。"
+        "phone_disconnection_without_away": "手機未偵測到連續遠離訊號即中斷，離車自動鎖車已暫停。",
+        "err_timing_ranges": "請使用 4–60 秒濾波視窗、2–30 秒確認時長以及 10–300 秒冷卻間隔。",
+        "age_lt_1s": "<1 秒前",
+        "age_sec_fmt": "{n} 秒前",
+        "age_min_fmt": "{n} 分鐘前",
+        "age_hr_fmt": "{n} 小時前",
+        "marker_nearby_fmt": "{name} · 在附近"
     },
     "widgets": {
         "page_title": "桌面微件",
@@ -3415,5 +3478,28 @@
         "enabled_toast": "桌面微件已啟用",
         "disabled_toast": "桌面微件已停用",
         "save_failed": "儲存失敗"
+    },
+    "parking": {
+        "live_tag": "停泊中",
+        "side_front": "前方",
+        "side_rear": "後方",
+        "side_left": "左側",
+        "side_right": "右側"
+    },
+    "genai": {
+        "sunshade_open": "開啟",
+        "sunshade_close": "關閉",
+        "sunshade_stop": "停止",
+        "sunshade_adjust": "調節",
+        "tokens_input": "輸入 {n}",
+        "tokens_output": "輸出 {n}",
+        "tokens_total": "總計 {n}",
+        "tokens_summary": "{parts} Token"
+    },
+    "safekeep": {
+        "s3_minio_self_hosted": "MinIO / Garage（自建）",
+        "quota_pct_full": "已用 {pct}%",
+        "default_vehicle_name": "我的愛車",
+        "kit_file_header": "# OverDrive 防沖鎖存復原金鑰\n# 請妥善保密。解密指令：age -d -i 本檔案名 backup.age\n# 公鑰：{pub}"
     }
 }

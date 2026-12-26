@@ -92,11 +92,18 @@ class SettingsAboutFragment : Fragment() {
         // then resolve the persisted GitHub label off the looper and post it —
         // getDisplayVersion does a /data/local/tmp file read, which must not run
         // on the main thread (same off-thread pattern as the channel toggle).
-        versionView.text = AppUpdater.getInstalledVersion()
+        val initialVer = AppUpdater.getInstalledVersion()
+        versionView.text = if (initialVer == AppUpdater.DISPLAY_VERSION_FALLBACK)
+            getString(R.string.version_manually_installed) else initialVer
         (avatarExecutor ?: java.util.concurrent.Executors.newSingleThreadExecutor()
             .also { avatarExecutor = it }).execute {
             val resolved = AppUpdater.getDisplayVersion(requireContext().applicationContext)
-            mainHandler.post { if (isAdded && view.parent != null) versionView.text = resolved }
+            mainHandler.post {
+                if (isAdded && view.parent != null) {
+                    versionView.text = if (resolved == AppUpdater.DISPLAY_VERSION_FALLBACK)
+                        getString(R.string.version_manually_installed) else resolved
+                }
+            }
         }
         view.findViewById<TextView>(R.id.tvAboutBuild).text = BuildConfig.APPLICATION_ID
         setupVehicleInformation(view)
@@ -204,7 +211,12 @@ class SettingsAboutFragment : Fragment() {
         (avatarExecutor ?: Executors.newSingleThreadExecutor().also { avatarExecutor = it })
             .execute {
                 val resolved = AppUpdater.getDisplayVersion(requireContext().applicationContext)
-                mainHandler.post { if (isAdded && view?.parent != null) versionView.text = resolved }
+                mainHandler.post {
+                    if (isAdded && view?.parent != null) {
+                        versionView.text = if (resolved == AppUpdater.DISPLAY_VERSION_FALLBACK)
+                            getString(R.string.version_manually_installed) else resolved
+                    }
+                }
             }
         refreshVehicleInformation(v)
     }

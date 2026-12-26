@@ -40,6 +40,7 @@ BYD.events = {
     // one (e.g. "only what's on the SD card").
     storageFilter: '',
     lockedOnly: false,
+    parkingSessionId: '',
 
     // Free-text place substring filter — separate from actorFilter.place
     // (which is the exact-match chip selection). Routed through
@@ -574,6 +575,7 @@ BYD.events = {
         if (heroParam) this.renderHeroBanner(heroParam);
 
         this.renderCalendar();
+        this.updateParkingSessionBanner();
         this.updateRecordingsTitle();
         this.updateCalendarButton();
         await this.loadDatesWithRecordings();
@@ -910,8 +912,82 @@ BYD.events = {
         this.renderCalendar();
     },
     
+    _tParking(key, params, fallback) {
+        if (window.BYD && BYD.i18n && typeof BYD.i18n.t === 'function') {
+            var translated = BYD.i18n.t(key, params);
+            if (translated && translated !== key) return translated;
+        }
+        return fallback;
+    },
+
+    _formatParkingSessionTime(sessionId) {
+        var m = /^park_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})\d{2}(?:_\d+)?$/.exec(String(sessionId || ''));
+        if (!m) return '';
+        var year = parseInt(m[1], 10);
+        var month = parseInt(m[2], 10);
+        var day = parseInt(m[3], 10);
+        var now = new Date();
+        var hhmm = m[4] + ':' + m[5];
+        if (now.getFullYear() === year && (now.getMonth() + 1) === month && now.getDate() === day) {
+            return hhmm;
+        }
+        return m[2] + '-' + m[3] + ' ' + hhmm;
+    },
+
+    updateParkingSessionBanner() {
+        var bar = document.getElementById('parkingFilterBar');
+        var textEl = document.getElementById('parkingFilterText');
+        if (!bar) return;
+        if (!this.parkingSessionId) {
+            bar.classList.remove('active');
+            return;
+        }
+        var timeLabel = this._formatParkingSessionTime(this.parkingSessionId);
+        if (textEl) {
+            if (timeLabel) {
+                textEl.textContent = this._tParking(
+                    'events.parking_session_banner_at',
+                    { time: timeLabel },
+                    '当前仅显示停车 ' + timeLabel + ' 的事件'
+                );
+            } else {
+                textEl.textContent = this._tParking(
+                    'events.parking_session_banner',
+                    null,
+                    '当前仅显示本次停车事件'
+                );
+            }
+        }
+        bar.classList.add('active');
+    },
+
+    _dropParkingSessionState() {
+        if (!this.parkingSessionId) return false;
+        this.parkingSessionId = '';
+        try {
+            if (window.location && window.location.href && window.history && typeof window.history.replaceState === 'function') {
+                var u = new URL(window.location.href);
+                u.searchParams.delete('parkingSessionId');
+                window.history.replaceState({}, '', u.toString());
+            }
+        } catch (e) { /* older WebViews — non-fatal */ }
+        this.updateParkingSessionBanner();
+        this._invalidatePlaceMemo();
+        return true;
+    },
+
+    clearParkingSessionFilter() {
+        if (!this._dropParkingSessionState()) return;
+        this.updateRecordingsTitle();
+        this.currentPage = 1;
+        this.loadRecordings();
+    },
+
     selectDate(dateKey) {
         this.selectedDate = this.selectedDate === dateKey ? null : dateKey;
+        if (this.selectedDate && this.parkingSessionId) {
+            this._dropParkingSessionState();
+        }
         document.querySelectorAll('.calendar-day').forEach(el => {
             el.classList.toggle('selected', el.dataset.date === this.selectedDate);
         });
@@ -923,6 +999,9 @@ BYD.events = {
     },
     
     setFilter(filter) {
+        if (this.parkingSessionId && filter !== 'sentry') {
+            this._dropParkingSessionState();
+        }
         this.currentFilter = filter;
         document.querySelectorAll('.filter-tab').forEach(tab => {
             tab.classList.toggle('active', tab.dataset.filter === filter);
@@ -1199,9 +1278,14 @@ BYD.events = {
     
     updateRecordingsTitle() {
         const title = document.getElementById('recordingsTitle');
-        let prefix = this.selectedDate
-            ? (BYD.formatDate ? BYD.formatDate(this.selectedDate) : this.selectedDate)
-            : BYD.i18n.t('events.all');
+        let prefix;
+        if (this.selectedDate) {
+            prefix = BYD.formatDate ? BYD.formatDate(this.selectedDate) : this.selectedDate;
+        } else if (this.parkingSessionId) {
+            prefix = this._tParking('events.parking_session_prefix', null, '本次停车');
+        } else {
+            prefix = BYD.i18n.t('events.all');
+        }
 
         var suffixKey;
         if (this.currentFilter === 'sentry') suffixKey = 'events.title_sentry';
@@ -1695,6 +1779,17 @@ BYD.events = {
                 // would overwrite the honest card with "No recordings found",
                 // reinstating exactly the lie this fix removes.
                 this._replaceRecordingList(list, this._indexDownCardHtml());
+            } else if (this.parkingSessionId) {
+                var parkingEmptyTitle = this._tParking('events.empty_parking_title', null, '本次停车暂无事件录像');
+                var parkingEmptyText = this._tParking('events.empty_parking_text', null, '当前已按本次停车记录筛选，历史录像仍在媒体库中。');
+                var parkingClearLabel = this._tParking('events.parking_session_clear', null, '查看全部');
+                this._replaceRecordingList(list,
+                    '<div class="empty-state">' +
+                    '<svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg>' +
+                    '<div class="empty-title">' + this._esc(parkingEmptyTitle) + '</div>' +
+                    '<div class="empty-text">' + this._esc(parkingEmptyText) + '</div>' +
+                    '<button type="button" class="empty-state-action" onclick="BYD.events.clearParkingSessionFilter()">' + this._esc(parkingClearLabel) + '</button>' +
+                    '</div>');
             } else {
                 this._replaceRecordingList(list, '<div class="empty-state"><svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg><div class="empty-title">' + BYD.i18n.t('events.empty_none_title') + '</div><div class="empty-text">' + BYD.i18n.t('events.empty_none_text') + '</div></div>');
             }
@@ -1794,7 +1889,7 @@ BYD.events = {
                 (this.selectMode ? '' : 
                 '<div class="recording-actions">' +
                 '<button class="action-btn lock' + (rec.locked ? ' is-locked' : '') + '" onclick="event.stopPropagation(); BYD.events.toggleLock(\'' + this._jsStr(recordingKey) + '\')" title="' + this._esc(rec.locked ? ((BYD.i18n && BYD.i18n.t && BYD.i18n.t('events.unlock_clip') !== 'events.unlock_clip') ? BYD.i18n.t('events.unlock_clip') : '解除防覆盖锁定') : ((BYD.i18n && BYD.i18n.t && BYD.i18n.t('events.lock_clip') !== 'events.lock_clip') ? BYD.i18n.t('events.lock_clip') : '锁定防覆盖')) + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></button>' +
-                '<button class="action-btn" onclick="event.stopPropagation(); BYD.events.createIncidentPack(\'' + this._jsStr(recordingKey) + '\')" title="Create AI evidence pack"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/><path d="M5 5l14 14"/></svg></button>' +
+                '<button class="action-btn" onclick="event.stopPropagation(); BYD.events.createIncidentPack(\'' + this._jsStr(recordingKey) + '\')" title="' + this._esc((BYD.i18n && BYD.i18n.t('events.create_evidence_pack')) || '生成 AI 事件证据包') + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/><path d="M5 5l14 14"/></svg></button>' +
                 '<button class="action-btn" onclick="event.stopPropagation(); BYD.events.downloadVideo(\'' + this._jsStr(recordingKey) + '\')" title="' + BYD.i18n.t('common.download') + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>' +
                 '<button class="action-btn delete" onclick="event.stopPropagation(); BYD.events.deleteRecording(\'' + this._jsStr(recordingKey) + '\')" title="' + BYD.i18n.t('common.delete') + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>' +
                 '</div>') +

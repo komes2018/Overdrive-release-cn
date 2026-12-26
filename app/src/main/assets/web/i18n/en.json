@@ -201,7 +201,8 @@
         "settings_end_trigger_desc": "When a parking session closes. \"When I return\": first door open or unlock (or power-on). \"When the car powers on\": door and unlock only refresh the returned stills. \"When I drive away\": waits until the gear leaves P; without a usable gear reading it closes ~2 minutes after power-on.",
         "end_trigger_return": "When I return",
         "end_trigger_power_on": "When the car powers on",
-        "end_trigger_drive_away": "When I drive away"
+        "end_trigger_drive_away": "When I drive away",
+        "live_tag": "LIVE"
     },
     "communicate": {
         "output_level": "Custom voice level",
@@ -562,7 +563,8 @@
         "disconnected": "Disconnected",
         "private": "PRIVATE",
         "public": "PUBLIC",
-        "url_label": "URL:"
+        "url_label": "URL:",
+        "ethernet": "Ethernet"
     },
     "common": {
         "save": "Save",
@@ -637,7 +639,19 @@
         "surv_status_waiting_acc": "⏸️ Enabled (waiting for ACC OFF)",
         "surv_status_disabled": "Disabled",
         "yolo_loaded": "✅ Loaded",
-        "yolo_not_loaded": "❌ Not Loaded"
+        "yolo_not_loaded": "❌ Not Loaded",
+        "move_up": "Move up",
+        "move_down": "Move down",
+        "status_rec_badge": "● REC",
+        "status_view_badge": "● VIEW",
+        "status_off_badge": "○ OFF",
+        "camera_n_fmt": "Camera {id}",
+        "rec_quality_low": "LOW (10fps, 2Mbps)",
+        "rec_quality_reduced": "REDUCED (15fps, 2.5Mbps)",
+        "rec_quality_normal": "NORMAL (25fps, 4Mbps)",
+        "stream_quality_ultra_low": "ULTRA_LOW (5fps, 400kbps)",
+        "stream_quality_lq": "LQ (10fps, 800kbps)",
+        "stream_quality_hq": "HQ (15fps, 2Mbps)"
     },
     "errors": {
         "generic": "Something went wrong",
@@ -842,7 +856,8 @@
         "cat_desc_tyre_pressure": "Fires when the TPMS reports underpressure or overpressure on any wheel.",
         "cat_desc_tyre_leak": "Fires when the TPMS detects a slow or fast leak. Fast leaks are pushed as critical.",
         "cat_desc_door_opened": "Fires when a door, hood, or trunk is opened while the car is parked (ACC OFF).",
-        "cat_desc_door_closed": "Fires when a door, hood, or trunk is closed while the car is parked (ACC OFF)."
+        "cat_desc_door_closed": "Fires when a door, hood, or trunk is closed while the car is parked (ACC OFF).",
+        "default_browser_label": "Browser"
     },
     "charge": {
         "title": "Charging",
@@ -1065,7 +1080,9 @@
         "tariff_reprice_unconfirmed": "Tariff saved, but past-charge repricing could not be confirmed.",
         "lfp_calibration_badge": "LFP CALIBRATION CANDIDATE",
         "lfp_calibration_note": "LFP calibration candidate. ",
-        "poisoned_detail_note": "Contradictory power and charging energy are hidden because this session contains invalid legacy power data."
+        "poisoned_detail_note": "Contradictory power and charging energy are hidden because this session contains invalid legacy power data.",
+        "location": "Charging location",
+        "temp_avg_fmt": "{temp}° avg"
     },
     "trip": {
         "tab_trips": "Trips",
@@ -1433,7 +1450,9 @@
         "rel_sec_ago": "{n}s ago",
         "rel_min_ago": "{n} min ago",
         "rel_hour_ago": "{n}h ago",
-        "rel_day_ago": "{n}d ago"
+        "rel_day_ago": "{n}d ago",
+        "range_vs_fmt": "{pred} vs {builtin} {unit}",
+        "range_band_fmt": "{low} – {high} {unit} range"
     },
     "automation": {
         "mode_label": "Execution mode",
@@ -1657,7 +1676,8 @@
         "add_action": "Add action",
         "running": "Running…",
         "action_vehicle": "Control vehicle",
-        "confirm_delete": "Are you sure you want to delete the automation rule \"{0}\"?"
+        "confirm_delete": "Are you sure you want to delete the automation rule \"{0}\"?",
+        "ref_missing_fmt": "{name} (missing)"
     },
     "community": {
         "tab_community": "Community",
@@ -1966,6 +1986,12 @@
         "empty_index_down_text": "Your recordings are safe on disk, but the library index is down. Retrying automatically…",
         "empty_none_title": "No recordings found",
         "empty_none_text": "Recordings will appear here when available",
+        "parking_session_prefix": "This park",
+        "parking_session_banner": "Filtered to this parking session",
+        "parking_session_banner_at": "Filtered to park {time}",
+        "parking_session_clear": "Show all",
+        "empty_parking_title": "No events for this parking session",
+        "empty_parking_text": "This view is filtered to one parking session. Your other recordings are still in the library.",
         "no_preview": "No preview",
         "badge_sentry": "Surveillance",
         "badge_proximity": "Proximity",
@@ -2079,7 +2105,8 @@
         "toast_lock_quota": "Locked clips reached the 40% quota cap — unlock older clips first",
         "toast_lock_count_limit": "Reached max 50 locked clips per category — unlock older clips first",
         "toast_locked_cannot_delete": "This clip is locked against overwrite — unlock it before deleting",
-        "seek": "Seek"
+        "seek": "Seek",
+        "create_evidence_pack": "Create AI evidence pack"
     },
     "surveillance": {
         "tab_general": "General",
@@ -2627,7 +2654,11 @@
         "impact_status_samples": "{n} samples/15s",
         "impact_status_error": "Status unavailable — the sensor service is not reporting",
         "theme_sentry_1": "Sentry 1",
-        "theme_sentry_2": "Sentry 2"
+        "theme_sentry_2": "Sentry 2",
+        "android_wake_saved_on": "Android wake requested while parked; hardware power remains best-effort",
+        "android_wake_saved_off": "The head unit may sleep while parked (next ACC-OFF)",
+        "screen_deterrent_server_returned": "Server returned {msg}",
+        "screen_deterrent_remove_failed": "Could not remove the asset"
     },
     "mqtt": {
         "tab_connections": "Connections",
@@ -3168,7 +3199,12 @@
         "data_tooltip_total": "Total: {val}",
         "data_tooltip_wifi": "Wi-Fi: {val}",
         "data_tooltip_mobile": "Mobile: {val}",
-        "data_tooltip_other": "Other: {val}"
+        "data_tooltip_other": "Other: {val}",
+        "top_cpu_fmt": "{raw} / {cap}% top",
+        "tasks_sleeping_fmt": "{n} sleeping",
+        "tasks_zombie_fmt": "{n} zombie",
+        "process_unknown": "unknown",
+        "soc_stale_suffix": " • stale"
     },
     "update": {
         "check_for_updates": "Check for Updates",
@@ -3245,7 +3281,19 @@
         "uploaded_body": "Share this 8-character code with the maintainer and briefly describe the issue:",
         "uploaded_where": "Send via Xiaohongshu DM or GitHub Issues:",
         "uploaded_privacy": "Secrets redacted · auto-expires in 7 days",
-        "copy_code": "Copy code"
+        "copy_code": "Copy code",
+        "daemon_camera": "Camera",
+        "daemon_accsentry": "ACC Sentry",
+        "daemon_sentry": "Sentry",
+        "daemon_telegram": "Telegram",
+        "daemon_cloudflared": "Cloudflared",
+        "daemon_zrok": "Zrok",
+        "daemon_tailscale": "Tailscale",
+        "daemon_wireguard": "WireGuard",
+        "daemon_singbox": "Sing-box",
+        "daemon_bydevent": "BYD Event",
+        "rate_limited": "Upload rate limit reached, please try again later",
+        "payload_too_large": "Log payload exceeds 2 MiB limit"
     },
     "vehicle": {
         "model_name_seal": "Seal",
@@ -3561,7 +3609,9 @@
         "location_inaccurate": "Location inaccurate ({m}m). Try enabling GPS.",
         "location_found": "Location found",
         "location_failed": "Could not get location",
-        "car_location_unavailable": "Car location not available"
+        "car_location_unavailable": "Car location not available",
+        "freshness_cached": "{time} (cached)",
+        "freshness_stale": "{time} (stale)"
     },
     "pip": {
         "select_camera": "Select Camera",
@@ -3585,7 +3635,12 @@
         "connecting": "Connecting...",
         "connection_failed": "Connection failed",
         "decoder_not_loaded": "Decoder not loaded",
-        "decoder_failed": "Decoder failed"
+        "decoder_failed": "Decoder failed",
+        "btn_left": "L",
+        "btn_front": "F",
+        "btn_all": "ALL",
+        "btn_rear": "R",
+        "btn_right": "RT"
     },
     "stream": {
         "front_camera": "Front Camera",
@@ -3639,7 +3694,8 @@
     "theme": {
         "dark": "Dark",
         "light": "Light",
-        "auto": "Auto"
+        "auto": "Auto",
+        "title": "Theme"
     },
     "backup": {
         "section_title": "Backup & Restore",
@@ -3705,7 +3761,9 @@
             "donate_note": "Tap a QR code to enlarge · Supports vehicle adaptation, faster downloads, and new features · Completely voluntary.",
             "website_title": "Official Website",
             "website_value": "komes2018.cloud · Overview, setup guide & changelog",
-            "website_url": "https://komes2018.cloud"
+            "website_url": "https://komes2018.cloud",
+            "donate_alipay_qr": "Alipay QR",
+            "donate_wechat_qr": "WeChat Pay QR"
         },
         "thanks_subtitle": "Built with the help of contributors and supporters.",
         "legend_count": "Supported more than once",
@@ -4917,7 +4975,15 @@
         "history_peak_power": "{power} kW peak",
         "history_detected_count": "{count} detected",
         "community_automation_fallback": "Community automation",
-        "downloads_count": "{count} downloads"
+        "downloads_count": "{count} downloads",
+        "sunshade_open": "Open",
+        "sunshade_close": "Close",
+        "sunshade_stop": "Stop",
+        "sunshade_adjust": "Adjust",
+        "tokens_input": "Input {n}",
+        "tokens_output": "Output {n}",
+        "tokens_total": "Total {n}",
+        "tokens_summary": "{parts} tokens"
     },
     "storage": {
         "no_limit": "No Limit",
@@ -5370,7 +5436,13 @@
         "status_enabled": "Enabled",
         "power_closures_checked": "Power and closures are checked.",
         "keyfob_source_can": "Vehicle CAN · 0x180",
-        "loading_vehicle": "Loading your selected vehicle…"
+        "loading_vehicle": "Loading your selected vehicle…",
+        "err_timing_ranges": "Use 4–60 second filter windows, 2–30 second confirmations, and a 10–300 second cooldown.",
+        "age_lt_1s": "<1s ago",
+        "age_sec_fmt": "{n}s ago",
+        "age_min_fmt": "{n}m ago",
+        "age_hr_fmt": "{n}h ago",
+        "marker_nearby_fmt": "{name} · Nearby"
     },
     "widgets": {
         "page_title": "Widgets",
@@ -5893,7 +5965,11 @@
         "charging_on": "Charging",
         "charging_off": "Not charging",
         "wifi_connected": "Connected",
-        "wifi_disconnected": "Disconnected"
+        "wifi_disconnected": "Disconnected",
+        "s3_minio_self_hosted": "MinIO / Garage (self-hosted)",
+        "quota_pct_full": "{pct}% full",
+        "default_vehicle_name": "My Car",
+        "kit_file_header": "# OverDrive SafeKeep recovery kit\n# Keep this private. Decrypt with: age -d -i this-file backup.age\n# public key: {pub}"
     },
     "assistant": {
         "open_details": "Open details",

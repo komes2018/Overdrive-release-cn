@@ -67,7 +67,11 @@ public class ConfigBackupApiHandler {
                     includeTrips);
             HttpResponse.sendJsonNoCors(out, bundle.toString());
         } catch (Exception e) {
-            HttpResponse.sendJsonNoCors(out, 500, "{\"error\":\"Could not build backup: " + e.getMessage() + "\"}");
+            HttpResponse.sendJsonNoCors(out, 500, new JSONObject().put(
+                    "error", Messages.getOrDefault(
+                            "backup.err_build_failed_fmt",
+                            "Could not build backup: {0}",
+                            e.getMessage() != null ? e.getMessage() : "")).toString());
         }
     }
 
@@ -81,11 +85,13 @@ public class ConfigBackupApiHandler {
         // Parse the query param properly (not a substring match) so a stray
         // "confirm=true" inside another value can't satisfy the gate.
         if (!preview && !hasConfirmTrue(path)) {
-            HttpResponse.sendJsonError(out, "Restore requires confirmation.");
+            HttpResponse.sendJsonError(out, Messages.getOrDefault(
+                    "backup.err_confirm_required", "Restore requires confirmation."));
             return;
         }
         if (body == null || body.trim().isEmpty()) {
-            HttpResponse.sendJsonError(out, "No backup data received.");
+            HttpResponse.sendJsonError(out, Messages.getOrDefault(
+                    "backup.err_no_data", "No backup data received."));
             return;
         }
 
@@ -94,7 +100,8 @@ public class ConfigBackupApiHandler {
             // Body is the bundle JSON directly (the UI POSTs the parsed file).
             bundle = new JSONObject(body);
         } catch (Exception e) {
-            HttpResponse.sendJsonError(out, "File is not a valid Overdrive backup.");
+            HttpResponse.sendJsonError(out, Messages.getOrDefault(
+                    "backup.err_invalid_file", "File is not a valid Overdrive backup."));
             return;
         }
 

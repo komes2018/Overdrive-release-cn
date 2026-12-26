@@ -67,7 +67,7 @@ public final class TelegramMessages {
         if (lower.contains("could not save") && lower.contains("channel")) {
             return get("error_details.channel_save_failed");
         }
-        if (lower.contains("already in progress")) {
+        if (lower.contains("already in progress") || value.contains("正在进行")) {
             return get("error_details.update_in_progress");
         }
         if (lower.contains("not on the active channel")) {

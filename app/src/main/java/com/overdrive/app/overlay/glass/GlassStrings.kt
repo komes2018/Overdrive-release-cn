@@ -37,6 +37,17 @@ object GlassStrings {
         try { res?.getString(id)?.let { String.format(Locale.US, it, *args) } ?: "" }
         catch (t: Throwable) { fallback(t) { english?.getString(id)?.let { String.format(Locale.US, it, *args) } } }
 
+    fun formatCurrency(currency: String?): String? {
+        if (currency.isNullOrEmpty()) return currency
+        val locale = try {
+            val cfg = res?.configuration
+            if (cfg != null && !cfg.locales.isEmpty) cfg.locales[0] else Locale.getDefault()
+        } catch (_: Throwable) {
+            Locale.getDefault()
+        }
+        return com.overdrive.app.util.CurrencyFormatter.formatForLocale(currency, locale)
+    }
+
     // A broken translation shows the English label, not a blank one.
     private inline fun fallback(t: Throwable, english: () -> String?): String {
         if (!warned) { warned = true; Log.w("GlassStrings", "label lookup failed; using English", t) }

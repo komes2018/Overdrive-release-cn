@@ -159,14 +159,16 @@ public class TelegramApiHandler {
             String token = req.optString("token", "").trim();
             if (token.isEmpty()) {
                 response.put("success", false);
-                response.put("error", "Token is empty");
+                response.put("error", Messages.getOrDefault(
+                        "errors.telegram_token_empty", "Token is empty"));
                 HttpResponse.sendJson(out, response.toString());
                 return;
             }
             // Quick format sanity — Telegram tokens are "<digits>:<base64ish>".
             if (!token.contains(":") || token.length() < 30) {
                 response.put("success", false);
-                response.put("error", "Invalid token format");
+                response.put("error", Messages.getOrDefault(
+                        "errors.telegram_token_invalid", "Invalid token format"));
                 HttpResponse.sendJson(out, response.toString());
                 return;
             }
@@ -179,11 +181,17 @@ public class TelegramApiHandler {
                 // so the user knows what to fix instead of a vague combined msg.
                 if (gm.rejectedByTelegram) {
                     response.put("error", gm.description != null && !gm.description.isEmpty()
-                            ? ("Telegram rejected this token: " + gm.description)
-                            : "Telegram rejected this token — check it's correct and not revoked");
+                            ? Messages.getOrDefault(
+                                    "errors.telegram_token_rejected_fmt",
+                                    "Telegram rejected this token: {0}",
+                                    gm.description)
+                            : Messages.getOrDefault(
+                                    "errors.telegram_token_rejected",
+                                    "Telegram rejected this token — check it's correct and not revoked"));
                 } else {
-                    response.put("error", "Couldn't reach Telegram. Check the head unit's "
-                            + "internet/proxy connection and try again.");
+                    response.put("error", Messages.getOrDefault(
+                            "errors.telegram_unreachable",
+                            "Couldn't reach Telegram. Check the head unit's internet/proxy connection and try again."));
                 }
                 HttpResponse.sendJson(out, response.toString());
                 return;
@@ -285,7 +293,8 @@ public class TelegramApiHandler {
         try {
             if (!UnifiedTelegramConfig.hasBotToken()) {
                 response.put("success", false);
-                response.put("error", "Set the bot token first");
+                response.put("error", Messages.getOrDefault(
+                        "errors.telegram_set_token_first", "Set the bot token first"));
                 HttpResponse.sendJson(out, response.toString());
                 return;
             }

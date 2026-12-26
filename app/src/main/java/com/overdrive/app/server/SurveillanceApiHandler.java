@@ -225,16 +225,19 @@ public class SurveillanceApiHandler {
             String path = com.overdrive.app.config.UnifiedConfigManager.getSurveillance()
                     .optString("screenDeterrentImagePath", "");
             if (path.isEmpty()) {
-                HttpResponse.sendError(out, 404, "No deterrent asset set");
+                HttpResponse.sendError(out, 404, Messages.getOrDefault(
+                        "errors.deterrent_no_asset", "No deterrent asset set"));
                 return;
             }
             if (!isAllowedDeterrentPath(path)) {
-                HttpResponse.sendError(out, 403, "Forbidden");
+                HttpResponse.sendError(out, 403, Messages.getOrDefault(
+                        "errors.deterrent_forbidden", "Forbidden"));
                 return;
             }
             java.io.File file = new java.io.File(path).getCanonicalFile();
             if (!file.isFile() || file.length() == 0) {
-                HttpResponse.sendError(out, 404, "Deterrent asset missing");
+                HttpResponse.sendError(out, 404, Messages.getOrDefault(
+                        "errors.deterrent_asset_missing", "Deterrent asset missing"));
                 return;
             }
 
@@ -248,7 +251,8 @@ public class SurveillanceApiHandler {
                 input = new java.io.FileInputStream(file);
                 length = file.length();
             } catch (java.io.IOException missing) {
-                HttpResponse.sendError(out, 404, "Deterrent asset missing");
+                HttpResponse.sendError(out, 404, Messages.getOrDefault(
+                        "errors.deterrent_asset_missing", "Deterrent asset missing"));
                 return;
             }
         }
@@ -490,40 +494,57 @@ public class SurveillanceApiHandler {
             android.graphics.BitmapFactory.decodeFile(
                     file.getAbsolutePath(), bounds);
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-                return "Could not decode that image";
+                return Messages.getOrDefault(
+                        "errors.deterrent_bad_image", "Could not decode that image");
             }
             if (animatedGif
                     && (bounds.outWidth > SCREEN_DETERRENT_MAX_GIF_DIM
                         || bounds.outHeight > SCREEN_DETERRENT_MAX_GIF_DIM
                         || (long) bounds.outWidth * bounds.outHeight
                             > SCREEN_DETERRENT_MAX_GIF_PIXELS)) {
-                return "GIF dimensions too large for this head unit";
+                return Messages.getOrDefault(
+                        "errors.deterrent_gif_too_large",
+                        "GIF dimensions too large for this head unit");
             }
             return null;
         } catch (Throwable invalid) {
-            return "Could not decode that image";
+            return Messages.getOrDefault(
+                    "errors.deterrent_bad_image", "Could not decode that image");
         }
     }
 
     private static String validateDeterrentVideoNow(java.io.File file) {
         if (!com.overdrive.app.surveillance.ScreenDeterrentVideo
                 .isMp4File(file.getAbsolutePath())) {
-            return "That file is not a readable MP4";
+            return Messages.getOrDefault(
+                    "errors.deterrent_not_mp4", "That file is not a readable MP4");
         }
         com.overdrive.app.surveillance.ScreenDeterrentVideo.Probe probe =
                 com.overdrive.app.surveillance.ScreenDeterrentVideo.probe(
                         file.getAbsolutePath());
-        if (probe == null) return "That MP4 has no readable video track";
-        if (probe.durationUs <= 0) return "Could not read the video duration";
+        if (probe == null) {
+            return Messages.getOrDefault(
+                    "errors.deterrent_no_video_track",
+                    "That MP4 has no readable video track");
+        }
+        if (probe.durationUs <= 0) {
+            return Messages.getOrDefault(
+                    "errors.deterrent_no_duration",
+                    "Could not read the video duration");
+        }
 
         long durationMs = probe.durationUs / 1000L;
         if (durationMs > SCREEN_DETERRENT_MAX_VIDEO_MS) {
-            return "Video too long (" + (durationMs / 1000L)
-                    + "s, max 10s) — it loops, so keep it short";
+            return Messages.getOrDefault(
+                    "errors.deterrent_video_too_long_fmt",
+                    "Video too long ({0}s, max 10s) — it loops, so keep it short",
+                    durationMs / 1000L);
         }
         if (probe.width <= 0 || probe.height <= 0
                 || probe.visibleWidth <= 0 || probe.visibleHeight <= 0) {
-            return "Could not read the video resolution";
+            return Messages.getOrDefault(
+                    "errors.deterrent_no_resolution",
+                    "Could not read the video resolution");
         }
         int codedMajor = Math.max(probe.width, probe.height);
         int codedMinor = Math.min(probe.width, probe.height);
@@ -533,13 +554,17 @@ public class SurveillanceApiHandler {
                 || codedMinor > SCREEN_DETERRENT_MAX_VIDEO_CODED_MINOR_DIM
                 || visibleMajor > SCREEN_DETERRENT_MAX_VIDEO_DIM
                 || visibleMinor > SCREEN_DETERRENT_MAX_VIDEO_MINOR_DIM) {
-            return "Video too large (" + probe.width + "x" + probe.height
-                    + ", max 1920x1080)";
+            return Messages.getOrDefault(
+                    "errors.deterrent_video_too_large_fmt",
+                    "Video too large ({0}x{1}, max 1920x1080)",
+                    probe.width, probe.height);
         }
         if (com.overdrive.app.surveillance.ScreenDeterrentVideo
                 .decoderForFormat(probe.format) == null) {
-            return "This head unit cannot decode " + probe.mime
-                    + " — re-encode as H.264 / AVC";
+            return Messages.getOrDefault(
+                    "errors.deterrent_cannot_decode_fmt",
+                    "This head unit cannot decode {0} — re-encode as H.264 / AVC",
+                    probe.mime);
         }
         return null;
     }
@@ -2943,9 +2968,13 @@ public class SurveillanceApiHandler {
             JSONObject failure = new JSONObject();
             failure.put("success", false);
             failure.put("error", tripCheckpointFailure != null
-                    ? "Active trip could not be durably checkpointed: "
-                            + tripCheckpointFailure
-                    : "Active trip could not be durably checkpointed");
+                    ? Messages.getOrDefault(
+                            "errors.trip_checkpoint_failed_fmt",
+                            "Active trip could not be durably checkpointed: {0}",
+                            tripCheckpointFailure)
+                    : Messages.getOrDefault(
+                            "errors.trip_checkpoint_failed",
+                            "Active trip could not be durably checkpointed"));
             // Every cause here clears on its own within a few seconds (spool
             // drain, startup, final flush), so the client should retry.
             failure.put("retryable", true);
@@ -2964,7 +2993,9 @@ public class SurveillanceApiHandler {
             shutdownInProgress = false;
             JSONObject failure = new JSONObject();
             failure.put("success", false);
-            failure.put("error", "Camera pipeline could not be stopped safely");
+            failure.put("error", Messages.getOrDefault(
+                    "errors.pipeline_stop_unsafe",
+                    "Camera pipeline could not be stopped safely"));
             // Deliberately NOT retryable: pipeline.stop() catches its own
             // per-step failures, so reaching here means teardown threw out of
             // the whole block. Retrying that would re-enter stop() on a
@@ -3743,7 +3774,9 @@ public class SurveillanceApiHandler {
         if (peak <= 0 || Double.isNaN(peak)) {
             JSONObject err = new JSONObject();
             err.put("success", false);
-            err.put("error", "peak must be a positive number of m/s²");
+            err.put("error", Messages.getOrDefault(
+                    "errors.impact_peak_positive",
+                    "peak must be a positive number of m/s²"));
             HttpResponse.sendJson(out, err.toString());
             return;
         }

@@ -110,7 +110,9 @@ public final class QuickControlsApiHandler {
             // means a disabled gate can't leave a live-looking button that always fails.
             if (containsShell(action, MAX_ACTION_DEPTH) && !UnifiedConfigManager.isKeymapAdvancedAllowed()) {
                 HttpResponse.sendJsonError(out,
-                        "Shell actions require the advanced key-mapping option to be enabled");
+                        Messages.getOrDefault(
+                                "errors.shell_requires_advanced",
+                                "Shell actions require the advanced key-mapping option to be enabled"));
                 return true;
             }
             JSONObject o = new JSONObject();
@@ -140,7 +142,9 @@ public final class QuickControlsApiHandler {
         section.put("buttons", clean);
         boolean ok = UnifiedConfigManager.setQuickControls(section);
         if (!ok) {
-            HttpResponse.sendJsonError(out, "Failed to persist quick controls");
+            HttpResponse.sendJsonError(out, Messages.getOrDefault(
+                    "errors.quick_controls_persist_failed",
+                    "Failed to persist quick controls"));
             return true;
         }
         logger.info("quick-controls saved: " + clean.length() + " button(s)");
@@ -191,7 +195,9 @@ public final class QuickControlsApiHandler {
             }
         }
         if (action == null) {
-            HttpResponse.sendError(out, 404, "Quick control not found.");
+            HttpResponse.sendError(out, 404, Messages.getOrDefault(
+                    "errors.quick_controls_not_found",
+                    "Quick control not found."));
             return true;
         }
         // Mirror the physical-key path's error handling (KeymapApiHandler.handleFire): a runner

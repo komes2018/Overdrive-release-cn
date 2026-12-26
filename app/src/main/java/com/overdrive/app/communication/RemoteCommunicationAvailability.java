@@ -35,14 +35,22 @@ public final class RemoteCommunicationAvailability {
         if (!settings.voiceEnabled) {
             return unavailable(
                     "voice_disabled",
-                    "Remote voice is disabled in the car settings",
-                    inCar("enable Remote voice."));
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.voice_disabled_reason",
+                            "Remote voice is disabled in the car settings"),
+                    inCar(com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.voice_disabled_action",
+                            "enable Remote voice.")));
         }
         if (busy) {
             return unavailable(
                     "busy",
-                    "Another talk session is already active",
-                    "Release the other talk session before starting a new one.");
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.voice_busy_reason",
+                            "Another talk session is already active"),
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.voice_busy_guidance",
+                            "Release the other talk session before starting a new one."));
         }
         if (Boolean.FALSE.equals(overlayPermission)) return overlayPermission();
         return ready();
@@ -57,8 +65,12 @@ public final class RemoteCommunicationAvailability {
         if (!settings.messagesEnabled) {
             return unavailable(
                     "messages_disabled",
-                    "Remote messages are disabled in the car settings",
-                    inCar("enable Remote messages."));
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.messages_disabled_reason",
+                            "Remote messages are disabled in the car settings"),
+                    inCar(com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.messages_disabled_action",
+                            "enable Remote messages.")));
         }
         if (Boolean.FALSE.equals(overlayPermission)) return overlayPermission();
         return ready();
@@ -73,14 +85,22 @@ public final class RemoteCommunicationAvailability {
         if (!settings.listenerEnabled) {
             return unavailable(
                     "listener_disabled",
-                    "Cabin listening is disabled in the car settings",
-                    inCar("enable Cabin listener."));
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.listener_disabled_reason",
+                            "Cabin listening is disabled in the car settings"),
+                    inCar(com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.listener_disabled_action",
+                            "enable Cabin listener.")));
         }
         if (busy) {
             return unavailable(
                     "listener_busy",
-                    "Another cabin listener is already active",
-                    "Stop the other listener before starting a new one.");
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.listener_busy_reason",
+                            "Another cabin listener is already active"),
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.listener_busy_guidance",
+                            "Stop the other listener before starting a new one."));
         }
         return ready();
     }
@@ -118,22 +138,34 @@ public final class RemoteCommunicationAvailability {
     private static Result carOff() {
         return unavailable(
                 "car_off",
-                "The car is off, so remote communication is unavailable",
-                "Turn the car on and wait for the infotainment system to finish starting.");
+                com.overdrive.app.server.Messages.getOrDefault(
+                        "comm.car_off_reason",
+                        "The car is off, so remote communication is unavailable"),
+                com.overdrive.app.server.Messages.getOrDefault(
+                        "comm.car_off_guidance",
+                        "Turn the car on and wait for the infotainment system to finish starting."));
     }
 
     private static Result emergencyDisabled() {
         return unavailable(
                 "emergency_disabled",
-                "Remote communication is emergency-disabled in the car",
-                inCar("turn off Emergency disable."));
+                com.overdrive.app.server.Messages.getOrDefault(
+                        "comm.emergency_reason",
+                        "Remote communication is emergency-disabled in the car"),
+                inCar(com.overdrive.app.server.Messages.getOrDefault(
+                        "comm.emergency_action",
+                        "turn off Emergency disable.")));
     }
 
     private static Result overlayPermission() {
         return unavailable(
                 "overlay_permission",
-                "Display-over-other-apps permission is not granted in the car",
-                inCar("tap Overlay permission, then allow Display over other apps."));
+                com.overdrive.app.server.Messages.getOrDefault(
+                        "comm.overlay_reason",
+                        "Display-over-other-apps permission is not granted in the car"),
+                inCar(com.overdrive.app.server.Messages.getOrDefault(
+                        "comm.overlay_action",
+                        "tap Overlay permission, then allow Display over other apps.")));
     }
 
     private static Result unavailable(
@@ -142,6 +174,11 @@ public final class RemoteCommunicationAvailability {
     }
 
     private static String inCar(String action) {
-        return "In the car app, open " + SETTINGS_PATH + ", then " + action;
+        String path = com.overdrive.app.server.Messages.getOrDefault(
+                "comm.settings_path", SETTINGS_PATH);
+        return com.overdrive.app.server.Messages.getOrDefault(
+                "comm.in_car_fmt",
+                "In the car app, open {0}, then {1}",
+                path, action);
     }
 }

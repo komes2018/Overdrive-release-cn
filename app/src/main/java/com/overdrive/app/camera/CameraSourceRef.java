@@ -51,6 +51,17 @@ public final class CameraSourceRef {
         return panoramicSlice != null ? panoramicSlice.getDisplayName() : "Merged panoramic slice";
     }
 
+    public String getLocalizedDisplayLabel() {
+        if (kind == CameraSourceKind.DIRECT) {
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "camera.source_direct_fmt", "Direct camera {0}", cameraId);
+        }
+        return panoramicSlice != null
+                ? panoramicSlice.getLocalizedDisplayName()
+                : com.overdrive.app.server.Messages.getOrDefault(
+                        "camera.source_merged_slice", "Merged panoramic slice");
+    }
+
     public JSONObject toJson() {
         JSONObject out = new JSONObject();
         putSafely(out, "kind", kind.getId());
@@ -61,7 +72,7 @@ public final class CameraSourceRef {
             putSafely(out, "slice", panoramicSlice.getId());
         }
         putSafely(out, "id", getStableId());
-        putSafely(out, "label", getDisplayLabel());
+        putSafely(out, "label", getLocalizedDisplayLabel());
         return out;
     }
 

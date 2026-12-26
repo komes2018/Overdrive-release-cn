@@ -51,11 +51,11 @@
     <string name="overlay_rec_inactive_label">录制</string>
     <string name="overlay_trip_inactive_label">行程</string>
     <string name="overlay_mic_inactive_label">麦克风</string>
-    <string name="overlay_replay_label" translatable="false">回放</string>
-    <string name="overlay_mode_off_label" translatable="false">关闭</string>
-    <string name="overlay_mode_continuous_label" translatable="false">常录</string>
-    <string name="overlay_mode_drive_label" translatable="false">行车</string>
-    <string name="overlay_mode_proximity_label" translatable="false">雷达</string>
+    <string name="overlay_replay_label">回放</string>
+    <string name="overlay_mode_off_label">关闭</string>
+    <string name="overlay_mode_continuous_label">常录</string>
+    <string name="overlay_mode_drive_label">行车</string>
+    <string name="overlay_mode_proximity_label">雷达</string>
     <string name="overlay_mode_off_cd">停止录制</string>
     <string name="overlay_mode_continuous_cd">连续录像</string>
     <string name="overlay_mode_drive_cd">行车模式录制</string>
@@ -238,10 +238,10 @@
     <string name="onboarding_camera_dashcam_title">现在找到前方摄像头</string>
     <string name="onboarding_camera_dashcam_body">用箭头逐路切换摄像头，停在显示挡风玻璃/前方路况的那一路，记下它的编号——下一步会用到。</string>
     <string name="onboarding_camera_pick_title">选择你的 360° 全景摄像头</string>
-    <string name="onboarding_camera_pick_body">在顶部卡片中，选择你的 360 / 普通摄像头对应的编号。不确定？保持 AUTO 设置，Overdrive 会自动识别。</string>
+    <string name="onboarding_camera_pick_body">在顶部卡片中，选择你的 360 / 普通摄像头对应的编号。不确定？保持“自动”设置，OverDrive 会自动识别。</string>
     <string name="onboarding_camera_pick_primary">下一步</string>
     <string name="onboarding_camera_pick_dash_title">选择你的行车记录仪摄像头</string>
-    <string name="onboarding_camera_pick_dash_body">在这张卡片中，选择你此前确认的行车记录仪编号 — 或保持 AUTO 不变。</string>
+    <string name="onboarding_camera_pick_dash_body">在这张卡片中，选择你此前确认的行车记录仪编号 — 或保持“自动”不变。</string>
     <string name="onboarding_camera_save_primary">保存 &amp; 重启</string>
     <string name="onboarding_camera_applying_title">正在应用——正在重启摄像头</string>
     <string name="onboarding_camera_applying_body">画面将短暂黑屏并闪烁约 10 秒，此属正常现象，请稍候。</string>
@@ -288,7 +288,7 @@
     <string name="onboarding_expert_maps_body">打开地图即可获得完整的逐向导航——搜索目的地、获取路线规划和实时引导，还能查看附近的兴趣点以及 RoadSense 沿途记录的所有路面隐患。当你开始驾驶时，还可以将其自动投屏到液晶仪表盘上——该开关位于 RoadSense 的地图标签页中。</string>
     <string name="onboarding_expert_integrations_title">集成</string>
     <string name="onboarding_expert_integrations_body">在此连接 Telegram 告警、A Better Routeplanner（ABRP）、MQTT 或比亚迪云服务。每张卡片都会打开应用内对应的设置页面。当所有服务均已连接时，顶部的状态胶囊会变为绿色。</string>
-    <string name="onboarding_expert_bydcloud_title">BYD Cloud 可解锁远程控制</string>
+    <string name="onboarding_expert_bydcloud_title">比亚迪云可解锁远程控制</string>
     <string name="onboarding_expert_bydcloud_body">在此关联你的 BYD 账户后，即可在手机上远程锁车、闪灯和鸣笛。请妥善保管已关联的账户与访问代码。</string>
     <string name="onboarding_expert_surveillance_title">驻车哨兵与录像</string>
     <string name="onboarding_expert_surveillance_body">可在此微调检测、画质与存储设置。这些配置页面由车机本地提供并在应用内打开——出现空白页面只是说明辅助服务仍在启动中。</string>
@@ -1650,4 +1650,46 @@
     <string name="recording_err_pack_finish">无法完成取证包下载。</string>
     <string name="recording_err_missing_filename">缺少文件名</string>
     <string name="recording_err_request_failed">请求失败</string>
+    <string name="camera_role_windshield">前挡风视</string>
+    <string name="camera_role_cabin">座舱内视</string>
+    <string name="camera_role_pano_front">360 前视</string>
+    <string name="camera_role_pano_rear">360 后视</string>
+    <string name="camera_role_pano_left">360 左视</string>
+    <string name="camera_role_pano_right">360 右视</string>
+    <string name="camera_source_direct_fmt">直连摄像头 %1$d</string>
+    <string name="camera_source_merged_slice">全景拼接切片</string>
+    <string name="camera_slice_fmt">全景切片 %1$d</string>
+    <string name="version_manually_installed">手动安装</string>
+    <string name="daemon_err_telegram_not_found">未找到 Telegram 守护进程</string>
+    <string name="daemon_err_telegram_verify_fmt">校验 Telegram 守护进程失败：%1$s</string>
+    <string name="daemon_err_telegram_failed_fmt">Telegram 守护进程启动失败：\n%1$s</string>
+    <string name="daemon_err_no_download_sources">无可用下载源</string>
+    <string name="daemon_err_download_failed_fmt">下载 %1$s 失败</string>
+    <string name="daemon_err_binary_not_installed">二进制组件未安装</string>
+    <string name="update_err_no_channel">未配置更新通道</string>
+    <string name="update_err_no_version">发布信息中未包含版本号</string>
+    <string name="update_err_public_mode">公共演示模式下已禁用在线更新</string>
+    <string name="daemon_err_accsentry_not_found">未找到 ACC 哨兵守护进程</string>
+    <string name="daemon_err_accsentry_failed_fmt">ACC 哨兵守护进程启动失败：\n%1$s</string>
+    <string name="daemon_err_accsentry_verify_fmt">校验 ACC 哨兵守护进程失败：%1$s</string>
+    <string name="daemon_err_sentry_not_found">未找到驻车哨兵守护进程且无日志输出</string>
+    <string name="daemon_err_sentry_failed_fmt">驻车哨兵守护进程启动失败：\n%1$s</string>
+    <string name="daemon_err_watchdog_write_fmt">看门狗脚本写入失败：%1$s</string>
+    <string name="daemon_err_launch_failed_fmt">启动失败：%1$s</string>
+    <string name="update_status_downloading_update">正在下载更新…</string>
+    <string name="update_status_downloading_launcher">正在下载桌面启动器…</string>
+    <string name="update_status_verifying_download">正在校验安装包…</string>
+    <string name="update_status_stopping_and_installing">正在停止守护进程并安装…</string>
+    <string name="update_status_stopping_daemons">正在停止守护进程…</string>
+    <string name="update_status_installing">正在安装…</string>
+    <string name="update_status_installed_restarting">更新已安装，正在重启…</string>
+    <string name="update_err_already_in_progress">已有更新任务正在进行中</string>
+    <string name="update_err_no_update">暂无可用更新</string>
+    <string name="update_err_check_timeout">检查更新超时</string>
+    <string name="update_err_preinstall_fmt">安装前检查失败：%1$s</string>
+    <string name="update_err_install_failed">安装失败</string>
+    <string name="update_err_install_failed_fmt">安装失败：%1$s</string>
+    <string name="update_err_install_crashed">安装过程异常中断</string>
+    <string name="update_err_install_crashed_fmt">安装过程异常中断：%1$s</string>
+    <string name="update_err_exec_failed_fmt">执行失败：%1$s</string>
 </resources>

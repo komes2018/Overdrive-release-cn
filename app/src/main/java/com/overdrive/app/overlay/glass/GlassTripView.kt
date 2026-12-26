@@ -139,7 +139,7 @@ class GlassTripView(context: Context, env: GlassEnv, ticker: GlassTicker) : Glas
     private fun extras(st: State): String {
         val parts = ArrayList<String>(3)
         st.fuelL?.takeIf { it > 0f }?.let { parts.add(gs(R.string.glass_trip_fuel, String.format(Locale.US, "%.1f", it))) }
-        val cur = st.currency
+        val cur = GlassStrings.formatCurrency(st.currency)
         st.cost?.takeIf { it > 0f && !cur.isNullOrEmpty() }?.let {
             parts.add(cur + if (it < 100f) String.format(Locale.US, "%.1f", it) else it.roundToInt().toString())
         }

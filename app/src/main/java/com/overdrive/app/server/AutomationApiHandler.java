@@ -65,7 +65,7 @@ public final class AutomationApiHandler {
             // silently creating a new automation under a caller-chosen id (creation is POST, which mints
             // a UUID). Keeps the route consistent with DELETE/test/disable, which already 404 on unknown.
             if (!Automations.exists(id)) {
-                HttpResponse.sendError(out, 404, "Automation not found.");
+                HttpResponse.sendError(out, 404, Messages.getOrDefault("errors.automation_not_found", "Automation not found."));
                 return true;
             }
             return addOrUpdateAutomation(id, body, out);
@@ -175,7 +175,7 @@ public final class AutomationApiHandler {
             com.overdrive.app.automation.ActionGroups.SaveResult removed =
                     com.overdrive.app.automation.ActionGroups.deleteWithResult(id);
             if (!removed.isValid()) {
-                HttpResponse.sendError(out, 404, "Action group not found.");
+                HttpResponse.sendError(out, 404, Messages.getOrDefault("errors.action_group_not_found", "Action group not found."));
             } else if (!removed.persisted) {
                 HttpResponse.sendJsonError(out,
                         "Action group was removed but the change could not be saved to disk - "
@@ -190,10 +190,10 @@ public final class AutomationApiHandler {
 
     /** Create/update an action group from { name, actions:[...] }. */
     private static boolean saveActionGroup(String id, String body, OutputStream out) throws Exception {
-        if (body == null || body.isEmpty()) { HttpResponse.sendError(out, 400, "Missing body."); return true; }
+        if (body == null || body.isEmpty()) { HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.missing_body", "Missing body.")); return true; }
         JSONObject json;
         try { json = new JSONObject(body); }
-        catch (JSONException e) { HttpResponse.sendError(out, 400, "Malformed JSON body."); return true; }
+        catch (JSONException e) { HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.malformed_json", "Malformed JSON body.")); return true; }
         com.overdrive.app.automation.ActionGroups.SaveResult saved =
                 com.overdrive.app.automation.ActionGroups.saveWithResult(id, json);
         if (saved.isValid()) {
@@ -214,7 +214,7 @@ public final class AutomationApiHandler {
             resp.put("id", saved.id);
             HttpResponse.sendJson(out, resp.toString());
         } else {
-            HttpResponse.sendError(out, 400, "Invalid action group (need a name and valid actions).");
+            HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.invalid_action_group", "Invalid action group (need a name and valid actions)."));
         }
         return true;
     }
@@ -229,13 +229,13 @@ public final class AutomationApiHandler {
         if (body == null || body.isBlank()) { HttpResponse.sendJsonError(out, "Empty request body"); return true; }
         JSONObject json;
         try { json = new JSONObject(body); }
-        catch (JSONException e) { HttpResponse.sendError(out, 400, "Malformed JSON body."); return true; }
+        catch (JSONException e) { HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.malformed_json", "Malformed JSON body.")); return true; }
         String event = json.optString("event", "");
         String value = json.optString("value", "");
         boolean ok = Automations.publishExternalEvent(event, value);
         JSONObject resp = new JSONObject();
         resp.put("success", ok);
-        if (!ok) resp.put("error", "Unknown or unsupported external event: " + event);
+        if (!ok) resp.put("error", Messages.getOrDefault("errors.unknown_external_event_fmt", "Unknown or unsupported external event: {0}", event));
         HttpResponse.sendJson(out, resp.toString());
         return true;
     }
@@ -262,7 +262,7 @@ public final class AutomationApiHandler {
         if (body == null || body.isBlank()) { HttpResponse.sendJsonError(out, "Empty request body"); return true; }
         JSONObject json;
         try { json = new JSONObject(body); }
-        catch (JSONException e) { HttpResponse.sendError(out, 400, "Malformed JSON body."); return true; }
+        catch (JSONException e) { HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.malformed_json", "Malformed JSON body.")); return true; }
         // Accept either the wrapped export shape or a bare id→automation map.
         JSONObject map = json.optJSONObject("automations");
         boolean replace = json.optBoolean("replace", false);
@@ -272,7 +272,7 @@ public final class AutomationApiHandler {
         JSONObject resp = new JSONObject();
         resp.put("success", count > 0);
         resp.put("imported", count);
-        if (count == 0) resp.put("error", "No valid automations found in the file");
+        if (count == 0) resp.put("error", Messages.getOrDefault("errors.no_valid_automations", "No valid automations found in the file"));
         HttpResponse.sendJson(out, resp.toString());
         return true;
     }
@@ -307,7 +307,7 @@ public final class AutomationApiHandler {
         if (body == null || body.isBlank()) { HttpResponse.sendJsonError(out, "Empty request body"); return true; }
         JSONObject json;
         try { json = new JSONObject(body); }
-        catch (JSONException e) { HttpResponse.sendError(out, 400, "Malformed JSON body."); return true; }
+        catch (JSONException e) { HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.malformed_json", "Malformed JSON body.")); return true; }
         JSONObject map = json.optJSONObject("actionGroups");
         boolean replace = json.optBoolean("replace", false);
         if (map == null) map = json; // bare map (no wrapper) → merge
@@ -323,7 +323,7 @@ public final class AutomationApiHandler {
         JSONObject resp = new JSONObject();
         resp.put("success", count > 0);
         resp.put("imported", count);
-        if (count == 0) resp.put("error", "No valid action groups found in the file");
+        if (count == 0) resp.put("error", Messages.getOrDefault("errors.no_valid_action_groups", "No valid action groups found in the file"));
         HttpResponse.sendJson(out, resp.toString());
         return true;
     }
@@ -410,7 +410,7 @@ public final class AutomationApiHandler {
             JSONObject fallback = new JSONObject();
             fallback.put("success", false);
             fallback.put("devices", new JSONArray());
-            fallback.put("error", "The car app is unavailable. Open OverDrive and retry.");
+            fallback.put("error", Messages.getOrDefault("errors.car_app_unavailable", "The car app is unavailable. Open OverDrive and retry."));
             HttpResponse.sendJson(out, 503, fallback.toString());
         }
         return true;
@@ -512,7 +512,7 @@ public final class AutomationApiHandler {
         resp.put("allowShell",
                 com.overdrive.app.config.UnifiedConfigManager.isAutomationShellAllowed());
         resp.put("drivingSafety", DrivingSafetyGuard.getGuardSettings());
-        if (!ok) resp.put("error", "Failed to persist automation settings");
+        if (!ok) resp.put("error", Messages.getOrDefault("errors.automation_persist_failed", "Failed to persist automation settings"));
         HttpResponse.sendJson(out, resp.toString());
         return true;
     }
@@ -577,7 +577,7 @@ public final class AutomationApiHandler {
      * @return true so the router treats the request as handled
      */
     private static boolean rejectBlankId(OutputStream out) throws Exception {
-        HttpResponse.sendError(out, 400, "Missing automation id.");
+        HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.missing_automation_id", "Missing automation id."));
         return true;
     }
 
@@ -607,14 +607,14 @@ public final class AutomationApiHandler {
      */
     private static boolean addOrUpdateAutomation(String id, String body, OutputStream out) throws Exception {
         if (body == null || body.isEmpty()) {
-            HttpResponse.sendError(out, 400, "Missing body.");
+            HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.missing_body", "Missing body."));
             return true;
         }
         JSONObject json;
         try {
             json = new JSONObject(body);
         } catch (JSONException e) {
-            HttpResponse.sendError(out, 400, "Malformed JSON body.");
+            HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.malformed_json", "Malformed JSON body."));
             return true;
         }
         // Parse first so a schema error stays a 400, then use the Automation overload, whose result
@@ -624,14 +624,14 @@ public final class AutomationApiHandler {
         com.overdrive.app.automation.Automation parsed =
                 com.overdrive.app.automation.Automation.fromJson(json);
         if (parsed == null) {
-            HttpResponse.sendError(out, 400, "Invalid automation provided. Check the automation follows the schema");
+            HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.invalid_automation_schema", "Invalid automation provided. Check the automation follows the schema"));
             return true;
         }
         if (Automations.updateAutomation(id, parsed)) {
             notifyBtProbeChanged(false);
             HttpResponse.sendJsonSuccess(out);
         } else {
-            HttpResponse.sendError(out, 500, "Saved in memory but could not be written to storage — check free space.");
+            HttpResponse.sendError(out, 500, Messages.getOrDefault("errors.automation_write_failed", "Saved in memory but could not be written to storage — check free space."));
         }
         return true;
     }
@@ -649,7 +649,7 @@ public final class AutomationApiHandler {
             notifyBtProbeChanged(false);
             HttpResponse.sendJsonSuccess(out);
         } else {
-            HttpResponse.sendError(out, 404, "Automation not found.");
+            HttpResponse.sendError(out, 404, Messages.getOrDefault("errors.automation_not_found", "Automation not found."));
         }
         return true;
     }
@@ -685,7 +685,7 @@ public final class AutomationApiHandler {
      */
     private static boolean testAutomation(String id, OutputStream out) throws Exception {
         if (!Automations.exists(id)) {
-            HttpResponse.sendError(out, 404, "Automation not found.");
+            HttpResponse.sendError(out, 404, Messages.getOrDefault("errors.automation_not_found", "Automation not found."));
             return true;
         }
         // Fire off-thread; triggerExplicitActions already wraps action execution in
@@ -724,7 +724,7 @@ public final class AutomationApiHandler {
      */
     private static boolean runActionGroup(String id, OutputStream out) throws Exception {
         if (!com.overdrive.app.automation.ActionGroups.exists(id)) {
-            HttpResponse.sendError(out, 404, "Action group not found.");
+            HttpResponse.sendError(out, 404, Messages.getOrDefault("errors.action_group_not_found", "Action group not found."));
             return true;
         }
         TEST_EXECUTOR.submit(() -> {
@@ -750,14 +750,14 @@ public final class AutomationApiHandler {
      */
     private static boolean disableAutomation(String id, String body, OutputStream out) throws Exception {
         if (body == null || body.isEmpty()) {
-            HttpResponse.sendError(out, 400, "Missing body.");
+            HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.missing_body", "Missing body."));
             return true;
         }
         JSONObject json;
         try {
             json = new JSONObject(body);
         } catch (JSONException e) {
-            HttpResponse.sendError(out, 400, "Malformed JSON body.");
+            HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.malformed_json", "Malformed JSON body."));
             return true;
         }
         // Require a real boolean rather than defaulting. optBoolean("disabled", false) turned a
@@ -765,14 +765,14 @@ public final class AutomationApiHandler {
         // {"disabled":"yes"} intends, and the unsafe direction for a flag that governs autonomous
         // vehicle actuation.
         if (!(json.opt("disabled") instanceof Boolean)) {
-            HttpResponse.sendError(out, 400, "Body must contain a boolean \"disabled\" field.");
+            HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.disabled_field_required", "Body must contain a boolean \"disabled\" field."));
             return true;
         }
         if (Automations.disableAutomation(id, json.getBoolean("disabled"))) {
             notifyBtProbeChanged(false);
             HttpResponse.sendJsonSuccess(out);
         } else {
-            HttpResponse.sendError(out, 404, "Automation not found.");
+            HttpResponse.sendError(out, 404, Messages.getOrDefault("errors.automation_not_found", "Automation not found."));
         }
         return true;
     }
@@ -783,14 +783,14 @@ public final class AutomationApiHandler {
      */
     private static boolean setAutomationMode(String id, String body, OutputStream out) throws Exception {
         if (body == null || body.isEmpty()) {
-            HttpResponse.sendError(out, 400, "Missing body.");
+            HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.missing_body", "Missing body."));
             return true;
         }
         JSONObject json;
         try {
             json = new JSONObject(body);
         } catch (JSONException e) {
-            HttpResponse.sendError(out, 400, "Malformed JSON body.");
+            HttpResponse.sendError(out, 400, Messages.getOrDefault("errors.malformed_json", "Malformed JSON body."));
             return true;
         }
         Object rawMode = json.opt("mode");
@@ -804,7 +804,7 @@ public final class AutomationApiHandler {
             notifyBtProbeChanged(false);
             HttpResponse.sendJsonSuccess(out);
         } else {
-            HttpResponse.sendError(out, 404, "Automation not found.");
+            HttpResponse.sendError(out, 404, Messages.getOrDefault("errors.automation_not_found", "Automation not found."));
         }
         return true;
     }

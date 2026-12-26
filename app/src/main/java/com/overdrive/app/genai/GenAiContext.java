@@ -357,7 +357,8 @@ public final class GenAiContext {
                 ? "" : latestUserText.trim().toLowerCase(Locale.US);
         if (q.isEmpty()) return GENERAL;
         if (containsAny(q, "community automation", "find an automation",
-                "search automations", "browse automations")) {
+                "search automations", "browse automations",
+                "社区自动化", "查找自动化", "搜索自动化", "浏览自动化")) {
             return COMMUNITY_SEARCH;
         }
         if ((q.contains("automation")
@@ -375,23 +376,32 @@ public final class GenAiContext {
                 "shell command for automation", "shell action",
                 "help with shell command", "automation delay",
                 "delay between automation steps",
-                "pause between automation actions")) {
+                "pause between automation actions",
+                "自动化没运行", "自动化不工作", "自动化失效", "自动化失败",
+                "诊断自动化", "排查自动化", "自动化延迟", "自动化延时",
+                "为什么自动化")) {
             return AUTOMATION_DIAGNOSTICS;
         }
         if (containsAny(q, "create an automation", "build an automation",
-                "make an automation", "automation draft")) {
+                "make an automation", "automation draft",
+                "创建自动化", "新建自动化", "生成自动化", "自动化草稿")) {
             return AUTOMATION_DRAFT;
         }
         if ((q.contains("sunshade")
                 && containsAny(q, "open", "close", "shut"))
+                || (q.contains("遮阳帘")
+                && containsAny(q, "打开", "开启", "关闭", "关上", "合上"))
                 || (q.contains("automation")
                 && containsAny(q, "run ", "start ", "execute ",
                 "trigger ", "launch "))
+                || (q.contains("自动化")
+                && containsAny(q, "运行", "执行", "触发", "启动"))
                 || containsAny(q, "set ac", "set the ac",
                 "set air conditioning", "set the air conditioning",
                 "set climate", "set cabin temperature",
                 "change ac temperature",
-                "change the ac temperature")) {
+                "change the ac temperature",
+                "设置空调", "空调温度", "调温度", "座舱温度", "空调设为")) {
             return VEHICLE_ACTION;
         }
         if (containsAny(q, "battery consumption was higher",
@@ -399,35 +409,43 @@ public final class GenAiContext {
                 "used more battery", "higher energy consumption",
                 "why was consumption", "why is consumption",
                 "compare my latest trip", "compare my last trip",
-                "trip efficiency was worse", "trip efficiency worse")) {
+                "trip efficiency was worse", "trip efficiency worse",
+                "电耗更高", "电耗偏高", "能耗更高", "对比行程", "行程对比", "比较最近行程")) {
             return TRIP_COMPARISON;
         }
         if (containsAny(q, "my latest trip", "my last trip",
-                "explain the trip", "summarize the trip")) {
+                "explain the trip", "summarize the trip",
+                "最近一次行程", "上一次行程", "最近行程", "总结行程")) {
             return LATEST_TRIP;
         }
         if (containsAny(q, "my recent events", "recent surveillance",
-                "summarize events", "recording events")) {
+                "summarize events", "recording events",
+                "最近事件", "最近哨兵", "哨兵事件", "录像事件", "总结事件")) {
             return RECENT_EVENTS;
         }
         if (containsAny(q, "roadsense", "road hazards near",
-                "nearby potholes", "nearby speed breakers")) {
+                "nearby potholes", "nearby speed breakers",
+                "附近坑洼", "附近减速带", "路面隐患")) {
             return ROADSENSE;
         }
         if (containsAny(q, "my charging", "recent charging",
-                "charging history", "charge sessions")) {
+                "charging history", "charge sessions",
+                "充电记录", "最近充电", "充电历史", "充电统计")) {
             return CHARGING;
         }
         if (containsAny(q, "current diagnostics", "diagnose my car",
-                "system diagnostics", "performance diagnostics")) {
+                "system diagnostics", "performance diagnostics",
+                "当前诊断", "车辆诊断", "系统诊断", "性能诊断")) {
             return DIAGNOSTICS;
         }
         if (containsAny(q, "analyze logs", "analyse logs",
-                "daemon logs", "recent errors", "error logs")) {
+                "daemon logs", "recent errors", "error logs",
+                "分析日志", "守护进程日志", "错误日志", "最近报错")) {
             return DIAGNOSTIC_LOGS;
         }
         if (containsAny(q, "current vehicle state", "current car state",
-                "how is my car", "vehicle status now")) {
+                "how is my car", "vehicle status now",
+                "当前车况", "车辆状态", "车现在怎么样", "当前车辆状态")) {
             return CURRENT_VEHICLE;
         }
         return GENERAL;

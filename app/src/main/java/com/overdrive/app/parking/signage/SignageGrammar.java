@@ -71,9 +71,28 @@ public final class SignageGrammar {
         /** "B2 · Zone C · Bay 142" — the notification / card label. */
         public String label() {
             StringBuilder b = new StringBuilder();
-            if (level != null) b.append(level);
-            if (zone != null) { if (b.length() > 0) b.append(" · "); b.append("Zone ").append(zone); }
-            if (bay != null) { if (b.length() > 0) b.append(" · "); b.append("Bay ").append(bay); }
+            if (level != null) {
+                if (level.startsWith("Level ")) {
+                    String num = level.substring("Level ".length());
+                    b.append(com.overdrive.app.server.Messages.getOrDefault(
+                            "parking.signage_level_fmt", "Level {0}", num));
+                } else if ("Roof".equals(level)) {
+                    b.append(com.overdrive.app.server.Messages.getOrDefault(
+                            "parking.signage_roof", "Roof"));
+                } else {
+                    b.append(level);
+                }
+            }
+            if (zone != null) {
+                if (b.length() > 0) b.append(" · ");
+                b.append(com.overdrive.app.server.Messages.getOrDefault(
+                        "parking.signage_zone_fmt", "Zone {0}", zone));
+            }
+            if (bay != null) {
+                if (b.length() > 0) b.append(" · ");
+                b.append(com.overdrive.app.server.Messages.getOrDefault(
+                        "parking.signage_bay_fmt", "Bay {0}", bay));
+            }
             return b.toString();
         }
 

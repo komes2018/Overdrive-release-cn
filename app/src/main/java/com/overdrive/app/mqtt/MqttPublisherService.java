@@ -131,7 +131,8 @@ public class MqttPublisherService implements MqttCallback {
 
         String brokerUri = config.getBrokerUri();
         if (brokerUri.isEmpty()) {
-            lastError = "No broker URL configured";
+            lastError = com.overdrive.app.server.Messages.getOrDefault(
+                    "mqtt.err_no_broker", "No broker URL configured");
             logger.error(lastError);
             return false;
         }
@@ -161,8 +162,10 @@ public class MqttPublisherService implements MqttCallback {
             long waitedMs = now - proxyWaitStartMs;
             if (waitedMs < PROXY_WARMUP_GRACE_MS) {
                 connected = false;
-                lastError = "Proxy enabled but not reachable yet (127.0.0.1:"
-                        + ProxyHelper.getProxyPort(brokerHost) + ") — deferring connect until proxy is up";
+                lastError = com.overdrive.app.server.Messages.getOrDefault(
+                        "mqtt.err_proxy_waiting_fmt",
+                        "Proxy enabled but not reachable yet (127.0.0.1:{0}) — deferring connect until proxy is up",
+                        ProxyHelper.getProxyPort(brokerHost));
                 if (!loggedProxyWait) {
                     logger.warn(lastError);
                     loggedProxyWait = true;
@@ -366,7 +369,10 @@ public class MqttPublisherService implements MqttCallback {
             // real cause (SSL cert rejection, socket timeout, etc.) behind a generic message.
             // Walk the cause chain to extract the actual underlying exception.
             String rootCause = extractRootCause(e);
-            lastError = "Connect failed (reason=" + e.getReasonCode() + ") Cause: " + rootCause;
+            lastError = com.overdrive.app.server.Messages.getOrDefault(
+                    "mqtt.err_connect_failed_fmt",
+                    "Connect failed (reason={0}) Cause: {1}",
+                    e.getReasonCode(), rootCause);
             logger.error(lastError);
 
             // Invalidate proxy cache on connection failure — proxy state may have changed
@@ -381,9 +387,15 @@ public class MqttPublisherService implements MqttCallback {
             // Catch ExceptionInInitializerError (Paho logging class not found) and any other errors
             connected = false;
             consecutiveFailures++;
-            lastError = "Connect error: " + t.getClass().getSimpleName() + ": " + t.getMessage();
+            lastError = com.overdrive.app.server.Messages.getOrDefault(
+                    "mqtt.err_connect_error_fmt",
+                    "Connect error: {0}: {1}",
+                    t.getClass().getSimpleName(), t.getMessage());
             if (t.getCause() != null) {
-                lastError += " (caused by: " + t.getCause().getMessage() + ")";
+                lastError += com.overdrive.app.server.Messages.getOrDefault(
+                        "mqtt.err_caused_by_fmt",
+                        " (caused by: {0})",
+                        t.getCause().getMessage());
             }
             logger.error(lastError);
 
@@ -647,7 +659,10 @@ public class MqttPublisherService implements MqttCallback {
         } catch (MqttException e) {
             failedPublishes++;
             consecutiveFailures++;
-            lastError = "Publish failed: " + e.getMessage();
+            lastError = com.overdrive.app.server.Messages.getOrDefault(
+                    "mqtt.err_publish_failed_fmt",
+                    "Publish failed: {0}",
+                    e.getMessage());
             logger.warn(lastError);
             connected = false;
             ProxyHelper.invalidateCache();
@@ -856,7 +871,13 @@ public class MqttPublisherService implements MqttCallback {
     @Override
     public void connectionLost(Throwable cause) {
         connected = false;
-        lastError = "Connection lost: " + (cause != null ? extractRootCause(cause) : "unknown");
+        lastError = com.overdrive.app.server.Messages.getOrDefault(
+                "mqtt.err_connection_lost_fmt",
+                "Connection lost: {0}",
+                cause != null
+                        ? extractRootCause(cause)
+                        : com.overdrive.app.server.Messages.getOrDefault(
+                                "mqtt.unknown_cause", "unknown"));
         logger.warn(lastError);
         ProxyHelper.invalidateCache();
     }

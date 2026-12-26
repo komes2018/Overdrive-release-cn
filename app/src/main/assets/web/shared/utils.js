@@ -140,7 +140,14 @@ const BYD = {
             // Update status badge
             if (status) {
                 status.className = 'cam-status ' + (isRecording ? 'rec' : (isViewing ? 'view' : 'off'));
-                status.textContent = isRecording ? '● REC' : (isViewing ? '● VIEW' : '○ OFF');
+                var recTxt = (BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('common.status_rec_badge') : null;
+                var viewTxt = (BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('common.status_view_badge') : null;
+                var offTxt = (BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('common.status_off_badge') : null;
+                status.textContent = isRecording
+                    ? ((recTxt && recTxt !== 'common.status_rec_badge') ? recTxt : '● 录制中')
+                    : (isViewing
+                        ? ((viewTxt && viewTxt !== 'common.status_view_badge') ? viewTxt : '● 预览中')
+                        : ((offTxt && offTxt !== 'common.status_off_badge') ? offTxt : '○ 关闭'));
             }
 
             // Update buttons
@@ -164,7 +171,9 @@ const BYD = {
             // Update video box
             if (box) {
                 if (isActive && !box.querySelector('img')) {
-                    box.innerHTML = `<img src="/stream/${camId}" id="img${camId}" alt="Camera ${camId}"/>`;
+                    var camAlt = (BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('common.camera_n_fmt', { id: camId }) : null;
+                    if (!camAlt || camAlt === 'common.camera_n_fmt') camAlt = '摄像头 ' + camId;
+                    box.innerHTML = '<img src="/stream/' + camId + '" id="img' + camId + '" alt="' + camAlt + '"/>';
                 } else if (!isActive && box.querySelector('img')) {
                     box.innerHTML = '<div class="placeholder" data-i18n="liveview.tap_view_record">' + tapLabel + '</div>';
                 }
@@ -506,6 +515,30 @@ const BYD = {
             }
         },
 
+        getRecQualityLabel(q) {
+            var map = {
+                LOW: ['common.rec_quality_low', '低画质 (10fps, 2Mbps)'],
+                REDUCED: ['common.rec_quality_reduced', '均衡画质 (15fps, 2.5Mbps)'],
+                NORMAL: ['common.rec_quality_normal', '标准画质 (25fps, 4Mbps)']
+            };
+            var entry = map[q];
+            if (!entry) return this.qualityLabels.recording[q] || q;
+            var v = (BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(entry[0]) : null;
+            return (v && v !== entry[0]) ? v : entry[1];
+        },
+
+        getStreamQualityLabel(q) {
+            var map = {
+                ULTRA_LOW: ['common.stream_quality_ultra_low', '极省流 (5fps, 400kbps)'],
+                LQ: ['common.stream_quality_lq', '流畅 (10fps, 800kbps)'],
+                HQ: ['common.stream_quality_hq', '高清 (15fps, 2Mbps)']
+            };
+            var entry = map[q];
+            if (!entry) return this.qualityLabels.streaming[q] || q;
+            var v = (BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(entry[0]) : null;
+            return (v && v !== entry[0]) ? v : entry[1];
+        },
+
         updateUI() {
             // Update recording quality buttons
             document.querySelectorAll('[data-rec-quality]').forEach(btn => {
@@ -520,8 +553,8 @@ const BYD = {
             // Update current settings display
             const recEl = document.getElementById('currentRecQuality');
             const streamEl = document.getElementById('currentStreamQuality');
-            if (recEl) recEl.textContent = this.qualityLabels.recording[this.recordingQuality];
-            if (streamEl) streamEl.textContent = this.qualityLabels.streaming[this.streamingQuality];
+            if (recEl) recEl.textContent = this.getRecQualityLabel(this.recordingQuality);
+            if (streamEl) streamEl.textContent = this.getStreamQualityLabel(this.streamingQuality);
         },
 
         setRecordingQuality(quality) {
@@ -530,7 +563,7 @@ const BYD = {
                 btn.classList.toggle('active', btn.dataset.recQuality === quality);
             });
             const recEl = document.getElementById('currentRecQuality');
-            if (recEl) recEl.textContent = this.qualityLabels.recording[quality];
+            if (recEl) recEl.textContent = this.getRecQualityLabel(quality);
         },
 
         setStreamingQuality(quality) {
@@ -539,7 +572,7 @@ const BYD = {
                 btn.classList.toggle('active', btn.dataset.streamQuality === quality);
             });
             const streamEl = document.getElementById('currentStreamQuality');
-            if (streamEl) streamEl.textContent = this.qualityLabels.streaming[quality];
+            if (streamEl) streamEl.textContent = this.getStreamQualityLabel(quality);
         },
 
         async save() {
@@ -582,7 +615,11 @@ const BYD = {
             const accEl = document.getElementById('accValue');
             if (accEl) {
                 accEl.className = 'value ' + (data.acc ? 'on' : 'off');
-                accEl.textContent = data.acc ? 'ON' : 'OFF';
+                var onTxt = (BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('status.on') : null;
+                var offTxt = (BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('status.off') : null;
+                accEl.textContent = data.acc
+                    ? ((onTxt && onTxt !== 'status.on') ? onTxt : '开')
+                    : ((offTxt && offTxt !== 'status.off') ? offTxt : '关');
             }
         }
 

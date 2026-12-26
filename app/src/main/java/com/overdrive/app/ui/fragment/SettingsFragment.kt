@@ -480,13 +480,22 @@ class SettingsFragment : Fragment() {
         // surface shows (incl. same-tag GitHub republishes where versionName
         // wasn't bumped), without doing the /data/local/tmp read on the looper.
         // Mirrors SettingsAboutFragment's paint-then-replace pattern.
-        tv.text = getString(R.string.settings_footer_format, AppUpdater.getInstalledVersion(), pkg)
+        val initialVer = AppUpdater.getInstalledVersion().let {
+            if (it == AppUpdater.DISPLAY_VERSION_FALLBACK) getString(R.string.version_manually_installed) else it
+        }
+        tv.text = getString(R.string.settings_footer_format, initialVer, pkg)
         val appCtx = requireContext().applicationContext
         Thread {
             val resolved = AppUpdater.getDisplayVersion(appCtx)
             // View.post hops to the main thread and is a no-op if the view is
             // detached — no leak, no isAdded race.
-            tv.post { tv.text = getString(R.string.settings_footer_format, resolved, pkg) }
+            tv.post {
+                if (isAdded) {
+                    val shown = if (resolved == AppUpdater.DISPLAY_VERSION_FALLBACK)
+                        getString(R.string.version_manually_installed) else resolved
+                    tv.text = getString(R.string.settings_footer_format, shown, pkg)
+                }
+            }
         }.start()
     }
 

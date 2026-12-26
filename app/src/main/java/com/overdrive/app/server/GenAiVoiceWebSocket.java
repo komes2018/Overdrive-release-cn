@@ -279,7 +279,8 @@ public final class GenAiVoiceWebSocket {
             String type = control.optString("type", "");
             if ("stop".equals(type)) {
                 requestStop(control.optString(
-                        "reason", "Stopped by user"));
+                        "reason",
+                        Messages.getOrDefault("genai.voice_stopped_by_user", "Stopped by user")));
                 return;
             }
             if ("action_result".equals(type)) {
@@ -402,7 +403,8 @@ public final class GenAiVoiceWebSocket {
                     : new JSONObject()
                             .put("available", false)
                             .put("reason",
-                                    "The user declined to share this context.");
+                                    Messages.getOrDefault("genai.voice_context_declined",
+                                            "The user declined to share this context."));
             sendProviderContextResult(result);
             sendJson(new JSONObject()
                     .put("type", "context_resolved")

@@ -5,6 +5,7 @@ import com.overdrive.app.geo.PlaceResult;
 import com.overdrive.app.logging.DaemonLogger;
 import com.overdrive.app.notifications.NotificationBus;
 import com.overdrive.app.notifications.NotificationEvent;
+import com.overdrive.app.util.CurrencyFormatter;
 
 import org.json.JSONObject;
 
@@ -125,7 +126,7 @@ public final class TripNotifier {
 
         // 8. 预估费用
         if (trip.tripCost > 0) {
-            String curr = (trip.currency != null && !trip.currency.isEmpty()) ? trip.currency : "¥";
+            String curr = CurrencyFormatter.formatForChinese(trip.currency, "¥");
             sb.append("\n• 本次费用：约 ").append(curr).append(String.format(Locale.CHINA, "%.2f", trip.tripCost));
         }
 

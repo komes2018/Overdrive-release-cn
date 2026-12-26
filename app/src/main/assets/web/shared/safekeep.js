@@ -36,7 +36,7 @@ window.SK = (function () {
         { id: 'idrive', name: 'IDrive e2', endpoint: 'https://ENDPOINT.idrivee2.com', region: 'us-east-1', path: true },
         { id: 'hetzner', name: 'Hetzner Object Storage', endpoint: 'https://fsn1.your-objectstorage.com', region: 'fsn1', path: true },
         { id: 'synology', name: 'Synology C2', endpoint: 'https://eu-002.s3.synologyc2.net', region: 'eu-002', path: true },
-        { id: 'minio', name: 'MinIO / Garage (self-hosted)', endpoint: 'https://192.168.1.20:9000', region: 'us-east-1', path: true },
+        { id: 'minio', name: 'MinIO / Garage', nameKey: 'safekeep.s3_minio_self_hosted', endpoint: 'https://192.168.1.20:9000', region: 'us-east-1', path: true },
         { id: 'custom', name: '', endpoint: '', region: 'us-east-1', path: true }
     ];
 
@@ -1004,7 +1004,7 @@ window.SK = (function () {
     }
 
     function s3Form() {
-        var presetOpts = S3_PRESETS.map(function (p) { return [p.id, p.name || t('safekeep.s3_custom', 'Other S3-compatible')]; });
+        var presetOpts = S3_PRESETS.map(function (p) { return [p.id, p.nameKey ? t(p.nameKey, 'MinIO / Garage（自建）') : (p.name || t('safekeep.s3_custom', 'Other S3-compatible'))]; });
         var m = openModal({
             title: t('safekeep.connect_x', 'Connect {name}', { name: typeLabel('s3') }),
             body: settingRow(t('safekeep.s3_provider', 'Provider'), '', select('skS3Preset', presetOpts, 'r2'))
@@ -1094,7 +1094,7 @@ window.SK = (function () {
             + '<div class="sk-sub">' + esc(t('safekeep.retention', 'Keep in storage')) + '</div>'
             + settingRow(t('safekeep.keep_events', 'Events & saved clips'), '', select('skEdEvents', [['30', '30 ' + t('safekeep.days', 'days')], ['90', '90 ' + t('safekeep.days', 'days')], ['180', '180 ' + t('safekeep.days', 'days')], ['365', '1 ' + t('safekeep.year', 'year')], ['0', t('safekeep.forever', 'Forever')]], ret.eventsDays == null ? 90 : ret.eventsDays))
             + settingRow(t('safekeep.keep_loop', 'Dashcam recordings'), '', select('skEdArchive', [['7', '7 ' + t('safekeep.days', 'days')], ['14', '14 ' + t('safekeep.days', 'days')], ['30', '30 ' + t('safekeep.days', 'days')], ['90', '90 ' + t('safekeep.days', 'days')], ['0', t('safekeep.forever', 'Forever')]], ret.archiveDays == null ? 14 : ret.archiveDays))
-            + settingRow(t('safekeep.max_quota', 'Make room when storage is'), t('safekeep.max_quota_desc', 'Oldest dashcam footage goes first; events only if their retention allows.'), select('skEdQuota', [['70', '70% full'], ['80', '80% full'], ['85', '85% full'], ['90', '90% full'], ['95', '95% full']], ret.maxQuotaPct || 85))
+            + settingRow(t('safekeep.max_quota', 'Make room when storage is'), t('safekeep.max_quota_desc', 'Oldest dashcam footage goes first; events only if their retention allows.'), select('skEdQuota', [['70', t('safekeep.quota_pct_full', '已用 {pct}%', { pct: 70 })], ['80', t('safekeep.quota_pct_full', '已用 {pct}%', { pct: 80 })], ['85', t('safekeep.quota_pct_full', '已用 {pct}%', { pct: 85 })], ['90', t('safekeep.quota_pct_full', '已用 {pct}%', { pct: 90 })], ['95', t('safekeep.quota_pct_full', '已用 {pct}%', { pct: 95 })]], ret.maxQuotaPct || 85))
             + '<div class="sk-sub">' + esc(t('safekeep.encryption', 'Encryption')) + '</div>'
             + settingRow(t('safekeep.encrypt_uploads', 'Encrypt uploads (age)'), t('safekeep.encrypt_desc', 'Only your secret key can open them; the car keeps just the public key. Encrypted videos can\'t be previewed in the storage app.'), toggle('skEdEncrypt', encOn))
             + '<div id="skEdEncBox" style="' + (encOn ? '' : 'display:none;') + '">'
@@ -1123,7 +1123,7 @@ window.SK = (function () {
                         var sec = collectCredentials(d);
                         if (sec) patch.secrets = sec;
                         api('POST', '/api/safekeep/dest/update', patch).then(function (r) {
-                            if (!r.success) { toast(r.message || r.error || 'Error', 'error'); return; }
+                            if (!r.success) { toast(r.message || r.error || t('common.error', '错误'), 'error'); return; }
                             mm.close();
                             toast(t('safekeep.saved', 'Saved'), 'success');
                             load();
@@ -1165,7 +1165,7 @@ window.SK = (function () {
     /** Recovery kit: the secret key is shown once and never stored on the car. */
     function generateKey(onRecipient) {
         api('POST', '/api/safekeep/keys/generate', {}).then(function (r) {
-            if (!r.success) { toast(r.message || 'Error', 'error'); return; }
+            if (!r.success) { toast(r.message || t('common.error', '错误'), 'error'); return; }
             var body = '<p class="setting-desc">' + esc(t('safekeep.kit_intro', 'This is your secret key. It is shown once and is NOT kept on the car. Without it, encrypted backups can never be opened — save it in a password manager or print it.')) + '</p>'
                 + '<div class="sk-kit" id="skKitId">' + esc(r.identity) + '</div>'
                 + '<div class="byd-action-row" style="margin:10px 0;"><button class="btn btn-secondary" id="skKitCopy">' + esc(t('safekeep.copy', 'Copy')) + '</button>'
@@ -1186,7 +1186,8 @@ window.SK = (function () {
             });
             $('skKitCopy').onclick = function () { copyText(r.identity); };
             $('skKitSave').onclick = function () {
-                var text = '# OverDrive SafeKeep recovery kit\n# Keep this private. Decrypt with: age -d -i this-file backup.age\n# public key: ' + r.recipient + '\n' + r.identity + '\n';
+                var header = t('safekeep.kit_file_header', '# OverDrive 防冲锁存恢复密钥\n# 请妥善保密。解密命令：age -d -i 本文件名 backup.age\n# 公钥：{pub}', { pub: r.recipient });
+                var text = header + '\n' + r.identity + '\n';
                 // In the app a blob link does nothing: the bridge writes the file to Download/OverDrive.
                 if (window.AndroidBridge && typeof window.AndroidBridge.saveTextFile === 'function') {
                     var path = '';
@@ -1490,7 +1491,7 @@ window.SK = (function () {
         setToggle('skConcurrency', String(l.maxConcurrent || 2));
         setv('skParkedMinutes', l.parkedMaxMinutes == null ? 60 : l.parkedMaxMinutes);
         setv('skMin12v', l.min12vDeci || 122);
-        setv('skVehicleName', c.vehicleName || 'My Car');
+        setv('skVehicleName', c.vehicleName || t('safekeep.default_vehicle_name', '我的爱车'));
         setv('skPinGb', l.pinMaxGb || 4);
         setv('skLockGb', l.lockMaxGb || 8);
         setc('skNotifyAuth', n.needsAuth !== false);
@@ -1597,8 +1598,8 @@ window.SK = (function () {
             lockMaxGb: Math.max(0.5, parseFloat(val('skLockGb')) || 8)
         };
         var notify = { needsAuth: checked('skNotifyAuth'), quota: checked('skNotifyQuota'), mobileCap: checked('skNotifyMobile'), evidenceSaved: checked('skNotifySaved') };
-        api('POST', '/api/safekeep/config', { limits: limits, notify: notify, vehicleName: val('skVehicleName').trim() || 'My Car', webhooks: state.webhooks }).then(function (r) {
-            toast(r.success ? t('safekeep.saved', 'Saved') : (r.message || r.error || 'Error'), r.success ? 'success' : 'error');
+        api('POST', '/api/safekeep/config', { limits: limits, notify: notify, vehicleName: val('skVehicleName').trim() || t('safekeep.default_vehicle_name', '我的爱车'), webhooks: state.webhooks }).then(function (r) {
+            toast(r.success ? t('safekeep.saved', '已保存') : (r.message || r.error || t('common.error', '错误')), r.success ? 'success' : 'error');
             if (r.success) load();
         });
     }
@@ -1715,7 +1716,7 @@ window.SK = (function () {
                     if (!yes) return;
                     return api('POST', '/api/safekeep/restore/settings', { dest: dest, ref: f.ref, name: f.name, identity: identity, apply: true }).then(function (a) {
                         setv('skRestoreIdentity', '');
-                        out.innerHTML = esc(a.message || (a.success ? t('safekeep.saved', 'Saved') : 'Error')) + (a.restartRequired ? ' ' + esc(t('safekeep.restart_needed', 'Restart OverDrive to finish.')) : '');
+                        out.innerHTML = esc(a.message || (a.success ? t('safekeep.saved', '已保存') : t('common.error', '错误'))) + (a.restartRequired ? ' ' + esc(t('safekeep.restart_needed', '请重启 OverDrive 以完成。')) : '');
                     });
                 });
             });
@@ -1725,7 +1726,7 @@ window.SK = (function () {
     function backfillTrips() {
         if (!requireOn()) return;
         api('POST', '/api/safekeep/backfill/trips', { days: parseInt(val('skBackfillDays'), 10) || 0 }).then(function (r) {
-            toast(r.success ? t('safekeep.trips_queued', 'Past trips are being queued') : (r.message || 'Error'), r.success ? 'success' : 'error');
+            toast(r.success ? t('safekeep.trips_queued', '历史行程正在加入队列') : (r.message || t('common.error', '错误')), r.success ? 'success' : 'error');
         });
     }
 
@@ -1771,7 +1772,7 @@ window.SK = (function () {
         var r = state.lanes[laneId];
         if (!r) return;
         r.rule.advanced = r.rule.advanced || { logic: 'AND', conditions: [] };
-        r.rule.advanced.conditions.push({ type: 'locationZone', comparator: 'eq', value: 'Home' });
+        r.rule.advanced.conditions.push({ type: 'locationZone', comparator: 'eq', value: t('safe_loc.default_name', '家') });
         renderConditions(laneId);
     }
 

@@ -1879,6 +1879,9 @@ public final class RecordingsIndex {
         public Set<String> storages;
         /** Exact parking session id (Parking Intelligence). null = no narrowing. */
         public String parkingSessionId;
+        /** Optional session window for matching legacy unstamped sentry clips. */
+        public Long parkingWindowStartMs;
+        public Long parkingWindowEndMs;
         /** Lowercase quadrant names ("front","right","rear","left") — any match. Empty = none. */
         public Set<String> cameras;
         /** Minimum peak confidence of a non-static actor (0..1). null = no narrowing. */
@@ -2244,8 +2247,18 @@ public final class RecordingsIndex {
             args.add(f.country.toLowerCase(Locale.US));
         }
         if (f.parkingSessionId != null && !f.parkingSessionId.isEmpty()) {
-            appendAnd(where, "parking_session_id = ?");
-            args.add(f.parkingSessionId);
+            if (f.parkingWindowStartMs != null && f.parkingWindowEndMs != null
+                    && f.parkingWindowStartMs > 0L
+                    && f.parkingWindowEndMs >= f.parkingWindowStartMs) {
+                appendAnd(where,
+                        "(parking_session_id = ? OR (parking_session_id IS NULL AND type = 'sentry' AND ts_ms >= ? AND ts_ms <= ?))");
+                args.add(f.parkingSessionId);
+                args.add(f.parkingWindowStartMs);
+                args.add(f.parkingWindowEndMs);
+            } else {
+                appendAnd(where, "parking_session_id = ?");
+                args.add(f.parkingSessionId);
+            }
         }
         if (f.cameras != null && !f.cameras.isEmpty()) {
             // Same CSV-any pattern as actor_classes.
@@ -2350,6 +2363,8 @@ public final class RecordingsIndex {
         c.proximities = f.proximities == null ? null : new HashSet<>(f.proximities);
         c.storages = f.storages == null ? null : new HashSet<>(f.storages);
         c.parkingSessionId = f.parkingSessionId;
+        c.parkingWindowStartMs = f.parkingWindowStartMs;
+        c.parkingWindowEndMs = f.parkingWindowEndMs;
         c.cameras = f.cameras == null ? null : new HashSet<>(f.cameras);
         c.minConfidence = f.minConfidence;
         return c;

@@ -12,6 +12,24 @@
         return key;
     }
 
+    function tr(key, fallback, vars) {
+        try {
+            if (window.BYD && BYD.i18n && typeof BYD.i18n.t === 'function') {
+                var v = BYD.i18n.t(key, vars);
+                if (v != null && v !== key) return v;
+            }
+        } catch (e) {}
+        var out = fallback == null ? key : String(fallback);
+        if (vars) {
+            for (var k in vars) {
+                if (Object.prototype.hasOwnProperty.call(vars, k) && vars[k] != null) {
+                    out = out.split('{' + k + '}').join(String(vars[k]));
+                }
+            }
+        }
+        return out;
+    }
+
     var DEFAULT_URLS = {
         openai: 'https://api.openai.com',
         anthropic: 'https://api.anthropic.com',
@@ -1347,16 +1365,22 @@
             var action = suggestion.action || {};
             var variables = action.variables || {};
             var time = String(suggestion.time || '');
-            var titleText = t('genai.routine_suggested_title', 'Suggested routine');
+            var titleText = tr('genai.routine_suggested_title', '建议的常规动作');
             if (suggestion.kind === 'climate') {
-                titleText = t('genai.routine_climate_title', 'Set cabin to {temp}°C near {time}')
-                    .replace('{temp}', String(variables.temperature == null ? '' : variables.temperature))
-                    .replace('{time}', time);
+                titleText = tr('genai.routine_climate_title', '在 {time} 前后将座舱温度设为 {temp}°C', {
+                    temp: variables.temperature == null ? '' : variables.temperature,
+                    time: time
+                });
             } else if (suggestion.kind === 'sunshade') {
-                var shadeAction = String(variables.payload || 'Adjust');
-                titleText = t('genai.routine_sunshade_title', '{action} sunshade near {time}')
-                    .replace('{action}', shadeAction)
-                    .replace('{time}', time);
+                var rawShade = String(variables.payload || 'adjust').toLowerCase();
+                var shadeAction = rawShade === 'open' ? tr('genai.sunshade_open', '打开')
+                    : rawShade === 'close' ? tr('genai.sunshade_close', '关闭')
+                    : rawShade === 'stop' ? tr('genai.sunshade_stop', '停止')
+                    : tr('genai.sunshade_adjust', '调节');
+                titleText = tr('genai.routine_sunshade_title', '在 {time} 前后{action}遮阳帘', {
+                    action: shadeAction,
+                    time: time
+                });
             }
             var title = document.createElement('strong');
             title.textContent = suggestion.title || titleText;
@@ -2358,7 +2382,7 @@
             var safety = document.createElement('div');
             safety.className = 'ai-draft-safety';
             safety.textContent = draft.saved
-                ? t('genai.draft_saved_manual')
+                ? tr('genai.draft_saved_manual', 'Saved as manual-only. Review it before enabling automatic execution.')
                 : t('genai.draft_not_active');
             card.appendChild(safety);
 
@@ -2481,11 +2505,21 @@
                     }
                 } else {
                     if (item.peakSeverity) {
-                        detailParts.push(String(item.peakSeverity));
+                        var rawSev = String(item.peakSeverity).toUpperCase();
+                        var sevLbl = rawSev === 'CRITICAL' ? tr('events.severity_critical', '紧急事件')
+                            : (rawSev === 'ALERT' || rawSev === 'WARNING' || rawSev === 'WARN') ? tr('events.severity_alert', '一般告警')
+                            : (rawSev === 'NOTICE' || rawSev === 'INFO') ? tr('events.severity_notice', '常规提示')
+                            : String(item.peakSeverity);
+                        detailParts.push(sevLbl);
                     }
                     if (item.peakProximity) {
-                        detailParts.push(String(item.peakProximity)
-                            .replace(/_/g, ' '));
+                        var rawProx = String(item.peakProximity).toUpperCase();
+                        var proxLbl = rawProx === 'VERY_CLOSE' ? tr('events.prox_very_close', '极近')
+                            : rawProx === 'CLOSE' ? tr('events.prox_close', '较近')
+                            : rawProx === 'MID' ? tr('events.prox_mid', '中等距离')
+                            : rawProx === 'FAR' ? tr('events.prox_far', '较远')
+                            : String(item.peakProximity).replace(/_/g, ' ');
+                        detailParts.push(proxLbl);
                     }
                     var actors = Number(item.personCount || 0)
                         + Number(item.vehicleCount || 0)
@@ -2678,16 +2712,16 @@
                     : usage.totalTokenCount);
             var parts = [];
             if (isFinite(input) && input >= 0) {
-                parts.push('Input ' + Math.round(input));
+                parts.push(tr('genai.tokens_input', '输入 {n}', { n: Math.round(input) }));
             }
             if (isFinite(output) && output >= 0) {
-                parts.push('Output ' + Math.round(output));
+                parts.push(tr('genai.tokens_output', '输出 {n}', { n: Math.round(output) }));
             }
             if (!parts.length && isFinite(total) && total >= 0) {
-                parts.push('Total ' + Math.round(total));
+                parts.push(tr('genai.tokens_total', '总计 {n}', { n: Math.round(total) }));
             }
             return parts.length
-                ? parts.join(' · ') + ' tokens' : '';
+                ? tr('genai.tokens_summary', '{parts} Token', { parts: parts.join(' · ') }) : '';
         },
 
         setButtonBusy: function (id, busy, text) {
@@ -2705,7 +2739,7 @@
         providerLabel: function (provider) {
             if (provider === 'anthropic') return 'Anthropic';
             if (provider === 'gemini') return 'Google Gemini';
-            if (provider === 'openai_compatible') return 'OpenAI-compatible';
+            if (provider === 'openai_compatible') return tr('genai.provider_openai_compatible', 'OpenAI 兼容接口');
             return 'OpenAI';
         },
 

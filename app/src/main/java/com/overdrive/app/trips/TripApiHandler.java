@@ -3,6 +3,7 @@ package com.overdrive.app.trips;
 import com.overdrive.app.logging.DaemonLogger;
 import com.overdrive.app.monitor.GpsMonitor;
 import com.overdrive.app.monitor.VehicleDataMonitor;
+import com.overdrive.app.server.Messages;
 import com.overdrive.app.storage.StorageManager;
 
 import org.json.JSONArray;
@@ -229,7 +230,7 @@ public class TripApiHandler {
             try {
                 if (!response.has("success")) response.put("success", false);
                 if (!response.has("bootstrap")) response.put("bootstrap", bootstrap);
-                response.put("error", e.getMessage() != null ? e.getMessage() : "bootstrap failed");
+                response.put("error", e.getMessage() != null ? e.getMessage() : Messages.getOrDefault("errors.charging_bootstrap_failed", "bootstrap failed"));
             } catch (Exception ignored) {}
         }
         return response;
@@ -248,13 +249,13 @@ public class TripApiHandler {
         } catch (Exception e) {
             logger.warn("Bootstrap section failed: " + e.getMessage());
             JSONObject err = new JSONObject();
-            try { err.put("error", e.getMessage() != null ? e.getMessage() : "section failed"); }
+            try { err.put("error", e.getMessage() != null ? e.getMessage() : Messages.getOrDefault("errors.charging_section_failed", "section failed")); }
             catch (Exception ignored) {}
             return err;
         }
         if (section == null) {
             JSONObject err = new JSONObject();
-            try { err.put("error", "empty section"); } catch (Exception ignored) {}
+            try { err.put("error", Messages.getOrDefault("errors.charging_empty_section", "empty section")); } catch (Exception ignored) {}
             return err;
         }
         section.remove("success");
@@ -375,7 +376,7 @@ public class TripApiHandler {
         if (!recoverRunning.compareAndSet(false, true)) {
             JSONObject busy = new JSONObject();
             try { busy.put("started", false); busy.put("running", true);
-                  busy.put("message", "Recovery is already running…"); } catch (Exception ignored) {}
+                  busy.put("message", Messages.getOrDefault("messages.trip_recovery_running", "Recovery is already running…")); } catch (Exception ignored) {}
             return busy;
         }
         lastRecoverResult = null;
@@ -399,7 +400,7 @@ public class TripApiHandler {
                 logger.error("Trips recovery worker failed", t);
                 JSONObject err = new JSONObject();
                 try { err.put("success", false); err.put("done", true);
-                      err.put("message", "Recovery failed: " + t.getMessage()); } catch (Exception ignored) {}
+                      err.put("message", Messages.getOrDefault("messages.trip_recovery_failed_fmt", "Recovery failed: {0}", t.getMessage())); } catch (Exception ignored) {}
                 lastRecoverResult = err;
             } finally {
                 recoverRunning.set(false);
@@ -506,7 +507,7 @@ public class TripApiHandler {
         }
         TripRecord updated = db.rescoreTripFromTelemetry(tripId);
         if (updated == null) {
-            return errorResponse("Not enough telemetry to score this trip", 422);
+            return errorResponse(Messages.getOrDefault("errors.trip_score_insufficient", "Not enough telemetry to score this trip"), 422);
         }
         enrichTripEnergy(updated);
         JSONObject response = new JSONObject();
@@ -806,7 +807,7 @@ public class TripApiHandler {
                 response.put("range", estimate.toJson());
             } else {
                 response.put("range", JSONObject.NULL);
-                response.put("message", "Not enough data");
+                response.put("message", Messages.getOrDefault("messages.trip_not_enough_data", "Not enough data"));
             }
 
             // PHEV — petrol leg. The LEARNED estimate needs a user-set tank
@@ -861,7 +862,7 @@ public class TripApiHandler {
             try {
                 response.put("success", true);
                 response.put("range", JSONObject.NULL);
-                response.put("message", "Not enough data");
+                response.put("message", Messages.getOrDefault("messages.trip_not_enough_data", "Not enough data"));
             } catch (Exception ex) {
                 // ignore
             }

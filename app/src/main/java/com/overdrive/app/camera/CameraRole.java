@@ -30,10 +30,14 @@ public enum CameraRole {
         return displayName;
     }
 
+    public String getLocalizedDisplayName() {
+        return com.overdrive.app.server.Messages.getOrDefault("camera.role_" + key, displayName);
+    }
+
     public JSONObject toJson() {
         JSONObject out = new JSONObject();
         putSafely(out, "key", key);
-        putSafely(out, "label", displayName);
+        putSafely(out, "label", getLocalizedDisplayName());
         return out;
     }
 

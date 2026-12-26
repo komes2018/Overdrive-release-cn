@@ -295,7 +295,8 @@
         "disconnected": "已断开",
         "private": "私有",
         "public": "公开",
-        "url_label": "URL:"
+        "url_label": "URL:",
+        "ethernet": "以太网"
     },
     "common": {
         "save": "保存",
@@ -370,7 +371,19 @@
         "surv_status_waiting_acc": "⏸️ 已启用（等待熄火下电）",
         "surv_status_disabled": "已禁用",
         "yolo_loaded": "✅ 已加载",
-        "yolo_not_loaded": "❌ 未加载"
+        "yolo_not_loaded": "❌ 未加载",
+        "move_up": "上移",
+        "move_down": "下移",
+        "status_rec_badge": "● 录制中",
+        "status_view_badge": "● 预览中",
+        "status_off_badge": "○ 关闭",
+        "camera_n_fmt": "摄像头 {id}",
+        "rec_quality_low": "低画质 (10fps, 2Mbps)",
+        "rec_quality_reduced": "均衡画质 (15fps, 2.5Mbps)",
+        "rec_quality_normal": "标准画质 (25fps, 4Mbps)",
+        "stream_quality_ultra_low": "极省流 (5fps, 400kbps)",
+        "stream_quality_lq": "流畅 (10fps, 800kbps)",
+        "stream_quality_hq": "高清 (15fps, 2Mbps)"
     },
     "errors": {
         "generic": "发生未知错误。",
@@ -575,7 +588,8 @@
         "cat_desc_tyre_pressure": "胎压监测系统 (TPMS) 报告任一轮胎胎压过低或过高时触发。",
         "cat_desc_tyre_leak": "胎压监测系统 (TPMS) 检测到慢漏气或快速漏气时触发，快速漏气将作为紧急告警推送。",
         "cat_desc_door_opened": "车辆驻车熄火下电期间，任一车门、前机盖或后备箱被打开时触发。",
-        "cat_desc_door_closed": "车辆驻车熄火下电期间，任一车门、前机盖或后备箱关闭时触发。"
+        "cat_desc_door_closed": "车辆驻车熄火下电期间，任一车门、前机盖或后备箱关闭时触发。",
+        "default_browser_label": "浏览器"
     },
     "charge": {
         "title": "充电监控",
@@ -798,7 +812,9 @@
         "tariff_reprice_unconfirmed": "电价方案已保存，但无法确认历史充电记录是否已重新计费。",
         "lfp_calibration_badge": "LFP 标定候选",
         "lfp_calibration_note": "LFP 标定候选充电。",
-        "poisoned_detail_note": "由于本次充电包含无效的历史功率数据，矛盾的功率和充电量信息已隐藏。"
+        "poisoned_detail_note": "由于本次充电包含无效的历史功率数据，矛盾的功率和充电量信息已隐藏。",
+        "location": "充电位置",
+        "temp_avg_fmt": "平均 {temp}°"
     },
     "trip": {
         "tab_trips": "行程",
@@ -1166,7 +1182,9 @@
         "rel_sec_ago": "{n} 秒前",
         "rel_min_ago": "{n} 分钟前",
         "rel_hour_ago": "{n} 小时前",
-        "rel_day_ago": "{n} 天前"
+        "rel_day_ago": "{n} 天前",
+        "range_vs_fmt": "{pred} 对比表显 {builtin} {unit}",
+        "range_band_fmt": "预估区间 {low} – {high} {unit}"
     },
     "automation": {
         "tab_automations": "自动化",
@@ -1390,7 +1408,8 @@
         "wireless_charging_right_description": "开启或关闭右侧无线充电板 (仅适用于配备双无线充车型)。",
         "position_missing": "缺失",
         "positions_mine": "我的座椅记忆",
-        "positions_from_car": "原车座椅记忆"
+        "positions_from_car": "原车座椅记忆",
+        "ref_missing_fmt": "{name}（已缺失）"
     },
     "community": {
         "tab_community": "社区",
@@ -1699,6 +1718,12 @@
         "empty_index_down_text": "录像文件已安全保存在存储中，但媒体库索引不可用。正在自动重试…",
         "empty_none_title": "暂无录像",
         "empty_none_text": "有事件触发时，录像将在此显示。",
+        "parking_session_prefix": "本次停车",
+        "parking_session_banner": "当前仅显示本次停车事件",
+        "parking_session_banner_at": "当前仅显示停车 {time} 的事件",
+        "parking_session_clear": "查看全部",
+        "empty_parking_title": "本次停车暂无事件录像",
+        "empty_parking_text": "当前已按本次停车记录筛选，历史录像仍在媒体库中。",
         "no_preview": "没有预览",
         "badge_sentry": "哨兵",
         "badge_proximity": "靠近感应",
@@ -1812,7 +1837,8 @@
         "toast_lock_quota": "锁定录像已达配额上限（40%），请先解锁部分旧录像",
         "toast_lock_count_limit": "已达到单类别最多锁定 50 条录像上限，请先解锁旧录像",
         "toast_locked_cannot_delete": "该录像已防覆盖锁定，请先解锁后再删除",
-        "seek": "进度拖动"
+        "seek": "进度拖动",
+        "create_evidence_pack": "生成 AI 事件证据包"
     },
     "surveillance": {
         "tab_general": "常规",
@@ -2360,7 +2386,11 @@
         "impact_status_samples": "{n} 次采样/15秒",
         "impact_status_error": "状态不可用 — 传感器服务未上报",
         "theme_sentry_1": "哨兵主题 1",
-        "theme_sentry_2": "哨兵主题 2"
+        "theme_sentry_2": "哨兵主题 2",
+        "android_wake_saved_on": "已请求驻车期间保持 Android 唤醒；硬件供电将尽力维持",
+        "android_wake_saved_off": "车机在驻车期间可能进入休眠（下次熄火下电生效）",
+        "screen_deterrent_server_returned": "服务端返回：{msg}",
+        "screen_deterrent_remove_failed": "无法移除该素材"
     },
     "mqtt": {
         "tab_connections": "连接列表",
@@ -2901,7 +2931,12 @@
         "data_tooltip_total": "总计：{val}",
         "data_tooltip_wifi": "Wi-Fi：{val}",
         "data_tooltip_mobile": "移动数据：{val}",
-        "data_tooltip_other": "其他：{val}"
+        "data_tooltip_other": "其他：{val}",
+        "top_cpu_fmt": "{raw} / {cap}% 峰值",
+        "tasks_sleeping_fmt": "休眠 {n}",
+        "tasks_zombie_fmt": "僵尸 {n}",
+        "process_unknown": "未知",
+        "soc_stale_suffix": " • 数据陈旧"
     },
     "update": {
         "check_for_updates": "检查更新",
@@ -2978,7 +3013,19 @@
         "uploaded_body": "请将此 8 位提取码发给维护者，并简述遇到的问题现象：",
         "uploaded_where": "可通过小红书私信或 GitHub Issues 反馈：",
         "uploaded_privacy": "敏感信息已脱敏 · 7 天后自动过期销毁",
-        "copy_code": "复制提取码"
+        "copy_code": "复制提取码",
+        "daemon_camera": "摄像头守护进程",
+        "daemon_accsentry": "ACC 哨兵守护进程",
+        "daemon_sentry": "驻车哨兵守护进程",
+        "daemon_telegram": "Telegram 机器人",
+        "daemon_cloudflared": "Cloudflared 隧道",
+        "daemon_zrok": "Zrok 隧道",
+        "daemon_tailscale": "Tailscale",
+        "daemon_wireguard": "WireGuard",
+        "daemon_singbox": "Sing-box 代理",
+        "daemon_bydevent": "BYD 事件守护进程",
+        "rate_limited": "日志上传过于频繁，请稍后再试",
+        "payload_too_large": "日志体积超过 2 MiB 上限"
     },
     "vehicle": {
         "model_name_seal": "海豹 (Seal)",
@@ -3109,7 +3156,7 @@
         "view_mode_lite": "精简",
         "view_mode_3d": "3D",
         "cloud_hint": "需要比亚迪账号",
-        "cloud_connect_cta": "连接 BYD Cloud",
+        "cloud_connect_cta": "连接比亚迪云",
         "tyre_no_data": "无数据",
         "tyre_no_signal": "无信号",
         "tyre_fast_leak": "快速漏气",
@@ -3294,7 +3341,9 @@
         "location_inaccurate": "定位精度较低 ({m} 米)，可尝试开启 GPS。",
         "location_found": "已获取定位",
         "location_failed": "无法获取定位",
-        "car_location_unavailable": "车辆位置不可用"
+        "car_location_unavailable": "车辆位置不可用",
+        "freshness_cached": "{time}（缓存）",
+        "freshness_stale": "{time}（已过期）"
     },
     "pip": {
         "select_camera": "选择摄像头",
@@ -3318,7 +3367,12 @@
         "connecting": "连接中…",
         "connection_failed": "连接失败",
         "decoder_not_loaded": "解码器未加载",
-        "decoder_failed": "解码器初始化失败"
+        "decoder_failed": "解码器初始化失败",
+        "btn_left": "左",
+        "btn_front": "前",
+        "btn_all": "全",
+        "btn_rear": "后",
+        "btn_right": "右"
     },
     "stream": {
         "front_camera": "前视摄像头",
@@ -3372,7 +3426,8 @@
     "theme": {
         "dark": "深色",
         "light": "浅色",
-        "auto": "自动"
+        "auto": "自动",
+        "title": "主题"
     },
     "backup": {
         "section_title": "备份和恢复",
@@ -3426,7 +3481,9 @@
             "donate_note": "点击二维码可放大扫码 · 每一份心意都会用于车型适配、国内下载加速与新功能打磨 · 赞助完全自愿，不影响任何功能。",
             "website_title": "官方网站",
             "website_value": "komes2018.cloud · 功能介绍、安装指南与更新日志",
-            "website_url": "https://komes2018.cloud"
+            "website_url": "https://komes2018.cloud",
+            "donate_alipay_qr": "支付宝收款码",
+            "donate_wechat_qr": "微信支付赞赏码"
         },
         "thanks_subtitle": "在贡献者和支持者的帮助下打造。",
         "ack_chimes": "RoadSense 警告提示音 — 来自 Google 音效库，授权许可为",
@@ -3672,7 +3729,7 @@
     "oem_dashcam": {
         "title": "原厂行车记录仪",
         "id_unset_title": "摄像头 ID 未配置",
-        "id_unset_desc": "请在“诊断 → 摄像头探测”中选择哪个 AVMCamera 编号对应前视行车记录仪摄像头。Auto = pano XOR 1；在 Seal/Han 上 pano 为 id 1，因此 OEM 行车记录仪默认为 id 0。",
+        "id_unset_desc": "请在“诊断 → 摄像头探测”中选择哪个 AVMCamera 编号对应前视行车记录仪摄像头。“自动” = 全景 ID 异或 1；在海豹 / 汉上全景为 ID 1，因此 OEM 行车记录仪默认为 ID 0。",
         "enable": "启用原厂行车记录仪录制",
         "enable_hint": "将前视摄像头画面录制为 dvr_*.mp4。画质 / 编码格式 / 帧率沿用「画质」选项卡设置。",
         "telemetry_overlay": "在原厂录像中叠加遥测数据",
@@ -4769,7 +4826,15 @@
         "history_peak_power": "峰值 {power} kW",
         "history_detected_count": "检测到 {count} 个目标",
         "community_automation_fallback": "社区自动化",
-        "downloads_count": "{count} 次下载"
+        "downloads_count": "{count} 次下载",
+        "sunshade_open": "打开",
+        "sunshade_close": "关闭",
+        "sunshade_stop": "停止",
+        "sunshade_adjust": "调节",
+        "tokens_input": "输入 {n}",
+        "tokens_output": "输出 {n}",
+        "tokens_total": "总计 {n}",
+        "tokens_summary": "{parts} Token"
     },
     "remote_dev": {
         "page_title": "远程开发者视图",
@@ -4941,7 +5006,8 @@
         "settings_end_trigger_desc": "停车会话结束的判定时机。「当我返车时」：首次开门、解锁或上电时结束；「当车辆上电时」：开门和解锁仅刷新返车快照；「当我驶离时」：挂出 P 挡时结束（若无法获取挡位信息，则在上电约 2 分钟后结束）。",
         "end_trigger_return": "当我返车时",
         "end_trigger_power_on": "当车辆上电时",
-        "end_trigger_drive_away": "当我驶离时"
+        "end_trigger_drive_away": "当我驶离时",
+        "live_tag": "停泊中"
     },
     "wireguard": {
         "page_title": "WireGuard 隧道",
@@ -5370,7 +5436,13 @@
         "status_enabled": "已开启",
         "power_closures_checked": "同时会校验车辆电源与车门闭合状态。",
         "keyfob_source_can": "车辆 CAN · 0x180",
-        "loading_vehicle": "正在加载所选车型…"
+        "loading_vehicle": "正在加载所选车型…",
+        "err_timing_ranges": "请使用 4–60 秒滤波窗口、2–30 秒确认时长以及 10–300 秒冷却间隔。",
+        "age_lt_1s": "<1 秒前",
+        "age_sec_fmt": "{n} 秒前",
+        "age_min_fmt": "{n} 分钟前",
+        "age_hr_fmt": "{n} 小时前",
+        "marker_nearby_fmt": "{name} · 在附近"
     },
     "widgets": {
         "page_title": "桌面微件",
@@ -5893,7 +5965,11 @@
         "charging_on": "充电中",
         "charging_off": "未充电",
         "wifi_connected": "已连接",
-        "wifi_disconnected": "未连接"
+        "wifi_disconnected": "未连接",
+        "s3_minio_self_hosted": "MinIO / Garage（自建）",
+        "quota_pct_full": "已用 {pct}%",
+        "default_vehicle_name": "我的爱车",
+        "kit_file_header": "# OverDrive 防冲锁存恢复密钥\n# 请妥善保密。解密命令：age -d -i 本文件名 backup.age\n# 公钥：{pub}"
     },
     "assistant": {
         "open_details": "查看详情",

@@ -198,10 +198,14 @@ public final class CameraProfile {
         return out;
     }
 
+    public String getLocalizedDisplayName() {
+        return com.overdrive.app.server.Messages.getOrDefault("camera.profile_" + id, displayName);
+    }
+
     public JSONObject toJson() {
         JSONObject out = new JSONObject();
         putSafely(out, "id", id);
-        putSafely(out, "label", displayName);
+        putSafely(out, "label", getLocalizedDisplayName());
         putSafely(out, "panoCameraId", panoCameraId);
         putSafely(out, "panoWidth", panoWidth);
         putSafely(out, "panoHeight", panoHeight);

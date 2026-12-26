@@ -189,19 +189,25 @@ public final class GenAiRoutineLearner {
             if (!enabledLocked()) {
                 clearObservationsLocked();
                 return error("routine_learning_disabled",
-                        "Routine learning is disabled.");
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.routine_err_disabled",
+                                "Routine learning is disabled."));
             }
             if (!"save".equals(action)
                     && !"snooze".equals(action)
                     && !"dismiss".equals(action)) {
                 return error("invalid_decision",
-                        "Decision must be save, snooze, dismiss, or reset.");
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.routine_err_invalid_decision",
+                                "Decision must be save, snooze, dismiss, or reset."));
             }
 
             Candidate candidate = candidateLocked(suggestionId);
             if (candidate == null) {
                 return error("suggestion_not_found",
-                        "Routine suggestion was not found.");
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.routine_err_not_found",
+                                "Routine suggestion was not found."));
             }
             JSONObject current = decisions.get(candidate.id);
             String currentState = current == null
@@ -209,7 +215,9 @@ public final class GenAiRoutineLearner {
             if (STATE_SAVED.equals(currentState)
                     || STATE_DISMISSED.equals(currentState)) {
                 return error("suggestion_unavailable",
-                        "Routine suggestion is no longer available.");
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.routine_err_unavailable",
+                                "Routine suggestion is no longer available."));
             }
 
             if ("save".equals(action)) return saveLocked(candidate);
@@ -228,14 +236,18 @@ public final class GenAiRoutineLearner {
                 }
             } catch (Exception ignored) {
                 return error("decision_failed",
-                        "Could not apply the routine decision.");
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.routine_err_apply_failed",
+                                "Could not apply the routine decision."));
             }
             putDecisionLocked(record);
             if (!saveStoreLocked()) {
                 decisions.clear();
                 decisions.putAll(previous);
                 return error("routine_persist_failed",
-                        "Could not save the routine decision.");
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.routine_err_save_failed",
+                                "Could not save the routine decision."));
             }
             try {
                 JSONObject response = new JSONObject()
@@ -298,12 +310,16 @@ public final class GenAiRoutineLearner {
             automation = buildAutomation(candidate);
         } catch (Exception e) {
             return error("invalid_automation",
-                    "Could not build a valid routine automation.");
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "genai.routine_err_build_failed",
+                            "Could not build a valid routine automation."));
         }
         String automationId = automationId(candidate.key);
         if (!automationSaver.save(automationId, automation)) {
             return error("automation_persist_failed",
-                    "The routine automation could not be saved.");
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "genai.routine_err_auto_save_failed",
+                            "The routine automation could not be saved."));
         }
 
         observations.removeIf(
@@ -344,7 +360,9 @@ public final class GenAiRoutineLearner {
             observations.addAll(previousObservations);
             decisions.putAll(previousDecisions);
             return error("routine_persist_failed",
-                    "Could not reset routine learning.");
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "genai.api_err_routine_reset_failed",
+                            "Could not reset routine learning."));
         }
         try {
             return new JSONObject()
@@ -362,14 +380,19 @@ public final class GenAiRoutineLearner {
         if (KIND_CLIMATE.equals(candidate.kind)) {
             variables.put("temperature", candidate.temperatureC);
             variables.put("zone", Integer.toString(candidate.zone));
-            name = "Routine · Set cabin to " + candidate.temperatureC
-                    + "°C at " + candidate.timeLabel();
+            name = com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.routine_name_climate_fmt",
+                    "Routine · Set cabin to {0}°C at {1}",
+                    candidate.temperatureC, candidate.timeLabel());
         } else {
             variables.put("payload", candidate.operation);
-            name = "Routine · "
-                    + ("open".equals(candidate.operation)
-                    ? "Open" : "Close")
-                    + " sunshade at " + candidate.timeLabel();
+            String op = "open".equals(candidate.operation)
+                    ? com.overdrive.app.server.Messages.getOrDefault("genai.op_open", "Open")
+                    : com.overdrive.app.server.Messages.getOrDefault("genai.op_close", "Close");
+            name = com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.routine_name_sunshade_fmt",
+                    "Routine · {0} sunshade at {1}",
+                    op, candidate.timeLabel());
         }
 
         Automation draft = new Automation(

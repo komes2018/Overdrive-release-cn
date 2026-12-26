@@ -83,9 +83,7 @@ class DaemonAdapter(
                     ctx.getString(R.string.daemon_status_starting)
                 state.status == DaemonStatus.STOPPING ->
                     ctx.getString(R.string.daemon_status_stopping)
-                state.status == DaemonStatus.ERROR -> state.statusText.ifEmpty {
-                    ctx.getString(R.string.daemon_status_error)
-                }
+                state.status == DaemonStatus.ERROR -> localizeDaemonError(ctx, state.statusText)
                 else -> state.statusText
             }
             tvDaemonStatus.text = statusText
@@ -283,6 +281,61 @@ class DaemonAdapter(
                 DaemonType.WIREGUARD_TUNNEL -> "wireguard"
                 DaemonType.SINGBOX_PROXY -> "singbox"
             }
+        }
+
+        fun localizeDaemonError(ctx: android.content.Context, raw: String): String {
+            val s = raw.trim()
+            if (s.isEmpty()) return ctx.getString(R.string.daemon_status_error)
+            if (s.equals("TelegramBotDaemon not found", ignoreCase = true)
+                || s.equals("TelegramBotDaemon not found and no log", ignoreCase = true)) {
+                return ctx.getString(R.string.daemon_err_telegram_not_found)
+            }
+            if (s.startsWith("Failed to verify TelegramBotDaemon:", ignoreCase = true)) {
+                val detail = s.substringAfter(":", "").trim()
+                return ctx.getString(R.string.daemon_err_telegram_verify_fmt, detail)
+            }
+            if (s.startsWith("TelegramBotDaemon failed:", ignoreCase = true)) {
+                val detail = s.substringAfter(":", "").trim()
+                return ctx.getString(R.string.daemon_err_telegram_failed_fmt, detail)
+            }
+            if (s.contains("No download sources available", ignoreCase = true)) {
+                return ctx.getString(R.string.daemon_err_no_download_sources)
+            }
+            if (s.startsWith("Failed to download ", ignoreCase = true)) {
+                val target = s.removePrefix("Failed to download ").trim()
+                return ctx.getString(R.string.daemon_err_download_failed_fmt, target)
+            }
+            if (s.equals("Binary not installed", ignoreCase = true)) {
+                return ctx.getString(R.string.daemon_err_binary_not_installed)
+            }
+            if (s.equals("AccSentryDaemon not found", ignoreCase = true)
+                || s.equals("AccSentryDaemon not found and no log", ignoreCase = true)) {
+                return ctx.getString(R.string.daemon_err_accsentry_not_found)
+            }
+            if (s.startsWith("AccSentryDaemon failed:", ignoreCase = true)) {
+                val detail = s.substringAfter(":", "").trim()
+                return ctx.getString(R.string.daemon_err_accsentry_failed_fmt, detail)
+            }
+            if (s.startsWith("Failed to verify AccSentryDaemon:", ignoreCase = true)) {
+                val detail = s.substringAfter(":", "").trim()
+                return ctx.getString(R.string.daemon_err_accsentry_verify_fmt, detail)
+            }
+            if (s.equals("SentryDaemon process not found and no log output", ignoreCase = true)) {
+                return ctx.getString(R.string.daemon_err_sentry_not_found)
+            }
+            if (s.startsWith("SentryDaemon failed to start.", ignoreCase = true)) {
+                val detail = s.substringAfter("Log:", "").trim()
+                return ctx.getString(R.string.daemon_err_sentry_failed_fmt, detail)
+            }
+            if (s.startsWith("Watchdog script write failed:", ignoreCase = true)) {
+                val detail = s.substringAfter(":", "").trim()
+                return ctx.getString(R.string.daemon_err_watchdog_write_fmt, detail)
+            }
+            if (s.startsWith("Launch failed:", ignoreCase = true)) {
+                val detail = s.substringAfter(":", "").trim()
+                return ctx.getString(R.string.daemon_err_launch_failed_fmt, detail)
+            }
+            return s
         }
     }
     

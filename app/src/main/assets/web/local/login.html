@@ -369,8 +369,8 @@
             const el = document.getElementById('deviceIdDisplay');
             if (deviceId) return; // Don't overwrite a real ID
             const loadingText = (window.BYD && BYD.i18n && BYD.i18n.t)
-                ? (BYD.i18n.t('common.loading') || 'Loading...')
-                : '正在加载...';
+                ? (BYD.i18n.t('common.loading') || '正在加载…')
+                : '正在加载…';
             el.textContent = loadingText;
         }
 

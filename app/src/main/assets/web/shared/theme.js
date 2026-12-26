@@ -381,18 +381,20 @@
 
     function buildPickerDom() {
         if (document.getElementById('bydThemePicker')) return;
+        var zhDefault = isChineseLocale();
         var lang = (window.BYD && window.BYD.i18n) ? window.BYD.i18n.t : null;
-        var t = function (key, fallback) {
-            if (!lang) return fallback;
+        var t = function (key, zhFb, enFb) {
+            var fb = zhDefault ? zhFb : enFb;
+            if (!lang) return fb;
             var v = lang(key);
-            return v && v !== key ? v : fallback;
+            return v && v !== key ? v : fb;
         };
         var wrap = document.createElement('div');
         wrap.id = 'bydThemePicker';
         // Default popup direction; applyPickerAnchor() may override.
         wrap.setAttribute('data-popup', 'up');
         wrap.innerHTML =
-            '<button class="byd-theme-fab" type="button" aria-label="Theme">' +
+            '<button class="byd-theme-fab" type="button" aria-label="' + t('theme.title', '主题', 'Theme') + '" data-i18n-attr="aria-label:theme.title">' +
               '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
                 '<circle cx="12" cy="12" r="4"></circle>' +
                 '<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>' +
@@ -401,18 +403,40 @@
             '<div class="byd-theme-popup" role="menu">' +
               '<div class="byd-theme-opt" data-theme="dark" role="menuitem">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>' +
-                '<span>' + t('theme.dark', 'Dark') + '</span>' +
+                '<span data-i18n="theme.dark">' + t('theme.dark', '深色', 'Dark') + '</span>' +
               '</div>' +
               '<div class="byd-theme-opt" data-theme="light" role="menuitem">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>' +
-                '<span>' + t('theme.light', 'Light') + '</span>' +
+                '<span data-i18n="theme.light">' + t('theme.light', '浅色', 'Light') + '</span>' +
               '</div>' +
               '<div class="byd-theme-opt" data-theme="auto" role="menuitem">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>' +
-                '<span>' + t('theme.auto', 'Auto') + '</span>' +
+                '<span data-i18n="theme.auto">' + t('theme.auto', '自动', 'Auto') + '</span>' +
               '</div>' +
             '</div>';
         document.body.appendChild(wrap);
+
+        var pickerSubscribed = false;
+        function hydratePicker() {
+            if (window.BYD && window.BYD.i18n && typeof window.BYD.i18n.hydrate === 'function') {
+                try { window.BYD.i18n.hydrate(wrap); } catch (e) {}
+            }
+        }
+        function subscribePickerI18n() {
+            hydratePicker();
+            if (!pickerSubscribed && window.BYD && window.BYD.i18n && typeof window.BYD.i18n.onChange === 'function') {
+                pickerSubscribed = true;
+                try { window.BYD.i18n.onChange(hydratePicker); } catch (e) {}
+            }
+        }
+        subscribePickerI18n();
+        if (!pickerSubscribed && window.addEventListener) {
+            if (document.readyState !== 'complete') {
+                window.addEventListener('load', subscribePickerI18n);
+            } else {
+                setTimeout(subscribePickerI18n, 200);
+            }
+        }
 
         var fab = wrap.querySelector('.byd-theme-fab');
         var opts = wrap.querySelectorAll('.byd-theme-opt');
@@ -597,10 +621,15 @@
             var i18nLang = (window.BYD && window.BYD.i18n && window.BYD.i18n.getLang)
                 ? window.BYD.i18n.getLang() : '';
             var stored = '';
-            try { stored = localStorage.getItem('byd_lang') || localStorage.getItem('overdrive_lang') || ''; } catch (e) {}
+            try {
+                stored = localStorage.getItem('overdrive_locale')
+                    || localStorage.getItem('byd_lang')
+                    || localStorage.getItem('overdrive_lang') || '';
+            } catch (e) {}
             var docLang = (document.documentElement && document.documentElement.lang) || '';
             var navLang = (typeof navigator !== 'undefined' && navigator.language) ? navigator.language : '';
             var candidate = String(i18nLang || stored || docLang || navLang).toLowerCase();
+            if (!candidate) return true;
             return candidate.indexOf('zh') === 0;
         } catch (e) {
             return true;

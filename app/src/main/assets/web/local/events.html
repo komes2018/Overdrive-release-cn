@@ -784,6 +784,76 @@
                than the widest row dictating the column width. */
             min-width: 0;
         }
+        .parking-filter-bar {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 12px;
+            background: var(--bg-surface);
+            border: 1px solid var(--brand-primary);
+            border-radius: var(--radius-md);
+            color: var(--text-primary);
+            font-size: 13px;
+        }
+        .parking-filter-bar.active {
+            display: flex;
+        }
+        .parking-filter-info {
+            display: flex;
+            align-items: center;
+            min-width: 0;
+        }
+        .parking-filter-info svg {
+            width: 16px;
+            height: 16px;
+            flex-shrink: 0;
+            color: var(--brand-primary);
+            margin-right: 8px;
+        }
+        .parking-filter-text {
+            font-weight: 500;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .parking-filter-clear {
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            margin-left: 10px;
+            padding: 5px 10px;
+            border-radius: 999px;
+            border: 1px solid var(--border-default);
+            background: var(--bg-elevated);
+            color: var(--text-primary);
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .parking-filter-clear:hover {
+            background: var(--bg-hover);
+            border-color: var(--brand-primary);
+        }
+        .parking-filter-clear svg {
+            width: 13px;
+            height: 13px;
+            margin-left: 4px;
+        }
+        .empty-state-action {
+            margin-top: 14px;
+            padding: 8px 16px;
+            border-radius: 999px;
+            border: 1px solid var(--brand-primary);
+            background: var(--brand-primary);
+            color: var(--bg-base);
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .empty-state-action:hover {
+            opacity: 0.9;
+        }
         .filter-tabs-row2 {
             /* Override .filter-tabs flex:1 so multiple rows stack properly */
             flex: 0 0 auto;
@@ -2200,6 +2270,23 @@
                     </div>
                 </div>
 
+                <div class="parking-filter-bar" id="parkingFilterBar" role="status" aria-live="polite">
+                    <div class="parking-filter-info">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="3" width="18" height="18" rx="4"/>
+                            <path d="M9 17V7h4a3 3 0 0 1 0 6H9"/>
+                        </svg>
+                        <span class="parking-filter-text" id="parkingFilterText" data-i18n="events.parking_session_banner">当前仅显示本次停车事件</span>
+                    </div>
+                    <button type="button" class="parking-filter-clear" id="parkingFilterClear" onclick="BYD.events.clearParkingSessionFilter()">
+                        <span data-i18n="events.parking_session_clear">查看全部</span>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                            <line x1="18" y1="6" x2="6" y2="18"/>
+                            <line x1="6" y1="6" x2="18" y2="18"/>
+                        </svg>
+                    </button>
+                </div>
+
                 <!--
                   v3 actor / severity / proximity chip rows. Lives OUTSIDE
                   .events-top-bar so the desktop horizontal flex layout for
@@ -2526,7 +2613,7 @@
     <script src="../shared/pwa-init.js?v=index1"></script>
     <script src="../shared/core.js?v=20"></script>
     <script src="../shared/update-flow.js"></script>
-    <script src="../shared/events.js?v=dualview2"></script>
+    <script src="../shared/events.js?v=dualview3"></script>
     <script>
         function toggleSidebar() {
             document.getElementById('sidebar').classList.toggle('open');

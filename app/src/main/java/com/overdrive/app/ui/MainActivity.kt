@@ -421,8 +421,10 @@ open class MainActivity : AppCompatActivity() {
                 val justUpdated = com.overdrive.app.updater.AppUpdater.consumeJustUpdatedVersion(this)
                 if (justUpdated != null) {
                     clearUpdateBadgeAfterInstall()
-                    val shown = if (justUpdated.isNotEmpty()) justUpdated
+                    val rawShown = if (justUpdated.isNotEmpty()) justUpdated
                                 else com.overdrive.app.updater.AppUpdater.getDisplayVersion(this)
+                    val shown = if (rawShown == com.overdrive.app.updater.AppUpdater.DISPLAY_VERSION_FALLBACK)
+                        getString(R.string.version_manually_installed) else rawShown
                     Toast.makeText(this, getString(R.string.toast_updated_to, shown), Toast.LENGTH_LONG).show()
                     logsViewModel.info("Update", "App updated to $shown")
                 }
@@ -753,8 +755,10 @@ open class MainActivity : AppCompatActivity() {
             // getInstalledVersion() returns the pinned BuildConfig identity
             // (braveheart-v26.0), which is stale on a braveheart in-place
             // re-upload. Empty marker → getDisplayVersion (VERSION_FILE-first).
-            val shown = if (justUpdated.isNotEmpty()) justUpdated
+            val rawShown = if (justUpdated.isNotEmpty()) justUpdated
                         else com.overdrive.app.updater.AppUpdater.getDisplayVersion(this)
+            val shown = if (rawShown == com.overdrive.app.updater.AppUpdater.DISPLAY_VERSION_FALLBACK)
+                getString(R.string.version_manually_installed) else rawShown
             runOnUiThread {
                 Toast.makeText(this,
                     getString(R.string.toast_updated_to, shown),
@@ -1394,7 +1398,9 @@ open class MainActivity : AppCompatActivity() {
                     || "scheduled" == resp.optString("status")
                 if (!ok) {
                     val err = resp.optString("error", getString(R.string.errors_network))
-                    if (err.contains("already in progress", ignoreCase = true)) {
+                    if (resp.optString("code") == "update_already_in_progress"
+                        || err.contains("already in progress", ignoreCase = true)
+                        || err.contains("正在进行")) {
                         // Race: the preflight saw idle just before another
                         // surface scheduled the update. Attach this dialog to
                         // the daemon's existing job instead of presenting the
@@ -2761,22 +2767,42 @@ open class MainActivity : AppCompatActivity() {
             val roleArray = config.optJSONArray("cameraRoleOptions") ?: org.json.JSONArray()
             for (i in 0 until roleArray.length()) {
                 val item = roleArray.optJSONObject(i) ?: continue
-                roles += CameraRoleOption(
-                    item.optString("key", ""),
-                    item.optString("label", item.optString("key", "Role"))
-                )
+                val roleKey = item.optString("key", "")
+                val localizedRoleLabel = when (roleKey) {
+                    "windshield" -> getString(R.string.camera_role_windshield)
+                    "cabin" -> getString(R.string.camera_role_cabin)
+                    "panoFront" -> getString(R.string.camera_role_pano_front)
+                    "panoRear" -> getString(R.string.camera_role_pano_rear)
+                    "panoLeft" -> getString(R.string.camera_role_pano_left)
+                    "panoRight" -> getString(R.string.camera_role_pano_right)
+                    else -> item.optString("label", roleKey)
+                }
+                roles += CameraRoleOption(roleKey, localizedRoleLabel)
             }
 
             val candidates = mutableListOf<CameraPreviewCandidate>()
             val candidateArray = config.optJSONArray("cameraPreviewCandidates") ?: org.json.JSONArray()
             for (i in 0 until candidateArray.length()) {
                 val item = candidateArray.optJSONObject(i) ?: continue
+                val kind = item.optString("kind", "panoramicSlice")
+                val camId = if (item.has("cameraId")) item.optInt("cameraId") else null
+                val sliceId = if (item.has("slice")) item.optString("slice") else null
+                val localizedCandLabel = when {
+                    kind == "direct" && camId != null ->
+                        getString(R.string.camera_source_direct_fmt, camId)
+                    sliceId != null && sliceId.startsWith("slice") -> {
+                        val idx = sliceId.removePrefix("slice").toIntOrNull()
+                        if (idx != null) getString(R.string.camera_slice_fmt, idx)
+                        else item.optString("label", getString(R.string.camera_source_merged_slice))
+                    }
+                    else -> item.optString("label", item.optString("id", getString(R.string.camera_source_merged_slice)))
+                }
                 candidates += CameraPreviewCandidate(
                     id = item.optString("id", "candidate-$i"),
-                    kind = item.optString("kind", "panoramicSlice"),
-                    label = item.optString("label", item.optString("id", "Candidate")),
-                    cameraId = if (item.has("cameraId")) item.optInt("cameraId") else null,
-                    slice = if (item.has("slice")) item.optString("slice") else null,
+                    kind = kind,
+                    label = localizedCandLabel,
+                    cameraId = camId,
+                    slice = sliceId,
                     view = if (item.has("view")) item.optString("view") else null,
                     width = item.optInt("previewWidth", 1280),
                     height = item.optInt("previewHeight", 720)

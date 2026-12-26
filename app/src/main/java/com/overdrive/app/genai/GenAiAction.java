@@ -299,16 +299,32 @@ public final class GenAiAction {
             String temperature = value == Math.rint(value)
                     ? String.valueOf((int) value)
                     : String.valueOf(value);
-            return "Ready to set the cabin temperature to "
-                    + temperature + " °C. Confirm below to run it.";
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.confirm_climate_fmt",
+                    "Ready to set the cabin temperature to {0} °C. Confirm below to run it.",
+                    temperature);
         }
         if (SUNSHADE.equals(type)) {
-            return "Ready to " + action.optString("operation")
-                    + " the sunshade. Confirm below to run it.";
+            String rawOp = action.optString("operation", "");
+            String opLabel = "open".equalsIgnoreCase(rawOp)
+                    ? com.overdrive.app.server.Messages.getOrDefault("genai.op_open", "open")
+                    : "close".equalsIgnoreCase(rawOp)
+                    ? com.overdrive.app.server.Messages.getOrDefault("genai.op_close", "close")
+                    : "stop".equalsIgnoreCase(rawOp)
+                    ? com.overdrive.app.server.Messages.getOrDefault("genai.op_stop", "stop")
+                    : rawOp;
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.confirm_sunshade_fmt",
+                    "Ready to {0} the sunshade. Confirm below to run it.",
+                    opLabel);
         }
-        return "Ready to run “"
-                + action.optString("automationName", "this automation")
-                + "”. Confirm below to continue.";
+        return com.overdrive.app.server.Messages.getOrDefault(
+                "genai.confirm_automation_fmt",
+                "Ready to run “{0}”. Confirm below to continue.",
+                action.optString(
+                        "automationName",
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.this_automation", "this automation")));
     }
 
     private static String automationName(String id) {

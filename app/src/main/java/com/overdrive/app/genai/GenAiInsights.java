@@ -417,33 +417,48 @@ public final class GenAiInsights {
 
     private static String title(String mode) {
         if (GenAiContext.CURRENT_VEHICLE.equals(mode)) {
-            return "Vehicle state";
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.insight_title_vehicle", "Vehicle state");
         }
         if (GenAiContext.LATEST_TRIP.equals(mode)) {
-            return "Latest trip";
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.insight_title_trip", "Latest trip");
         }
         if (GenAiContext.TRIP_COMPARISON.equals(mode)) {
-            return "Trip consumption";
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.insight_title_consumption", "Trip consumption");
         }
         if (GenAiContext.RECENT_EVENTS.equals(mode)) {
-            return "Recent events";
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.insight_title_events", "Recent events");
         }
         if (GenAiContext.ROADSENSE.equals(mode)) return "RoadSense";
-        if (GenAiContext.CHARGING.equals(mode)) return "Charging";
-        if (GenAiContext.DIAGNOSTICS.equals(mode)) {
-            return "Diagnostics";
+        if (GenAiContext.CHARGING.equals(mode)) {
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.insight_title_charging", "Charging");
         }
-        return "Vehicle brief";
+        if (GenAiContext.DIAGNOSTICS.equals(mode)) {
+            return com.overdrive.app.server.Messages.getOrDefault(
+                    "genai.insight_title_diagnostics", "Diagnostics");
+        }
+        return com.overdrive.app.server.Messages.getOrDefault(
+                "genai.insight_title_brief", "Vehicle brief");
     }
 
     private static String scheduleName(GenAiConfig config) {
         String prefix =
                 GenAiConfig.INSIGHT_SCHEDULE_WEEKLY.equals(
                         config.insightSchedule)
-                        ? "Weekly" : "Daily";
-        return "AI Insights · " + prefix + " "
-                + String.format(java.util.Locale.US, "%02d:%02d",
-                config.insightHour, config.insightMinute);
+                        ? com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.schedule_weekly", "Weekly")
+                        : com.overdrive.app.server.Messages.getOrDefault(
+                                "genai.schedule_daily", "Daily");
+        return com.overdrive.app.server.Messages.getOrDefault(
+                "genai.insight_title_prefix_fmt",
+                "AI Insights · {0} {1}",
+                prefix,
+                String.format(java.util.Locale.US, "%02d:%02d",
+                        config.insightHour, config.insightMinute));
     }
 
     private static String dayName(int isoDay) {
@@ -506,7 +521,9 @@ public final class GenAiInsights {
             out.put("language", normalizeLanguage(
                     source.optString("language", "en")));
             out.put("title", boundShort(source.optString(
-                    "title", "Vehicle brief"), 120));
+                    "title",
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "genai.insight_title_brief", "Vehicle brief")), 120));
             out.put("text", bound(
                     source.optString("text", "")));
             out.put("source", cleanSource(

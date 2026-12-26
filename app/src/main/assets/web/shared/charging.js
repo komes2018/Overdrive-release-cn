@@ -177,6 +177,30 @@ var CHARGING = {
             else self._restartVisibleRefresh(true);
         });
 
+        if (window.BYD && typeof BYD.localizeCurrencySelect === 'function') {
+            BYD.localizeCurrencySelect(document.getElementById('currencySelect'));
+        }
+        if (!this._currencyI18nHooked
+                && window.BYD && BYD.i18n && typeof BYD.i18n.onChange === 'function') {
+            this._currencyI18nHooked = true;
+            BYD.i18n.onChange(function () {
+                if (window.BYD && typeof BYD.localizeCurrencySelect === 'function') {
+                    BYD.localizeCurrencySelect(document.getElementById('currencySelect'));
+                }
+                if ((self.tariffs || []).length && typeof self.renderTariffs === 'function') {
+                    self.renderTariffs();
+                } else if (typeof self._renderTariffFallbackNote === 'function') {
+                    self._renderTariffFallbackNote();
+                }
+                if (self.summaryCache && typeof self._applySummary === 'function') {
+                    self._applySummary(self.summaryCache, self._summaryPeriodKey, true);
+                }
+                if (self.sessions && self.sessions.length && typeof self._renderSessionCards === 'function') {
+                    self._renderSessionCards();
+                }
+            });
+        }
+
         this._showSkeleton();
         setTimeout(function () { self._syncTabPresentation(); }, 0);
         this._restartVisibleRefresh(true);
@@ -1250,7 +1274,7 @@ var CHARGING = {
                 var dur = (s.durationMinutes != null) ? self._fmtDuration(s.durationMinutes) : '';
                 var costStr = (s.cost != null && s.cost > 0)
                     ? (energyApproximate ? '~' : '')
-                        + self._money(s.cost)
+                        + self._money(s.cost, s.currency)
                     : '';
                 // Odometer at charge start (unit-aware), only when captured (>0).
                 var odoStr = (s.startOdometerKm != null && s.startOdometerKm > 0) ? self._dist(s.startOdometerKm) : '';
@@ -1793,14 +1817,14 @@ var CHARGING = {
         this._setText('detailSinceLastCharge', sinceKm != null ? this._dist(sinceKm) : '--');
         this._setText('detailCost', (s.cost != null && s.cost >= 0)
             ? (energyApproximate ? '~' : '')
-                + this._money(s.cost)
+                + this._money(s.cost, s.currency)
             : '--');
         this._setText('detailCostRate',
             s.cost != null && s.cost >= 0
                     && s.electricityRate != null
                     && s.electricityRate >= 0
                     && !s.tariffLabel
-                ? '(' + this._money(s.electricityRate)
+                ? '(' + this._money(s.electricityRate, s.currency)
                     + this._t('charge.per_kwh', '/kWh') + ')'
                 : '');
         this._showCard('detailEstimateDisclosure',
@@ -1822,7 +1846,7 @@ var CHARGING = {
         if (tariffStat) {
             if (s.tariffLabel) {
                 var rateTxt = (s.electricityRate != null && s.electricityRate > 0)
-                    ? ' · ' + this._money(s.electricityRate) + '/kWh' : '';
+                    ? ' · ' + this._money(s.electricityRate, s.currency) + '/kWh' : '';
                 this._setText('detailTariff', s.tariffLabel + rateTxt);
                 tariffStat.style.display = '';
             } else {
@@ -2640,7 +2664,7 @@ var CHARGING = {
             },
             lines: function (p) {
                 var L = [];
-                if (p.avg != null) L.push(Math.round(p.avg) + '° avg');
+                if (p.avg != null) L.push(selfT._t('charge.temp_avg_fmt', '平均 {temp}°', { temp: Math.round(p.avg) }));
                 if (p.hi != null && p.lo != null && p.hi !== p.lo) L.push(Math.round(p.lo) + '–' + Math.round(p.hi) + '°');
                 L.push(selfT._fmtClock(p.t));
                 return L;
@@ -3339,7 +3363,7 @@ var CHARGING = {
             + (t.id === this.matchedTariffId ? ' matched' : '')
             + (t.enabled === false ? ' disabled' : '');
 
-        var cur = (t.currency && t.currency !== '') ? t.currency : (this.currency || '$');
+        var cur = this._currencySymbol(t.currency);
         // Rate line: AC always, DC only when this place bills it separately.
         var rateBits = [];
         if (t.acRate > 0) {
@@ -3699,10 +3723,23 @@ var CHARGING = {
 
     // ==================== FORMAT / DOM HELPERS ====================
 
-    _money: function (v) {
+    _currencySymbol: function (raw) {
+        var sym = (raw != null && raw !== '') ? raw : (this.currency || '$');
+        if (window.BYD && typeof BYD.formatCurrency === 'function') {
+            return BYD.formatCurrency(sym);
+        }
+        var lang = (window.BYD && BYD.i18n && BYD.i18n.getLang)
+            ? String(BYD.i18n.getLang() || '') : '';
+        if ((!lang || lang.toLowerCase().indexOf('zh') === 0)
+                && /^cn[¥￥]$/i.test(String(sym).replace(/^\s+|\s+$/g, ''))) {
+            return '¥';
+        }
+        return String(sym);
+    },
+
+    _money: function (v, currency) {
         if (v == null) return '--';
-        var sym = this.currency || '$';
-        return sym + v.toFixed(2);
+        return this._currencySymbol(currency) + v.toFixed(2);
     },
 
     /** Server-computed km since the previous recorded charge, or null when unknown. */
@@ -3963,7 +4000,15 @@ var CHARGING = {
             var v = BYD.i18n.t(key, vars);
             if (v && v !== key) return v;
         }
-        return fallback;
+        var out = fallback == null ? key : String(fallback);
+        if (vars) {
+            for (var k in vars) {
+                if (Object.prototype.hasOwnProperty.call(vars, k) && vars[k] != null) {
+                    out = out.split('{' + k + '}').join(String(vars[k]));
+                }
+            }
+        }
+        return out;
     },
 
     _toast: function (msg, type) {

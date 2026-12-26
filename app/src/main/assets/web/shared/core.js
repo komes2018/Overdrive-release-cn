@@ -646,6 +646,44 @@ BYD.formatDateTime = function (dateOrMs) {
 };
 
 /**
+ * Display-format a currency symbol for the active UI language.
+ * Stored currency values keep "CN¥" to distinguish CNY from JPY ("¥");
+ * in Chinese locales drop the redundant "CN" prefix so prices read "¥12.50".
+ */
+BYD.formatCurrency = function (symbol, lang) {
+    if (symbol == null) return '';
+    var s = String(symbol);
+    var curLang = (lang !== undefined && lang !== null)
+        ? String(lang)
+        : ((BYD.i18n && BYD.i18n.getLang) ? String(BYD.i18n.getLang() || '') : '');
+    if (!curLang || curLang.toLowerCase().indexOf('zh') === 0) {
+        var trimmed = s.replace(/^\s+|\s+$/g, '');
+        if (/^cn[¥￥]$/i.test(trimmed)) {
+            return '¥';
+        }
+    }
+    return s;
+};
+
+/**
+ * Localize the CNY option label in a currency <select> while keeping
+ * option.value === 'CN¥' canonical for storage and JPY disambiguation.
+ */
+BYD.localizeCurrencySelect = function (selectEl, lang) {
+    if (!selectEl || !selectEl.options) return;
+    var curLang = (lang !== undefined && lang !== null)
+        ? String(lang)
+        : ((BYD.i18n && BYD.i18n.getLang) ? String(BYD.i18n.getLang() || '') : '');
+    var isZh = !curLang || curLang.toLowerCase().indexOf('zh') === 0;
+    for (var i = 0; i < selectEl.options.length; i++) {
+        var opt = selectEl.options[i];
+        if (opt && opt.value === 'CN¥') {
+            opt.textContent = isZh ? '¥ CNY' : 'CN¥ CNY';
+        }
+    }
+};
+
+/**
  * Unit formatting utility. All backend values are stored in km/km·h.
  * When the user's vehicle is set to miles, this module converts for display.
  * The mode is updated from the /status response on every poll cycle.

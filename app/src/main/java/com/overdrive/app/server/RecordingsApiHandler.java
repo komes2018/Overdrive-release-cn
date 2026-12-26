@@ -190,8 +190,9 @@ public class RecordingsApiHandler {
             String placeContains = params.get("placeContains");
             String country = params.get("country");
             String storage = params.get("storage");
+            String parkingSessionId = params.get("parkingSessionId");
             listPlaces(out, type, date, classes, severities, proximities,
-                    placeContains, country, storage);
+                    placeContains, country, storage, parkingSessionId);
             return true;
         }
 
@@ -1151,7 +1152,10 @@ public class RecordingsApiHandler {
             String sid = parkingSessionId.trim();
             // Session ids are daemon-generated ("park_yyyyMMdd_HHmmss"); reject
             // anything that isn't a plain token so the value can't be abused.
-            if (sid.matches("[A-Za-z0-9_\\-]{1,64}")) f.parkingSessionId = sid;
+            if (sid.matches("[A-Za-z0-9_\\-]{1,64}")) {
+                f.parkingSessionId = sid;
+                applyParkingSessionWindow(f, sid);
+            }
         }
         if (!isEmptyFilterValue(cameras)) {
             java.util.Set<String> set = new java.util.HashSet<>();
@@ -1171,6 +1175,16 @@ public class RecordingsApiHandler {
                 // no narrowing
             }
         }
+    }
+
+    private static void applyParkingSessionWindow(RecordingsIndex.Filter f, String sessionId) {
+        try {
+            com.overdrive.app.parking.ParkingSession s = ParkingApiHandler.findSession(sessionId);
+            if (s != null && s.startedMs > 0L) {
+                f.parkingWindowStartMs = s.startedMs;
+                f.parkingWindowEndMs = s.endedMs > 0L ? s.endedMs : System.currentTimeMillis();
+            }
+        } catch (Throwable ignored) {}
     }
 
     /**
@@ -1369,7 +1383,8 @@ public class RecordingsApiHandler {
                                    String proximityFilter,
                                    String placeContainsFilter,
                                    String countryFilter,
-                                   String storageFilter) throws Exception {
+                                   String storageFilter,
+                                   String parkingSessionIdFilter) throws Exception {
         // Indexed GROUP BY query — replaces the prior in-memory bucket
         // walk over the full filtered set. Same response shape, ~10-100x
         // faster on a 1000-clip library.
@@ -1377,6 +1392,7 @@ public class RecordingsApiHandler {
         RecordingsIndex.Filter f = buildFilter(typeFilter, dateFilter,
                 classFilter, severityFilter, proximityFilter,
                 /* placeFilter */ null, placeContainsFilter, countryFilter, storageFilter);
+        applyParkingExtras(f, parkingSessionIdFilter, null, null);
         List<RecordingsIndex.PlaceBucket> buckets =
                 RecordingsIndex.getInstance().queryPlaces(f, PLACES_LIMIT);
 

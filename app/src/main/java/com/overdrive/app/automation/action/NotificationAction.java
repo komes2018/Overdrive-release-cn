@@ -83,10 +83,12 @@ public class NotificationAction extends BaseAction {
         Object raw = automationAction.getVariables().get("message");
         String message = TextInterpolator.interpolate(raw == null ? "" : raw.toString());
         NotificationEvent.Severity severity = NotificationEvent.Severity.INFO;
+        String title = com.overdrive.app.server.Messages.getOrDefault(
+                "notifications.automation_triggered", "Automation triggered");
         NotificationEvent event = new NotificationEvent(
                 "automation.action",
                 severity,
-                "Automation triggered",
+                title,
                 message,
                 "automation-" + System.currentTimeMillis(),
                 null,

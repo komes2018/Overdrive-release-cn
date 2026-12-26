@@ -64,7 +64,8 @@ public final class GenAiApiHandler {
             Object enabled = input.opt("enabled");
             if (!(enabled instanceof Boolean)) {
                 sendError(out, 400, "invalid_routine_config",
-                        "enabled must be true or false.");
+                        Messages.getOrDefault("genai.api_err_enabled_bool",
+                                "enabled must be true or false."));
                 return true;
             }
             GenAiConfig.SaveResult saved = GenAiConfig.save(
@@ -78,8 +79,10 @@ public final class GenAiApiHandler {
             JSONObject response = GenAiRoutineLearner.statusJson();
             response.put("success", true);
             response.put("message", Boolean.TRUE.equals(enabled)
-                    ? "Routine learning enabled."
-                    : "Routine learning disabled and observations cleared.");
+                    ? Messages.getOrDefault("genai.api_msg_routine_enabled",
+                            "Routine learning enabled.")
+                    : Messages.getOrDefault("genai.api_msg_routine_disabled",
+                            "Routine learning disabled and observations cleared."));
             HttpResponse.sendJsonNoCors(out, response.toString());
             return true;
         }
@@ -97,14 +100,17 @@ public final class GenAiApiHandler {
                                 "error", "routine_decision_failed"),
                         response.optString(
                                 "message",
-                                "Could not apply the routine decision."));
+                                Messages.getOrDefault("genai.routine_err_apply_failed",
+                                        "Could not apply the routine decision.")));
                 return true;
             }
             if (!response.has("message")) {
                 response.put("message",
                         "save".equals(response.optString("decision"))
-                                ? "Manual-only automation saved for review."
-                                : "Routine preference saved.");
+                                ? Messages.getOrDefault("genai.api_msg_routine_saved",
+                                        "Manual-only automation saved for review.")
+                                : Messages.getOrDefault("genai.api_msg_routine_pref_saved",
+                                        "Routine preference saved."));
             }
             HttpResponse.sendJsonNoCors(out, response.toString());
             return true;
@@ -120,10 +126,13 @@ public final class GenAiApiHandler {
                                 "error", "routine_reset_failed"),
                         response.optString(
                                 "message",
-                                "Could not reset routine learning."));
+                                Messages.getOrDefault("genai.api_err_routine_reset_failed",
+                                        "Could not reset routine learning.")));
                 return true;
             }
-            response.put("message", "Learned routine patterns reset.");
+            response.put("message", Messages.getOrDefault(
+                    "genai.api_msg_routine_reset",
+                    "Learned routine patterns reset."));
             HttpResponse.sendJsonNoCors(out, response.toString());
             return true;
         }
@@ -136,7 +145,8 @@ public final class GenAiApiHandler {
             if (messages == null) return true;
             if (!GenAiConfig.fromUnifiedConfig().enabled) {
                 sendError(out, 409, "genai_disabled",
-                        "GenAI is disabled.");
+                        Messages.getOrDefault("genai.api_err_disabled",
+                                "GenAI is disabled."));
                 return true;
             }
             GenAiRuntime runtime = runtimeOrError(out);
@@ -225,7 +235,8 @@ public final class GenAiApiHandler {
                             out, GenAiIncidentPacks.delete(packId).toString());
                 } else {
                     sendError(out, 405, "method_not_allowed",
-                            "Unsupported incident-pack operation.");
+                            Messages.getOrDefault("genai.api_err_method",
+                                    "Unsupported incident-pack operation."));
                 }
             } catch (GenAiIncidentPacks.PackException e) {
                 sendError(out, e.status, e.code, e.getMessage());
@@ -315,7 +326,8 @@ public final class GenAiApiHandler {
                 && "DELETE".equals(method)) {
             if (!GenAiInsights.clear()) {
                 sendError(out, 500, "insights_clear_failed",
-                        "Could not clear AI insight history.");
+                        Messages.getOrDefault("genai.api_err_insights_clear",
+                                "Could not clear AI insight history."));
             } else {
                 HttpResponse.sendJsonNoCors(out, new JSONObject()
                         .put("success", true)
@@ -426,7 +438,8 @@ public final class GenAiApiHandler {
             if (messages == null) return true;
             if (!GenAiConfig.fromUnifiedConfig().enabled) {
                 sendError(out, 409, "genai_disabled",
-                        "GenAI is disabled.");
+                        Messages.getOrDefault("genai.api_err_disabled",
+                                "GenAI is disabled."));
                 return true;
             }
 
@@ -498,7 +511,8 @@ public final class GenAiApiHandler {
         } catch (Exception e) {
             throw new GenAiRuntime.GenAiException(
                     500, "response_build_failed",
-                    "Could not build the action proposal.");
+                    Messages.getOrDefault("genai.api_err_proposal_build",
+                            "Could not build the action proposal."));
         }
         return provider;
     }
@@ -507,7 +521,8 @@ public final class GenAiApiHandler {
             JSONObject input, OutputStream out) throws Exception {
         if (!GenAiConfig.fromUnifiedConfig().enabled) {
             sendError(out, 409, "genai_disabled",
-                    "GenAI is disabled.");
+                    Messages.getOrDefault("genai.api_err_disabled",
+                            "GenAI is disabled."));
             return;
         }
         final JSONObject action;
@@ -528,7 +543,9 @@ public final class GenAiApiHandler {
                     .put("accepted", true)
                     .put("action", type)
                     .put("automationId", id)
-                    .put("message", "Automation run accepted.")
+                    .put("message", Messages.getOrDefault(
+                            "genai.api_msg_action_accepted",
+                            "Automation run accepted."))
                     .toString());
             return;
         }
@@ -547,7 +564,8 @@ public final class GenAiApiHandler {
             commandName = "sunshade";
         } else {
             sendError(out, 400, "invalid_action",
-                    "The proposed action is unsupported.");
+                    Messages.getOrDefault("genai.api_err_action_unsupported",
+                            "The proposed action is unsupported."));
             return;
         }
         CommandResult result =
@@ -592,7 +610,8 @@ public final class GenAiApiHandler {
                         draft.automation, requestId);
                 if (saved == null) {
                     sendError(out, 500, "automation_persist_failed",
-                            "The manual automation was added in memory but could not be written to storage.");
+                            Messages.getOrDefault("genai.api_err_auto_persist",
+                                    "The manual automation was added in memory but could not be written to storage."));
                     return;
                 }
                 provider.put("draft", new JSONObject()
@@ -616,7 +635,8 @@ public final class GenAiApiHandler {
             JSONObject input, OutputStream out) throws Exception {
         if (!GenAiConfig.fromUnifiedConfig().enabled) {
             sendError(out, 409, "genai_disabled",
-                    "GenAI is disabled.");
+                    Messages.getOrDefault("genai.api_err_disabled",
+                            "GenAI is disabled."));
             return;
         }
         JSONObject proposed = input.optJSONObject("automation");
@@ -625,7 +645,8 @@ public final class GenAiApiHandler {
                     proposed, requestId(input));
             if (response == null) {
                 sendError(out, 500, "automation_persist_failed",
-                        "The manual draft was added in memory but could not be written to storage.");
+                        Messages.getOrDefault("genai.api_err_draft_persist",
+                                "The manual draft was added in memory but could not be written to storage."));
                 return;
             }
             HttpResponse.sendJsonNoCors(out, response.toString());
@@ -648,7 +669,8 @@ public final class GenAiApiHandler {
                 .put("name", parsed.getName())
                 .put("executionMode", Automation.MODE_MANUAL)
                 .put("message",
-                        "Created and saved as manual-only. Review it before enabling automatic execution.");
+                        Messages.getOrDefault("genai.api_msg_draft_saved",
+                                "Created and saved as manual-only. Review it before enabling automatic execution."));
     }
 
     private static String requestId(JSONObject input) {
@@ -663,7 +685,8 @@ public final class GenAiApiHandler {
         GenAiRuntime runtime = CameraDaemon.getGenAiRuntime();
         if (runtime == null) {
             sendError(out, 503, "runtime_unavailable",
-                    "GenAI runtime is not ready.");
+                    Messages.getOrDefault("genai.api_err_runtime_unavail",
+                            "GenAI runtime is not ready."));
         }
         return runtime;
     }
@@ -671,13 +694,15 @@ public final class GenAiApiHandler {
     private static JSONObject parseBody(String body, OutputStream out)
             throws Exception {
         if (body == null || body.trim().isEmpty()) {
-            sendError(out, 400, "missing_body", "Missing JSON body.");
+            sendError(out, 400, "missing_body",
+                    Messages.getOrDefault("genai.api_err_missing_body", "Missing JSON body."));
             return null;
         }
         try {
             return new JSONObject(body);
         } catch (Exception e) {
-            sendError(out, 400, "invalid_json", "Malformed JSON body.");
+            sendError(out, 400, "invalid_json",
+                    Messages.getOrDefault("genai.api_err_invalid_json", "Malformed JSON body."));
             return null;
         }
     }
@@ -699,7 +724,8 @@ public final class GenAiApiHandler {
             String message = input.optString("message", "").trim();
             if (message.isEmpty()) {
                 throw new RequestValidationException(
-                        "message_required", "Enter a message.");
+                        "message_required",
+                        Messages.getOrDefault("genai.api_err_msg_required", "Enter a message."));
             }
             try {
                 source = new JSONArray().put(new JSONObject()
@@ -707,14 +733,16 @@ public final class GenAiApiHandler {
                         .put("content", message));
             } catch (Exception e) {
                 throw new RequestValidationException(
-                        "invalid_message", "Could not read the message.");
+                        "invalid_message",
+                        Messages.getOrDefault("genai.api_err_msg_read", "Could not read the message."));
             }
         }
         if (source.length() == 0 || source.length() > MAX_MESSAGES) {
             throw new RequestValidationException(
                     "invalid_messages",
-                    "Conversation must contain 1-" + MAX_MESSAGES
-                            + " messages.");
+                    Messages.getOrDefault("genai.api_err_msg_count_fmt",
+                            "Conversation must contain 1-{0} messages.",
+                            MAX_MESSAGES));
         }
 
         JSONArray clean = new JSONArray();
@@ -725,25 +753,29 @@ public final class GenAiApiHandler {
             if (message == null) {
                 throw new RequestValidationException(
                         "invalid_messages",
-                        "Every message must be an object.");
+                        Messages.getOrDefault("genai.api_err_msg_object",
+                                "Every message must be an object."));
             }
             String role = message.optString("role", "").trim();
             if (!"user".equals(role) && !"assistant".equals(role)) {
                 throw new RequestValidationException(
                         "invalid_role",
-                        "Message role must be user or assistant.");
+                        Messages.getOrDefault("genai.api_err_msg_role",
+                                "Message role must be user or assistant."));
             }
             String content = message.optString("content", "").trim();
             if (content.isEmpty() || content.length() > MAX_MESSAGE_CHARS) {
                 throw new RequestValidationException(
                         "invalid_message",
-                        "A message is empty or too long.");
+                        Messages.getOrDefault("genai.api_err_msg_empty_or_long",
+                                "A message is empty or too long."));
             }
             totalChars += content.length();
             if (totalChars > MAX_TOTAL_MESSAGE_CHARS) {
                 throw new RequestValidationException(
                         "conversation_too_long",
-                        "Conversation is too long.");
+                        Messages.getOrDefault("genai.api_err_conv_too_long",
+                                "Conversation is too long."));
             }
             if ("user".equals(role)) hasUser = true;
             try {
@@ -752,13 +784,15 @@ public final class GenAiApiHandler {
                         .put("content", content));
             } catch (Exception e) {
                 throw new RequestValidationException(
-                        "invalid_message", "Could not read a message.");
+                        "invalid_message",
+                        Messages.getOrDefault("genai.api_err_msg_read", "Could not read a message."));
             }
         }
         if (!hasUser) {
             throw new RequestValidationException(
                     "user_message_required",
-                    "Conversation must contain a user message.");
+                    Messages.getOrDefault("genai.api_err_user_msg_required",
+                            "Conversation must contain a user message."));
         }
         return clean;
     }
@@ -796,7 +830,9 @@ public final class GenAiApiHandler {
                 ? metadata.optString("title", "").trim()
                 : report.optString("title", "").trim();
         if (title.isEmpty()) {
-            title = "OverDrive 事件证据报告";
+            title = Messages.getOrDefault(
+                    "incident_pack.report_title",
+                    "OverDrive Incident Evidence Report");
         }
         return new JSONObject()
                 .put("success", true)

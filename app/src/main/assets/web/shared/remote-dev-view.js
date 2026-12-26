@@ -78,8 +78,8 @@
         stopped = !running;
         startButton.disabled = running;
         startButton.textContent = running
-            ? t('remote_dev.session_active', 'Session active')
-            : t('remote_dev.start_session', 'Start session');
+            ? t('remote_dev.session_active', '会话运行中')
+            : t('remote_dev.start_session', '启动会话');
         stopButton.disabled = !running;
         refreshButton.disabled = !running;
         backButton.disabled = !running;
@@ -93,11 +93,11 @@
         fullscreenRefreshButton.disabled = !running;
         fullscreenStopButton.disabled = !running;
         liveDot.className = running ? 'status-dot live' : 'status-dot';
-        connectionState.textContent = running ? t('remote_dev.connected', 'Connected') : t('remote_dev.stopped', 'Stopped');
+        connectionState.textContent = running ? t('remote_dev.connected', '已连接') : t('remote_dev.stopped', '已停止');
         if (!running) {
             exitFullscreen();
             closeFrameStream();
-            clearFrame(t('remote_dev.placeholder', 'Start a session to view Overdrive.'));
+            clearFrame(t('remote_dev.placeholder', '启动会话以查看 OverDrive 界面。'));
             fetchingFrame = false;
             consecutiveFrameFailures = 0;
             pollingFallback = false;
@@ -815,9 +815,17 @@
     });
 
     bindPointer();
-    setRunning(false);
-    syncFullscreenState();
+    function finishInit() {
+        setRunning(!stopped);
+        syncFullscreenState();
+    }
     if (window.BYD && BYD.i18n && BYD.i18n.init) {
-        BYD.i18n.init();
+        if (typeof BYD.i18n.onChange === 'function') {
+            BYD.i18n.onChange(finishInit);
+        }
+        BYD.i18n.init().then(finishInit, finishInit);
+    } else {
+        setRunning(false);
+        syncFullscreenState();
     }
 })();

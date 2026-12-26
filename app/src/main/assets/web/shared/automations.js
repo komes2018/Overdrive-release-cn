@@ -3495,7 +3495,7 @@ BYD.automations = {
             if (defaultValue && !sounds.some(s => s.name === defaultValue)) {
                 const opt = document.createElement('option');
                 opt.value = defaultValue;
-                opt.textContent = defaultValue + ' (missing)';
+                opt.textContent = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('automation.ref_missing_fmt', { name: defaultValue }) : (defaultValue + '（已缺失）');
                 selector.append(opt);
             }
             if (defaultValue) selector.value = defaultValue;
@@ -3550,7 +3550,7 @@ BYD.automations = {
             if (defaultValue && !groups.some(g => g.id === defaultValue)) {
                 const opt = document.createElement('option');
                 opt.value = defaultValue;
-                opt.textContent = defaultValue + ' (missing)';
+                opt.textContent = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('automation.ref_missing_fmt', { name: defaultValue }) : (defaultValue + '（已缺失）');
                 selector.append(opt);
             }
             if (defaultValue) selector.value = defaultValue;
@@ -3601,7 +3601,7 @@ BYD.automations = {
             if (defaultValue && !autos.some(a => a.id === defaultValue)) {
                 const opt = document.createElement('option');
                 opt.value = defaultValue;
-                opt.textContent = defaultValue + ' (missing)';
+                opt.textContent = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('automation.ref_missing_fmt', { name: defaultValue }) : (defaultValue + '（已缺失）');
                 selector.append(opt);
             }
             if (defaultValue) selector.value = defaultValue;

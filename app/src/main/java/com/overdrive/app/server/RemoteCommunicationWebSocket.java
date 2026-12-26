@@ -277,7 +277,8 @@ public final class RemoteCommunicationWebSocket {
                 } else if (control.startsWith("DIAG:")) {
                     logger.info("Receiver " + control.substring(5));
                 } else if ("STOP".equals(control)) {
-                    requestStop("Stopped in the car");
+                    requestStop(Messages.getOrDefault(
+                            "comm.stopped_in_car", "Stopped in the car"));
                 }
             } catch (Throwable ignored) {}
         }

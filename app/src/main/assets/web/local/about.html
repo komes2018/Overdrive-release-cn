@@ -408,13 +408,13 @@
                             <div class="donate-qr-grid">
                                 <button type="button" class="donate-qr-item" id="btnWebDonateAlipay">
                                     <span class="donate-qr-frame">
-                                        <img src="../shared/donate-alipay.webp" alt="Alipay QR" loading="lazy">
+                                        <img src="../shared/donate-alipay.webp" alt="支付宝收款码" data-i18n-attr="alt:about.support.donate_alipay_qr" loading="lazy">
                                     </span>
                                     <span class="donate-qr-label" data-i18n="about.support.donate_alipay">支付宝</span>
                                 </button>
                                 <button type="button" class="donate-qr-item" id="btnWebDonateWechat">
                                     <span class="donate-qr-frame">
-                                        <img src="../shared/donate-wechat.webp" alt="WeChat Pay QR" loading="lazy">
+                                        <img src="../shared/donate-wechat.webp" alt="微信支付赞赏码" data-i18n-attr="alt:about.support.donate_wechat_qr" loading="lazy">
                                     </span>
                                     <span class="donate-qr-label" data-i18n="about.support.donate_wechat">微信支付</span>
                                 </button>
@@ -692,12 +692,12 @@
 
             if (alipayBtn) {
                 alipayBtn.addEventListener('click', () => {
-                    openQr('about.support.donate_alipay', 'Alipay', '../shared/donate-alipay.webp');
+                    openQr('about.support.donate_alipay', '支付宝', '../shared/donate-alipay.webp');
                 });
             }
             if (wechatBtn) {
                 wechatBtn.addEventListener('click', () => {
-                    openQr('about.support.donate_wechat', 'WeChat Pay', '../shared/donate-wechat.webp');
+                    openQr('about.support.donate_wechat', '微信支付', '../shared/donate-wechat.webp');
                 });
             }
             if (closeBtn) closeBtn.addEventListener('click', closeQr);
@@ -716,11 +716,16 @@
             if (window.BYD && BYD.core && BYD.i18n) {
                 BYD.i18n.init().then(function () {
                     BYD.core.init();
+                    loadVehicleInfo();
+                    loadAnalyticsSetting();
+                }, function () {
+                    loadVehicleInfo();
+                    loadAnalyticsSetting();
                 });
+            } else {
+                loadVehicleInfo();
+                loadAnalyticsSetting();
             }
-
-            loadVehicleInfo();
-            loadAnalyticsSetting();
             const analyticsToggle = document.getElementById('toggleAnonymousAnalytics');
             if (analyticsToggle) {
                 analyticsToggle.addEventListener('change', (e) => {

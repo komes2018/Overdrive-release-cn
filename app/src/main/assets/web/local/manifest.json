@@ -1,7 +1,7 @@
 {
-  "name": "OverDrive Dashboard",
+  "name": "OverDrive 控制台",
   "short_name": "OverDrive",
-  "description": "Vehicle dashboard, surveillance, and alerts for your BYD",
+  "description": "适用于比亚迪车机的车辆仪表盘、哨兵防盗与远程提醒控制台",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
