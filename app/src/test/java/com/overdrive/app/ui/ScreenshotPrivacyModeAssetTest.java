@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.Test;
 
 /** Guards the cross-process and cross-surface screenshot privacy wiring. */
@@ -72,10 +74,13 @@ public class ScreenshotPrivacyModeAssetTest {
                 "surveillance.html", "telegram.html", "trips.html",
                 "vehicle-control.html"
         };
+        Pattern coreVersionPattern = Pattern.compile("\\.\\./shared/core\\.js\\?v=(\\d+)");
         for (String page : pages) {
-            assertTrue(page, readRepositoryFile(
-                    "app/src/main/assets/web/local/" + page)
-                    .contains("../shared/core.js?v=20"));
+            String html = readRepositoryFile("app/src/main/assets/web/local/" + page);
+            Matcher m = coreVersionPattern.matcher(html);
+            assertTrue(page + " missing core.js?v=N", m.find());
+            int ver = Integer.parseInt(m.group(1));
+            assertTrue(page + " core.js version " + ver + " < 20", ver >= 20);
         }
     }
 
