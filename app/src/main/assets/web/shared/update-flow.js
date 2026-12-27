@@ -56,6 +56,9 @@
         .upd-progress-fill { height:100%; background:linear-gradient(90deg,#3b82f6,#60a5fa); transition:width 0.4s ease; width:0%; }
         .upd-progress-fill.indeterminate { background:linear-gradient(90deg,#1a1f28 0%,#3b82f6 50%,#1a1f28 100%); background-size:200% 100%; animation:updIndet 1.4s linear infinite; width:100%; }
         @keyframes updIndet { 0% { background-position:200% 0; } 100% { background-position:-200% 0; } }
+        .upd-progress-meta { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:#9aa6b3; font-variant-numeric:tabular-nums; margin-bottom:6px; min-height:16px; }
+        .upd-progress-size { color:#cdd6e0; }
+        .upd-progress-speed { margin-left:12px; color:#60a5fa; font-weight:600; white-space:nowrap; }
         .upd-progress-msg { font-size:11px; color:#9aa6b3; min-height:14px; }
         .upd-disconnect { background:#0a0d12; border:1px dashed #2a3340; border-radius:8px; padding:14px; margin-top:14px; font-size:12px; color:#cdd6e0; line-height:1.55; }
         .upd-disconnect strong { color:#f59e0b; }
@@ -91,10 +94,12 @@
         .upd-ver:hover { background:#11161d; border-color:#2a3340; }
         .upd-ver-top { display:flex; align-items:center; }
         .upd-ver-name { font-size:14px; font-weight:600; color:#fff; }
-        .upd-ver-pill { margin-left:8px; font-size:10px; font-weight:700; padding:1px 7px; border-radius:9px; line-height:1.4; }
+        .upd-ver-pill { margin-left:8px; font-size:10px; font-weight:700; padding:1px 7px; border-radius:9px; line-height:1.4; white-space:nowrap; flex:none; }
         .upd-ver-pill.current { background:#1f6f4a; color:#d6ffe8; }
         .upd-ver-pill.older { background:#3a2a18; color:#f3c98b; }
-        .upd-ver-date { margin-left:auto; font-size:11px; color:#9aa6b3; }
+        .upd-ver-meta { margin-left:auto; display:flex; align-items:center; font-size:11px; color:#9aa6b3; font-variant-numeric:tabular-nums; flex:none; }
+        .upd-ver-size { color:#cdd6e0; white-space:nowrap; }
+        .upd-ver-date { margin-left:8px; font-size:11px; color:#9aa6b3; white-space:nowrap; }
         .upd-ver-notes { font-size:11px; color:#9aa6b3; line-height:1.5; margin-top:6px; max-height:54px; overflow:hidden; white-space:pre-wrap; }
         .upd-catalog-empty { padding:18px 4px; font-size:13px; color:#9aa6b3; text-align:center; }
         `;
@@ -320,10 +325,15 @@
               '<div>' + BYD.i18n.t('update.downgrade_note') + '</div>' +
             '</div>' : '';
 
+        var currentText = BYD.i18n.t('update.currently_on', {version: res.currentVersion || ''});
+        if (typeof res.apkSizeBytes === 'number' && res.apkSizeBytes > 0) {
+            currentText += ' · ' + BYD.i18n.t('update.package_size', {size: formatUpdateBytes(res.apkSizeBytes)});
+        }
+
         bg.innerHTML =
             '<div class="upd-modal" role="dialog" aria-labelledby="updTitle">' +
               '<h2 id="updTitle">' + BYD.i18n.t('update.title_update_to', {version: escapeHtml(res.remoteVersion || '')}) + '</h2>' +
-              '<div class="upd-current">' + escapeHtml(BYD.i18n.t('update.currently_on', {version: res.currentVersion || ''})) + '</div>' +
+              '<div class="upd-current">' + escapeHtml(currentText) + '</div>' +
               (res.releaseNotes ? '<div class="upd-rel-notes">' + escapeHtml(res.releaseNotes) + '</div>' : '') +
               '<div class="upd-warn">' +
                 '<div class="upd-row">' +
@@ -344,7 +354,7 @@
         document.body.appendChild(bg);
         $('updCancel').addEventListener('click', closeModal);
         $('updConfirm').addEventListener('click', function () {
-            startInstall(res.currentVersion, res.remoteVersion, res._targetTag);
+            startInstall(res.currentVersion, res.remoteVersion, res._targetTag, res.apkSizeBytes);
         });
         bg.addEventListener('click', function (e) { if (e.target === bg) closeModal(); });
     }
@@ -575,11 +585,24 @@
                 top.appendChild(makePill('older', BYD.i18n.t('update.pill_older') || BYD.i18n.t('update.install_downgrade')));
             }
 
-            if (v.publishedAt) {
-                var date = document.createElement('span');
-                date.className = 'upd-ver-date';
-                date.textContent = formatDate(v.publishedAt);
-                top.appendChild(date);
+            var hasSize = typeof v.apkSizeBytes === 'number' && v.apkSizeBytes > 0;
+            if (hasSize || v.publishedAt) {
+                var meta = document.createElement('span');
+                meta.className = 'upd-ver-meta';
+                if (hasSize) {
+                    var sizeEl = document.createElement('span');
+                    sizeEl.className = 'upd-ver-size';
+                    sizeEl.textContent = formatUpdateBytes(v.apkSizeBytes);
+                    meta.appendChild(sizeEl);
+                }
+                if (v.publishedAt) {
+                    var date = document.createElement('span');
+                    date.className = 'upd-ver-date';
+                    if (!hasSize) date.style.marginLeft = '0';
+                    date.textContent = formatDate(v.publishedAt);
+                    meta.appendChild(date);
+                }
+                top.appendChild(meta);
             }
             row.appendChild(top);
 
@@ -621,6 +644,7 @@
                 currentVersion: currentVersion,
                 remoteVersion: v.version || v.tag,
                 releaseNotes: v.releaseNotes || '',
+                apkSizeBytes: v.apkSizeBytes || 0,
                 _targetTag: v.tag,
                 _isDowngrade: isDowngrade
             };
@@ -630,6 +654,7 @@
                 currentVersion: currentVersion,
                 remoteVersion: v.version || v.tag,
                 releaseNotes: v.releaseNotes || '',
+                apkSizeBytes: v.apkSizeBytes || 0,
                 _targetTag: v.tag,
                 _isDowngrade: isDowngrade
             }, {});
@@ -641,7 +666,7 @@
     // targetTag is set for alpha picks (a specific archived version) and
     // omitted for braveheart (rolling head). When present it is appended as
     // &version=<tag> so the server resolves that exact release.
-    function startInstall(currentVersion, newVersion, targetTag) {
+    function startInstall(currentVersion, newVersion, targetTag, apkSizeBytes) {
         var btn = $('updConfirm');
         if (btn) { btn.disabled = true; btn.textContent = BYD.i18n.t('update.starting'); }
 
@@ -658,7 +683,7 @@
             .then(function (r) { return r.json(); })
             .then(function (res) {
                 if (res && res.status === 'scheduled') {
-                    swapToProgressCard(currentVersion, newVersion);
+                    swapToProgressCard(currentVersion, newVersion, apkSizeBytes);
                     startProgressPolling();
                 } else if (res && (res.error || res.success === false)) {
                     if (btn) { btn.disabled = false; btn.textContent = BYD.i18n.t('update.install_anyway'); }
@@ -674,15 +699,27 @@
             });
     }
 
-    function swapToProgressCard(currentVersion, newVersion) {
+    function swapToProgressCard(currentVersion, newVersion, apkSizeBytes) {
         var modal = document.querySelector('.upd-modal');
         if (!modal) return;
+        _lastDlPercent = -2;
+        _lastDlPercentAt = 0;
+        _lastDlBytes = -1;
+        _holdAt100 = false;
+        var hasSize = typeof apkSizeBytes === 'number' && apkSizeBytes > 0;
+        var initialSize = hasSize
+            ? BYD.i18n.t('update.package_size', {size: formatUpdateBytes(apkSizeBytes)})
+            : '';
         modal.innerHTML =
             '<h2>' + escapeHtml(BYD.i18n.t('update.updating')) + '</h2>' +
             '<div class="upd-current">' + escapeHtml(currentVersion || '') + ' → ' + escapeHtml(newVersion || '') + '</div>' +
             '<div class="upd-progress">' +
               '<div class="upd-progress-phase" id="updPhase">' + escapeHtml(BYD.i18n.t('update.starting')) + '</div>' +
               '<div class="upd-progress-bar"><div class="upd-progress-fill indeterminate" id="updFill"></div></div>' +
+              '<div class="upd-progress-meta" id="updMeta" style="display:' + (hasSize ? 'flex' : 'none') + '">' +
+                '<span class="upd-progress-size" id="updSize">' + escapeHtml(initialSize) + '</span>' +
+                '<span class="upd-progress-speed" id="updSpeed"></span>' +
+              '</div>' +
               '<div class="upd-progress-msg" id="updMsg"></div>' +
             '</div>' +
             '<div class="upd-disconnect" id="updDisconnect" style="display:none">' +
@@ -808,6 +845,7 @@
     // count their own pauses as stalls).
     var _lastDlPercent = -2;
     var _lastDlPercentAt = 0;
+    var _lastDlBytes = -1;
     // Bar latch: once the download hits 100, hold the bar at 100 across
     // the verify → stopping → installing transitions even though the
     // backend reports percent=-1 for those phases. Without the latch, the
@@ -821,6 +859,9 @@
         var phaseEl = $('updPhase');
         var msgEl = $('updMsg');
         var fillEl = $('updFill');
+        var metaEl = $('updMeta');
+        var sizeEl = $('updSize');
+        var speedEl = $('updSpeed');
         if (!phaseEl) return;
 
         var phaseLabels = {
@@ -833,6 +874,11 @@
         };
         phaseEl.textContent = phaseLabels[p.phase] || p.phase || '';
 
+        var dlBytes = (typeof p.downloadedBytes === 'number' && p.downloadedBytes >= 0) ? p.downloadedBytes : -1;
+        var totalBytes = (typeof p.totalBytes === 'number' && p.totalBytes > 0) ? p.totalBytes : -1;
+        var speedBps = (typeof p.speedBytesPerSec === 'number' && p.speedBytesPerSec > 0) ? p.speedBytesPerSec : 0;
+        var pct = (typeof p.percent === 'number') ? p.percent : -1;
+
         var msg = p.message || '';
         if (p.phase === 'error' && p.error) {
             var errDetail = String(p.error);
@@ -843,17 +889,23 @@
             }
         }
         // Stall hint while downloading. The poll runs every 1.5s so a
-        // genuine slow download still ticks; only a stuck transfer goes
-        // 60s without a percent change.
+        // genuine slow download still ticks; treat either a percent change
+        // or an increase in downloadedBytes as active progress so slow
+        // connections making byte progress do not trip a false stall hint.
+        var isStalled = false;
         if (p.phase === 'downloading') {
             var now = Date.now();
-            if (typeof p.percent === 'number' && p.percent !== _lastDlPercent) {
-                _lastDlPercent = p.percent;
+            var pctChanged = (typeof p.percent === 'number' && p.percent !== _lastDlPercent);
+            var bytesChanged = (dlBytes >= 0 && dlBytes !== _lastDlBytes);
+            if (pctChanged || bytesChanged) {
+                if (typeof p.percent === 'number') _lastDlPercent = p.percent;
+                if (dlBytes >= 0) _lastDlBytes = dlBytes;
                 _lastDlPercentAt = now;
             } else if (_lastDlPercentAt === 0) {
                 _lastDlPercentAt = now;
             }
             if (now - _lastDlPercentAt > 60000) {
+                isStalled = true;
                 msg = BYD.i18n.t('update.download_stalled') ||
                       'Download seems stuck — check the head unit’s connection or retry.';
             }
@@ -862,7 +914,38 @@
             // inherit the download's stall timer.
             _lastDlPercent = -2;
             _lastDlPercentAt = 0;
+            _lastDlBytes = -1;
         }
+
+        var sizeText = '';
+        var speedText = '';
+        if (p.phase === 'downloading') {
+            if (totalBytes > 0 && dlBytes > 0) {
+                sizeText = formatUpdateBytes(dlBytes) + ' / ' + formatUpdateBytes(totalBytes) +
+                    (pct >= 0 ? ' (' + pct + '%)' : '');
+            } else if (totalBytes > 0) {
+                sizeText = BYD.i18n.t('update.package_size', {size: formatUpdateBytes(totalBytes)}) +
+                    (pct >= 0 ? ' (' + pct + '%)' : '');
+            } else if (dlBytes > 0) {
+                sizeText = BYD.i18n.t('update.downloaded_size', {size: formatUpdateBytes(dlBytes)});
+            }
+            if (pct < 100 && speedBps > 0 && !isStalled) {
+                speedText = formatUpdateSpeed(speedBps);
+            }
+            if ((sizeText || speedText) && !isStalled) {
+                msg = '';
+            }
+        } else if (p.phase !== 'error' && p.phase !== 'idle') {
+            if (totalBytes > 0) {
+                sizeText = BYD.i18n.t('update.package_size', {size: formatUpdateBytes(totalBytes)});
+            }
+        }
+
+        if (metaEl) {
+            metaEl.style.display = (sizeText || speedText) ? 'flex' : 'none';
+        }
+        if (sizeEl) sizeEl.textContent = sizeText;
+        if (speedEl) speedEl.textContent = speedText;
         if (msgEl) msgEl.textContent = msg;
 
         var errActions = $('updErrorActions');
@@ -914,6 +997,8 @@
     function enterReconnectMode(installWasUnderway) {
         var disc = $('updDisconnect');
         if (disc) disc.style.display = 'block';
+        var metaEl = $('updMeta');
+        if (metaEl) metaEl.style.display = 'none';
         var phaseEl = $('updPhase');
         if (phaseEl) phaseEl.textContent = BYD.i18n.t('update.waiting_for_headunit');
         var msgEl = $('updMsg');
@@ -1203,6 +1288,24 @@
         return String(s)
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function formatUpdateBytes(bytes) {
+        if (typeof bytes !== 'number' || !isFinite(bytes) || bytes < 0) return '';
+        if (bytes < 1024) return Math.floor(bytes) + ' B';
+        if (bytes < 1024 * 1024) {
+            if (bytes < 10 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / 1024).toFixed(0) + ' KB';
+        }
+        if (bytes < 1024 * 1024 * 1024) {
+            return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+        }
+        return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+    }
+
+    function formatUpdateSpeed(bytesPerSec) {
+        if (typeof bytesPerSec !== 'number' || !isFinite(bytesPerSec) || bytesPerSec <= 0) return '';
+        return formatUpdateBytes(bytesPerSec) + '/s';
     }
 
     // "2026-05-29T10:00:00Z" → a short locale date; falls back to the raw

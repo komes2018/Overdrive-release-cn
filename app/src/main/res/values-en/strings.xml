@@ -321,6 +321,8 @@
     <!-- dialog_update_progress -->
     <string name="update_preparing">Preparing update…</string>
     <string name="update_percent_zero">0%</string>
+    <string name="update_package_size_fmt">Package size: %1$s</string>
+    <string name="update_downloaded_size_fmt">Downloaded %1$s</string>
     <!-- dialog_battery_health -->
     <string name="battery_health_title">Battery Health</string>
     <string name="battery_health_subtitle">State of Health</string>

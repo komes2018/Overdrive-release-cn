@@ -22,6 +22,14 @@ public class UpdateDialog {
     public static void showUpdateAvailable(Context context, String currentVersion,
                                            String newVersion, String releaseNotes,
                                            Runnable onUpdate, Runnable onDismiss) {
+        showUpdateAvailable(context, currentVersion, newVersion, releaseNotes,
+                0L, onUpdate, onDismiss);
+    }
+
+    public static void showUpdateAvailable(Context context, String currentVersion,
+                                           String newVersion, String releaseNotes,
+                                           long apkSizeBytes,
+                                           Runnable onUpdate, Runnable onDismiss) {
         View view = LayoutInflater.from(context).inflate(R.layout.dialog_update_available, null);
         // currentVersion (getDisplayVersion) and newVersion (extractVersion) are
         // already self-prefixed labels like "alpha-v26.1" / "v26.1" — do NOT add
@@ -31,6 +39,18 @@ public class UpdateDialog {
                 : currentVersion;
         ((TextView) view.findViewById(R.id.updateCurrentVersion)).setText(shownCurrent);
         ((TextView) view.findViewById(R.id.updateNewVersion)).setText(newVersion);
+
+        TextView packageSize = view.findViewById(R.id.updatePackageSize);
+        if (packageSize != null) {
+            if (apkSizeBytes > 0L) {
+                packageSize.setText(context.getString(
+                        R.string.update_package_size_fmt,
+                        UpdateDownloadMetrics.formatBytes(apkSizeBytes)));
+                packageSize.setVisibility(View.VISIBLE);
+            } else {
+                packageSize.setVisibility(View.GONE);
+            }
+        }
 
         TextView notes = view.findViewById(R.id.updateReleaseNotes);
         CharSequence rendered = markdownToSpannable(releaseNotes);
@@ -100,6 +120,9 @@ public class UpdateDialog {
             } else if ("older".equals(v.relation)) {
                 label = context.getString(R.string.update_picker_older_suffix, label);
             }
+            if (v.apkSizeBytes > 0L) {
+                label = label + " · " + UpdateDownloadMetrics.formatBytes(v.apkSizeBytes);
+            }
             labels[i] = label;
         }
 
@@ -129,6 +152,7 @@ public class UpdateDialog {
         com.google.android.material.progressindicator.LinearProgressIndicator progressBar =
                 view.findViewById(R.id.updateProgressBar);
         TextView percentText = view.findViewById(R.id.updatePercentText);
+        TextView transferInfoText = view.findViewById(R.id.updateTransferInfoText);
 
         AlertDialog dialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(
                 context, R.style.Theme_Overdrive_M3_Dialog)
@@ -146,7 +170,8 @@ public class UpdateDialog {
         // contract explicit: progress may be hidden only with the Hide button.
         dialog.setCanceledOnTouchOutside(false);
 
-        return new ProgressHandle(context, dialog, statusText, statusIcon, progressBar, percentText);
+        return new ProgressHandle(context, dialog, statusText, statusIcon,
+                progressBar, percentText, transferInfoText);
     }
 
     static SpannableStringBuilder markdownToSpannable(String markdown) {
@@ -188,16 +213,19 @@ public class UpdateDialog {
         private final ImageView statusIcon;
         private final com.google.android.material.progressindicator.LinearProgressIndicator progressBar;
         private final TextView percentText;
+        private final TextView transferInfoText;
+        private ObjectAnimator progressAnimator;
 
         ProgressHandle(Context context, AlertDialog dialog, TextView statusText, ImageView statusIcon,
                        com.google.android.material.progressindicator.LinearProgressIndicator progressBar,
-                       TextView percentText) {
+                       TextView percentText, TextView transferInfoText) {
             this.context = context;
             this.dialog = dialog;
             this.statusText = statusText;
             this.statusIcon = statusIcon;
             this.progressBar = progressBar;
             this.percentText = percentText;
+            this.transferInfoText = transferInfoText;
         }
 
         /**
@@ -226,10 +254,18 @@ public class UpdateDialog {
             if (progressBar.isIndeterminate()) {
                 progressBar.setIndeterminate(false);
             }
-            ObjectAnimator anim = ObjectAnimator.ofInt(progressBar, "progress", progressBar.getProgress(), targetPercent);
-            anim.setDuration(600);
-            anim.setInterpolator(new DecelerateInterpolator());
-            anim.start();
+            if (progressAnimator != null) {
+                progressAnimator.cancel();
+                progressAnimator = null;
+            }
+            int current = progressBar.getProgress();
+            if (current == targetPercent) {
+                return;
+            }
+            progressAnimator = ObjectAnimator.ofInt(progressBar, "progress", current, targetPercent);
+            progressAnimator.setDuration(600);
+            progressAnimator.setInterpolator(new DecelerateInterpolator());
+            progressAnimator.start();
         }
 
         private void setIcon(int iconRes, boolean error) {
@@ -264,7 +300,22 @@ public class UpdateDialog {
             percentText.setText("");
         }
 
+        public void setTransferInfo(String info) {
+            if (transferInfoText == null) return;
+            if (info == null || info.isEmpty()) {
+                transferInfoText.setText("");
+                transferInfoText.setVisibility(View.GONE);
+            } else {
+                transferInfoText.setText(info);
+                transferInfoText.setVisibility(View.VISIBLE);
+            }
+        }
+
         public void dismiss() {
+            if (progressAnimator != null) {
+                progressAnimator.cancel();
+                progressAnimator = null;
+            }
             dialog.dismiss();
         }
 
@@ -276,6 +327,11 @@ public class UpdateDialog {
             statusText.setText(localizeError(context, error));
             setIcon(R.drawable.ic_error, true);
             percentText.setText("");
+            setTransferInfo("");
+            if (progressAnimator != null) {
+                progressAnimator.cancel();
+                progressAnimator = null;
+            }
             progressBar.setProgress(0);
             dialog.setCancelable(true);
             dialog.setButton(AlertDialog.BUTTON_POSITIVE, context.getString(android.R.string.ok), (d, w) -> d.dismiss());

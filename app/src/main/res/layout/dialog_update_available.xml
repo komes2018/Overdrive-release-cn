@@ -134,6 +134,18 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
+    <!-- Package size metadata (hidden when unknown) -->
+    <TextView
+        android:id="@+id/updatePackageSize"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="-8dp"
+        android:layout_marginBottom="12dp"
+        android:fontFeatureSettings="tnum"
+        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:visibility="gone" />
+
     <!-- "What's new" label -->
     <TextView
         android:id="@+id/updateNotesLabel"

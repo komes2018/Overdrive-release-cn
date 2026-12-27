@@ -440,8 +440,15 @@ public class AppUpdater {
     public interface InstallCallback {
         void onProgress(String message);
         void onDownloadProgress(int percent);
+        default void onDownloadProgress(int percent, long downloadedBytes, long totalBytes, long speedBytesPerSec) {
+            onDownloadProgress(percent);
+        }
         void onSuccess();
         void onError(String error);
+    }
+
+    public long getLatestApkSizeBytes() {
+        return latestApkSizeBytes;
     }
 
     public AppUpdater(Context context) {
@@ -1203,8 +1210,10 @@ public class AppUpdater {
                 // The awaitFlag below is an outer ceiling sized to outlast the
                 // bulk-lane deadline — both paths self-cap much earlier on
                 // failure (see the deadline-invariant note near awaitFlag).
+                final long expectedTotalBytes = latestApkSizeBytes > 0 ? latestApkSizeBytes : -1L;
+                long downloadedBytes = -1L;
                 postProgress(callback, "Downloading update...");
-                runCallback(() -> callback.onDownloadProgress(-1));
+                runCallback(() -> callback.onDownloadProgress(-1, 0L, expectedTotalBytes, 0L));
 
                 final boolean[] dlDone = {false};
                 final String[] dlResult = {null};
@@ -1212,7 +1221,8 @@ public class AppUpdater {
                 if (canWriteLocalTmp()) {
                     // Direct OkHttp — runs synchronously on the executor thread.
                     try {
-                        downloadApkOkHttp(latestDownloadUrl, APK_PATH, callback);
+                        downloadedBytes = downloadApkOkHttp(
+                                latestDownloadUrl, APK_PATH, expectedTotalBytes, callback);
                         dlResult[0] = "OK";
                     } catch (Exception e) {
                         dlResult[0] = "ERROR: " + (e.getMessage() == null ? "download failed" : e.getMessage());
@@ -1261,7 +1271,9 @@ public class AppUpdater {
                     return;
                 }
 
-                runCallback(() -> callback.onDownloadProgress(100));
+                final long finalBytes = downloadedBytes > 0L ? downloadedBytes : expectedTotalBytes;
+                final long reportedBytes = finalBytes > 0L ? finalBytes : -1L;
+                runCallback(() -> callback.onDownloadProgress(100, reportedBytes, reportedBytes, 0L));
 
                 // Step 2: Verify APK size via shell
                 postProgress(callback, "Verifying download...");
@@ -1599,6 +1611,7 @@ public class AppUpdater {
                         .header("Accept", "application/vnd.github.v3+json")
                         .build();
                 String downloadUrl;
+                long companionSizeBytes = 0L;
                 try (Response response = client.newCall(request).execute()) {
                     if (!response.isSuccessful()) {
                         postInstallError(callback, "GitHub API error: HTTP " + response.code());
@@ -1611,6 +1624,7 @@ public class AppUpdater {
                         return;
                     }
                     downloadUrl = apk[0];
+                    try { companionSizeBytes = Long.parseLong(apk[3]); } catch (Exception ignored) {}
                 }
 
                 // Step 2: download to a companion-specific path (NEVER the core
@@ -1618,12 +1632,15 @@ public class AppUpdater {
                 // each other's staged bytes). Same two transfer paths as the
                 // core install: direct OkHttp when we can write /data/local/tmp
                 // (daemon UID), else the ADB-tunnelled shell download.
+                final long expectedCompanionBytes = companionSizeBytes > 0L ? companionSizeBytes : -1L;
+                long companionDownloadedBytes = -1L;
                 postProgress(callback, "Downloading launcher...");
-                runCallback(() -> callback.onDownloadProgress(-1));
+                runCallback(() -> callback.onDownloadProgress(-1, 0L, expectedCompanionBytes, 0L));
                 final String[] dlResult = {null};
                 if (canWriteLocalTmp()) {
                     try {
-                        downloadApkOkHttp(downloadUrl, COMPANION_APK_PATH, callback);
+                        companionDownloadedBytes = downloadApkOkHttp(
+                                downloadUrl, COMPANION_APK_PATH, expectedCompanionBytes, callback);
                         dlResult[0] = "OK";
                     } catch (Exception e) {
                         dlResult[0] = "ERROR: " + (e.getMessage() == null ? "download failed" : e.getMessage());
@@ -1650,7 +1667,11 @@ public class AppUpdater {
                     postInstallError(callback, "Download failed: " + dlOutput);
                     return;
                 }
-                runCallback(() -> callback.onDownloadProgress(100));
+                final long finalCompanionBytes = companionDownloadedBytes > 0L
+                        ? companionDownloadedBytes : expectedCompanionBytes;
+                final long reportedCompanionBytes = finalCompanionBytes > 0L ? finalCompanionBytes : -1L;
+                runCallback(() -> callback.onDownloadProgress(
+                        100, reportedCompanionBytes, reportedCompanionBytes, 0L));
 
                 // Step 3: size sanity check (same >=1MB floor as the core path).
                 final boolean[] szDone = {false};
@@ -1760,7 +1781,8 @@ public class AppUpdater {
      * {@link #cancelled} between reads so the dialog's Cancel button
      * stops the transfer within one buffer's worth.
      */
-    private void downloadApkOkHttp(String url, String outputPath, InstallCallback callback)
+    private long downloadApkOkHttp(String url, String outputPath,
+                                   long expectedTotalBytes, InstallCallback callback)
             throws Exception {
         // Drop any stale APK from a previous attempt so a partial download
         // can't be confused with a complete one if we fail mid-stream.
@@ -1777,11 +1799,13 @@ public class AppUpdater {
         final long deadlineNanos = System.nanoTime() + DOWNLOAD_DEADLINE_MS * 1_000_000L;
 
         boolean completed = false;
+        long bytesDownloaded = 0L;
         try {
             java.net.Proxy proxy = com.overdrive.app.mqtt.ProxyHelper.getHttpProxy();
             boolean usedProxy = proxy != null && proxy.type() != java.net.Proxy.Type.DIRECT;
             try {
-                doStreamingDownload(url, outputPath, proxy, callback, deadlineNanos);
+                bytesDownloaded = doStreamingDownload(
+                        url, outputPath, proxy, expectedTotalBytes, callback, deadlineNanos);
             } catch (Exception primary) {
                 // If we tried via sing-box/Tailscale and failed, the proxy may
                 // have died mid-flight (sing-box restart, Tailscale link drop).
@@ -1791,13 +1815,16 @@ public class AppUpdater {
                         + "); retrying direct");
                 com.overdrive.app.mqtt.ProxyHelper.invalidateCache();
                 try {
-                    doStreamingDownload(url, outputPath, java.net.Proxy.NO_PROXY, callback, deadlineNanos);
+                    bytesDownloaded = doStreamingDownload(
+                            url, outputPath, java.net.Proxy.NO_PROXY, expectedTotalBytes,
+                            callback, deadlineNanos);
                 } catch (Exception retry) {
                     throw new java.io.IOException(
                             primary.getMessage() + " (direct retry: " + retry.getMessage() + ")");
                 }
             }
             completed = true;
+            return bytesDownloaded;
         } finally {
             if (!completed) new File(outputPath).delete();
         }
@@ -1806,9 +1833,9 @@ public class AppUpdater {
     /**
      * Single-shot streaming download. Caller decides whether to retry.
      */
-    private void doStreamingDownload(String url, String outputPath,
-                                     java.net.Proxy proxy, InstallCallback callback,
-                                     long deadlineNanos)
+    private long doStreamingDownload(String url, String outputPath,
+                                     java.net.Proxy proxy, long expectedTotalBytes,
+                                     InstallCallback callback, long deadlineNanos)
             throws Exception {
         if (System.nanoTime() > deadlineNanos) {
             throw new java.io.IOException("Download deadline exceeded before attempt");
@@ -1836,9 +1863,21 @@ public class AppUpdater {
             if (!resp.isSuccessful()) {
                 throw new java.io.IOException("HTTP " + resp.code() + " " + resp.message());
             }
-            long total = resp.body() != null ? resp.body().contentLength() : -1;
+            long contentLength = resp.body() != null ? resp.body().contentLength() : -1L;
+            long total = contentLength > 0L
+                    ? contentLength
+                    : (expectedTotalBytes > 0L ? expectedTotalBytes : -1L);
+            UpdateDownloadMetrics.SpeedTracker speedTracker =
+                    new UpdateDownloadMetrics.SpeedTracker();
+            speedTracker.reset(System.nanoTime());
             int lastReportedPct = -1;
-            long bytesRead = 0;
+            long lastReportedNanos = 0L;
+            long bytesRead = 0L;
+
+            if (total > 0L && total != expectedTotalBytes) {
+                final long resolvedTotal = total;
+                runCallback(() -> callback.onDownloadProgress(0, 0L, resolvedTotal, 0L));
+            }
 
             // Drop any partial bytes from a failed prior proxy attempt before
             // the retry rewrites the file from scratch.
@@ -1860,19 +1899,28 @@ public class AppUpdater {
                     }
                     fos.write(buf, 0, n);
                     bytesRead += n;
-                    if (total > 0) {
-                        int pct = (int) Math.min(99, (bytesRead * 100L) / total);
-                        if (pct != lastReportedPct) {
-                            lastReportedPct = pct;
-                            final int report = pct;
-                            runCallback(() -> callback.onDownloadProgress(report));
-                        }
+                    long tickNanos = System.nanoTime();
+                    long speed = speedTracker.record(bytesRead, tickNanos);
+                    int pct = total > 0L ? (int) Math.min(99, (bytesRead * 100L) / total) : -1;
+                    boolean pctChanged = total > 0L && pct != lastReportedPct;
+                    boolean timeElapsed = lastReportedNanos == 0L
+                            || (tickNanos - lastReportedNanos) >= 500_000_000L;
+                    if (pctChanged || timeElapsed) {
+                        lastReportedPct = pct;
+                        lastReportedNanos = tickNanos;
+                        final long reportTotal = total > 0L ? Math.max(total, bytesRead) : -1L;
+                        final long reportRead = bytesRead;
+                        final int reportPct = pct;
+                        final long reportSpeed = speed;
+                        runCallback(() -> callback.onDownloadProgress(
+                                reportPct, reportRead, reportTotal, reportSpeed));
                     }
                 }
                 fos.flush();
             }
             Log.i(TAG, "APK downloaded: " + bytesRead + " bytes → " + outputPath
                     + " (proxy=" + (proxy != null ? proxy.type() : "DIRECT") + ")");
+            return bytesRead;
         } finally {
             try { resp.close(); } catch (Exception ignored) {}
             // Release the cancel hook so a follow-up cancel() doesn't try
@@ -3349,9 +3397,15 @@ public class AppUpdater {
         public final String publishedAt;   // release published_at (ISO)
         public final String releaseNotes;  // capped release body
         public final String relation;      // "current" | "newer" | "older" | "unknown"
+        public final long apkSizeBytes;
 
         VersionEntry(String version, String tag, String downloadUrl, String updatedAt,
                      String publishedAt, String releaseNotes, String relation) {
+            this(version, tag, downloadUrl, updatedAt, publishedAt, releaseNotes, relation, 0L);
+        }
+
+        VersionEntry(String version, String tag, String downloadUrl, String updatedAt,
+                     String publishedAt, String releaseNotes, String relation, long apkSizeBytes) {
             this.version = version;
             this.tag = tag;
             this.downloadUrl = downloadUrl;
@@ -3359,6 +3413,7 @@ public class AppUpdater {
             this.publishedAt = publishedAt;
             this.releaseNotes = releaseNotes;
             this.relation = relation;
+            this.apkSizeBytes = Math.max(0L, apkSizeBytes);
         }
 
         public JSONObject toJson() {
@@ -3371,6 +3426,7 @@ public class AppUpdater {
                 o.put("publishedAt", publishedAt != null ? publishedAt : "");
                 o.put("releaseNotes", releaseNotes != null ? releaseNotes : "");
                 o.put("relation", relation);
+                o.put("apkSizeBytes", Math.max(0L, apkSizeBytes));
             } catch (Exception ignored) {}
             return o;
         }
@@ -3441,9 +3497,11 @@ public class AppUpdater {
                             notes = notes.substring(0, RELEASE_NOTES_CAP);
                         }
                         String relation = relationTo(currentVersion, label, numeric);
+                        long apkSize = 0L;
+                        try { apkSize = Long.parseLong(apk[3]); } catch (Exception ignored) {}
                         VersionEntry entry = new VersionEntry(
                                 label, tag, apk[0], apk[2],
-                                rel.optString("published_at", ""), notes, relation);
+                                rel.optString("published_at", ""), notes, relation, apkSize);
 
                         VersionEntry existing = byVersion.get(numeric);
                         // First wins, UNLESS the incumbent is the legacy bare

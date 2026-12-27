@@ -1023,6 +1023,7 @@ open class MainActivity : AppCompatActivity() {
                 // Don't close updater here — performAppUpdate will use it.
                 com.overdrive.app.updater.UpdateDialog.showUpdateAvailable(
                     this@MainActivity, currentVersion, newVersion, releaseNotes,
+                    updater.latestApkSizeBytes,
                     { performAppUpdate(updater) },
                     { updater.close() }  // Dismiss path: release executor + scheduler.
                 )
@@ -1218,6 +1219,7 @@ open class MainActivity : AppCompatActivity() {
                 }
                 com.overdrive.app.updater.UpdateDialog.showUpdateAvailable(
                     this@MainActivity, currentVersion, newVersion, releaseNotes,
+                    updater.latestApkSizeBytes,
                     {
                         if (isCurrentManualUpdateCheck(checkGeneration)) {
                             performAppUpdate(updater)
@@ -1435,6 +1437,33 @@ open class MainActivity : AppCompatActivity() {
     ): Boolean {
         val phase = resp.optString("phase", "")
         val percent = resp.optInt("percent", -1)
+        val downloadedBytes = resp.optLong("downloadedBytes", -1L)
+        val totalBytes = resp.optLong("totalBytes", -1L)
+        val speedBytesPerSec = resp.optLong("speedBytesPerSec", 0L)
+        val packageSizeText = if (totalBytes > 0L) {
+            getString(
+                R.string.update_package_size_fmt,
+                com.overdrive.app.updater.UpdateDownloadMetrics.formatBytes(totalBytes),
+            )
+        } else {
+            ""
+        }
+        val downloadedSizeText = if (downloadedBytes > 0L) {
+            getString(
+                R.string.update_downloaded_size_fmt,
+                com.overdrive.app.updater.UpdateDownloadMetrics.formatBytes(downloadedBytes),
+            )
+        } else {
+            ""
+        }
+        val transferInfo = com.overdrive.app.updater.UpdateDownloadMetrics.formatTransferSummary(
+            downloadedBytes,
+            totalBytes,
+            speedBytesPerSec,
+            phase == "downloading" && percent < 100,
+            packageSizeText,
+            downloadedSizeText,
+        )
         when (phase) {
             "error" -> {
                 progress.showError(resp.optString("error",
@@ -1444,29 +1473,42 @@ open class MainActivity : AppCompatActivity() {
             "downloading" -> {
                 if (percent < 0) {
                     // No Content-Length (CDN/proxy) → indeterminate rather
-                    // than a frozen 15%.
+                    // than a frozen percentage.
                     progress.setIndeterminate(getString(R.string.update_step_downloading))
                 } else {
-                    // Map 0..100 download into the bar's [15,75].
-                    val mapped = 15 + (percent.coerceIn(0, 100) * 60 / 100)
+                    // Display actual download percentage so the bar matches
+                    // downloaded / total and the Web UI.
                     progress.setStep(
                         R.string.update_step_downloading,
                         R.drawable.ic_arrow_down,
-                        mapped,
+                        percent.coerceIn(0, 100),
                     )
                 }
+                progress.setTransferInfo(transferInfo)
             }
-            "verifying" -> progress.setStep(
-                R.string.update_step_verifying, R.drawable.ic_check_circle, 75)
-            "stopping_daemons" -> progress.setStep(
-                R.string.update_step_stopping, R.drawable.ic_update, 85)
-            "installing" -> progress.setStep(
-                R.string.update_step_installing,
-                R.drawable.ic_download_log,
-                if (percent == 100) 100 else 95,
-            )
-            "queued" -> progress.setStep(
-                R.string.update_step_queued, R.drawable.ic_update, 0)
+            "verifying" -> {
+                progress.setStep(
+                    R.string.update_step_verifying, R.drawable.ic_check_circle, 100)
+                progress.setTransferInfo(transferInfo)
+            }
+            "stopping_daemons" -> {
+                progress.setStep(
+                    R.string.update_step_stopping, R.drawable.ic_update, 100)
+                progress.setTransferInfo(transferInfo)
+            }
+            "installing" -> {
+                progress.setStep(
+                    R.string.update_step_installing,
+                    R.drawable.ic_download_log,
+                    100,
+                )
+                progress.setTransferInfo(transferInfo)
+            }
+            "queued" -> {
+                progress.setStep(
+                    R.string.update_step_queued, R.drawable.ic_update, 0)
+                progress.setTransferInfo(transferInfo)
+            }
             "idle" -> { /* install gate may be ahead of its first progress write */ }
         }
         return true

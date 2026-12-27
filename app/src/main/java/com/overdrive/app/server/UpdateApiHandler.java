@@ -142,6 +142,7 @@ public class UpdateApiHandler {
                     r.put("currentVersion", currentVersion);
                     r.put("remoteVersion", newVersion);
                     r.put("releaseNotes", releaseNotes != null ? releaseNotes : "");
+                    r.put("apkSizeBytes", Math.max(0L, updater.getLatestApkSizeBytes()));
                 } catch (Exception ignored) {}
                 resultRef[0] = r;
                 signal(lock, done);
@@ -300,11 +301,15 @@ public class UpdateApiHandler {
                 // check, so the client renders it in the same catalog shape.
                 updater.checkForUpdate(new AppUpdater.UpdateCallback() {
                     @Override public void onUpdateAvailable(String currentVersion, String newVersion, String releaseNotes) {
-                        resultRef[0] = braveheartCatalog(channel, currentVersion, newVersion, releaseNotes, true);
+                        resultRef[0] = braveheartCatalog(
+                                channel, currentVersion, newVersion, releaseNotes, true,
+                                updater.getLatestApkSizeBytes());
                         signal(lock, done);
                     }
                     @Override public void onNoUpdate(String currentVersion) {
-                        resultRef[0] = braveheartCatalog(channel, currentVersion, currentVersion, "", false);
+                        resultRef[0] = braveheartCatalog(
+                                channel, currentVersion, currentVersion, "", false,
+                                updater.getLatestApkSizeBytes());
                         signal(lock, done);
                     }
                     @Override public void onError(String error) {
@@ -343,7 +348,7 @@ public class UpdateApiHandler {
     /** Build a single-element braveheart catalog payload. */
     private static JSONObject braveheartCatalog(String channel, String currentVersion,
                                                 String remoteVersion, String releaseNotes,
-                                                boolean available) {
+                                                boolean available, long apkSizeBytes) {
         JSONObject r = new JSONObject();
         try {
             r.put("channel", channel);
@@ -356,6 +361,7 @@ public class UpdateApiHandler {
             entry.put("releaseNotes", releaseNotes != null ? releaseNotes : "");
             entry.put("relation", available ? "newer" : "current");
             entry.put("available", available);
+            entry.put("apkSizeBytes", Math.max(0L, apkSizeBytes));
             arr.put(entry);
             r.put("versions", arr);
         } catch (Exception ignored) {}
@@ -589,8 +595,11 @@ public class UpdateApiHandler {
         // rethrow (the caller still closes the socket). Once the thread is
         // running the held gate is correct — the thread's own onError/onSuccess/
         // crash handlers own it.
+        final long initialTotalBytes = updater.getLatestApkSizeBytes() > 0L
+                ? updater.getLatestApkSizeBytes() : -1L;
         try {
-            writeProgress("queued", 0, Messages.get("messages.update_queued"), null);
+            writeProgress("queued", 0, Messages.get("messages.update_queued"), null,
+                    0L, initialTotalBytes, 0L);
 
             JSONObject r = new JSONObject();
             r.put("status", "scheduled");
@@ -621,21 +630,32 @@ public class UpdateApiHandler {
                         else if (m.contains("Stopping daemons")) phase = "stopping_daemons";
                         else if (m.contains("Installing")) phase = "installing";
                         else if (m.contains("installed")) phase = "installing";
-                        writeProgress(phase, -1, m, null);
+                        writeProgress(phase, -1, m, null,
+                                lastDownloadedBytes, lastTotalBytes, 0L);
                     }
                     @Override public void onDownloadProgress(int percent) {
+                        onDownloadProgress(percent, -1L, lastTotalBytes, 0L);
+                    }
+                    @Override public void onDownloadProgress(int percent, long downloadedBytes,
+                                                             long totalBytes, long speedBytesPerSec) {
+                        if (downloadedBytes >= 0L) lastDownloadedBytes = downloadedBytes;
+                        if (totalBytes > 0L) lastTotalBytes = totalBytes;
                         // Coalesce: AppUpdater fires this on every percent
                         // change (up to 100 times) but writeProgress is a
                         // synchronous full-file rewrite. Skipping smaller
                         // steps keeps the download throughput from being
                         // gated by /data/local/tmp write latency. Keep all
-                        // edge transitions (-1 → first-real, 99 → 100,
-                        // first-real after 0).
+                        // edge transitions (first write, indeterminate/determinate
+                        // switch, retry drop, 99 -> 100).
                         long now = System.currentTimeMillis();
-                        boolean atEdge = percent < 0 || percent >= 99
-                                || lastWrittenPercent < 0;
-                        boolean stepEnough = (percent - lastWrittenPercent) >= 2;
-                        boolean timeEnough = (now - lastWrittenAt) >= 500;
+                        boolean atEdge = lastWrittenAt == 0L
+                                || percent >= 99
+                                || (percent >= 0 && lastWrittenPercent < 0)
+                                || (percent < 0 && lastWrittenPercent >= 0)
+                                || (percent >= 0 && lastWrittenPercent >= 0 && percent < lastWrittenPercent);
+                        boolean stepEnough = percent >= 0 && lastWrittenPercent >= 0
+                                && (percent - lastWrittenPercent) >= 2;
+                        boolean timeEnough = (now - lastWrittenAt) >= 500L;
                         if (!(atEdge || stepEnough || timeEnough)) return;
                         lastWrittenPercent = percent;
                         lastWrittenAt = now;
@@ -643,13 +663,17 @@ public class UpdateApiHandler {
                                 percent < 0
                                     ? Messages.get("messages.update_downloading_indeterminate")
                                     : Messages.get("messages.update_downloading_with_percent", percent),
-                                null);
+                                null, lastDownloadedBytes, lastTotalBytes,
+                                Math.max(0L, speedBytesPerSec));
                     }
                     private int lastWrittenPercent = -1;
-                    private long lastWrittenAt = 0;
+                    private long lastWrittenAt = 0L;
+                    private long lastDownloadedBytes = 0L;
+                    private long lastTotalBytes = initialTotalBytes;
                     @Override public void onSuccess() {
                         writeProgress("installing", 100,
-                                Messages.get("messages.update_installing_finishing"), null);
+                                Messages.get("messages.update_installing_finishing"), null,
+                                lastDownloadedBytes, lastTotalBytes, 0L);
                         // Process should die before this matters, but defensive.
                         AppUpdater.endInstall();
                         // pm install kills the process so leak doesn't materialize, but
@@ -657,14 +681,16 @@ public class UpdateApiHandler {
                         try { updater.close(); } catch (Exception ignored) {}
                     }
                     @Override public void onError(String error) {
-                        writeProgress("error", -1, Messages.get("messages.update_install_failed"), error);
+                        writeProgress("error", -1, Messages.get("messages.update_install_failed"), error,
+                                lastDownloadedBytes, lastTotalBytes, 0L);
                         AppUpdater.endInstall();
                         // Install failed; release per-instance executor.
                         try { updater.close(); } catch (Exception ignored) {}
                     }
                 });
             } catch (Exception e) {
-                writeProgress("error", -1, Messages.get("messages.update_install_crashed"), e.getMessage());
+                writeProgress("error", -1, Messages.get("messages.update_install_crashed"), e.getMessage(),
+                        -1L, initialTotalBytes, 0L);
                 AppUpdater.endInstall();
             }
         }, "UpdateApi-Install").start();
@@ -744,19 +770,40 @@ public class UpdateApiHandler {
 
     // ================== Helpers ==================
 
-    private static void writeProgress(String phase, int percent, String message, String error) {
+    static void writeProgress(String phase, int percent, String message, String error,
+                              long downloadedBytes, long totalBytes, long speedBytesPerSec) {
         JSONObject r = new JSONObject();
         try {
             r.put("phase", phase);
             r.put("percent", percent);
             r.put("message", message != null ? message : "");
             if (error != null) r.put("error", error);
+            if (downloadedBytes >= 0L) r.put("downloadedBytes", downloadedBytes);
+            if (totalBytes > 0L) r.put("totalBytes", totalBytes);
+            if (speedBytesPerSec >= 0L) r.put("speedBytesPerSec", speedBytesPerSec);
             r.put("ts", System.currentTimeMillis());
         } catch (Exception ignored) {}
-        try (FileWriter fw = new FileWriter(PROGRESS_FILE)) {
-            fw.write(r.toString());
+        String payload = r.toString();
+        File target = new File(PROGRESS_FILE);
+        File tmp = new File(PROGRESS_FILE + ".tmp");
+        try {
+            try (FileWriter fw = new FileWriter(tmp)) {
+                fw.write(payload);
+            }
+            tmp.setReadable(true, false);
+            if (!tmp.renameTo(target)) {
+                try (FileWriter fw = new FileWriter(target)) {
+                    fw.write(payload);
+                }
+                tmp.delete();
+            }
         } catch (Exception e) {
-            CameraDaemon.log("UpdateApi: progress write failed: " + e.getMessage());
+            tmp.delete();
+            try (FileWriter fw = new FileWriter(target)) {
+                fw.write(payload);
+            } catch (Exception fallbackErr) {
+                CameraDaemon.log("UpdateApi: progress write failed: " + fallbackErr.getMessage());
+            }
         }
     }
 

@@ -2198,6 +2198,7 @@ public class SurveillanceIpcServer implements Runnable {
                     r.put("currentVersion", currentVersion);
                     r.put("remoteVersion", newVersion);
                     r.put("releaseNotes", releaseNotes != null ? releaseNotes : "");
+                    r.put("apkSizeBytes", Math.max(0L, updater.getLatestApkSizeBytes()));
                 } catch (Exception ignored) {}
                 resultRef[0] = r;
                 synchronized (lock) { done[0] = true; lock.notify(); }
@@ -2592,7 +2593,9 @@ public class SurveillanceIpcServer implements Runnable {
             // phase=error or installing@100), then falsely abort/short-circuit a
             // perfectly healthy install. Seeding queued first guarantees the first
             // poll sees THIS install's state.
-            writeInstallProgress("queued", 0, "Update queued", null);
+            final long initialTotalBytes = updater.getLatestApkSizeBytes() > 0L
+                    ? updater.getLatestApkSizeBytes() : -1L;
+            writeInstallProgress("queued", 0, "Update queued", null, 0L, initialTotalBytes, 0L);
 
             // Start install on a background thread. The IPC reply returns now
             // because the daemon dies mid-install; Telegram polls progress via a
@@ -2608,35 +2611,51 @@ public class SurveillanceIpcServer implements Runnable {
                         if (m.contains("Verifying")) phase = "verifying";
                         else if (m.contains("Stopping daemons")) phase = "stopping_daemons";
                         else if (m.contains("Installing") || m.contains("installed")) phase = "installing";
-                        writeInstallProgress(phase, -1, m, null);
+                        writeInstallProgress(phase, -1, m, null,
+                                dlLastBytes, dlTotalBytes, 0L);
                     }
                     @Override public void onDownloadProgress(int percent) {
+                        onDownloadProgress(percent, -1L, dlTotalBytes, 0L);
+                    }
+                    @Override public void onDownloadProgress(int percent, long downloadedBytes,
+                                                             long totalBytes, long speedBytesPerSec) {
+                        if (downloadedBytes >= 0L) dlLastBytes = downloadedBytes;
+                        if (totalBytes > 0L) dlTotalBytes = totalBytes;
                         // Coalesce: AppUpdater can fire this every percent;
                         // writeInstallProgress is a full-file JSON rewrite.
                         // Throttle to ≥2% steps or 500ms cadence so disk
                         // write latency doesn't cap download throughput.
                         long now = System.currentTimeMillis();
-                        boolean atEdge = percent < 0 || percent >= 99
-                                || dlLastPct < 0;
-                        boolean stepEnough = (percent - dlLastPct) >= 2;
-                        boolean timeEnough = (now - dlLastAt) >= 500;
+                        boolean atEdge = dlLastAt == 0L
+                                || percent >= 99
+                                || (percent >= 0 && dlLastPct < 0)
+                                || (percent < 0 && dlLastPct >= 0)
+                                || (percent >= 0 && dlLastPct >= 0 && percent < dlLastPct);
+                        boolean stepEnough = percent >= 0 && dlLastPct >= 0
+                                && (percent - dlLastPct) >= 2;
+                        boolean timeEnough = (now - dlLastAt) >= 500L;
                         if (!(atEdge || stepEnough || timeEnough)) return;
                         dlLastPct = percent;
                         dlLastAt = now;
                         writeInstallProgress("downloading", percent,
                                 percent < 0 ? "Downloading…" : "Downloading " + percent + "%",
-                                null);
+                                null, dlLastBytes, dlTotalBytes,
+                                Math.max(0L, speedBytesPerSec));
                     }
                     private int dlLastPct = -1;
-                    private long dlLastAt = 0;
+                    private long dlLastAt = 0L;
+                    private long dlLastBytes = 0L;
+                    private long dlTotalBytes = initialTotalBytes;
                     @Override public void onSuccess() {
-                        writeInstallProgress("installing", 100, "Update installed, restarting…", null);
+                        writeInstallProgress("installing", 100, "Update installed, restarting…", null,
+                                dlLastBytes, dlTotalBytes, 0L);
                         // Leave the gate held — pm install kills us; INSTALL_STALE_MS
                         // self-recovers. close() is idempotent/defensive.
                         try { updater.close(); } catch (Exception ignored) {}
                     }
                     @Override public void onError(String error) {
-                        writeInstallProgress("error", -1, "Install failed", error);
+                        writeInstallProgress("error", -1, "Install failed", error,
+                                dlLastBytes, dlTotalBytes, 0L);
                         // Install failed before process death — release the gate so
                         // a retry isn't blocked for INSTALL_STALE_MS.
                         com.overdrive.app.updater.AppUpdater.endInstall();
@@ -2653,7 +2672,8 @@ public class SurveillanceIpcServer implements Runnable {
                     }
                     });
                 } catch (Exception e) {
-                    writeInstallProgress("error", -1, "Install crashed", e.getMessage());
+                    writeInstallProgress("error", -1, "Install crashed", e.getMessage(),
+                            -1L, initialTotalBytes, 0L);
                     com.overdrive.app.updater.AppUpdater.endInstall();
                     // Same pre-kill cleanup + owner notify as the onError branch.
                     surfaceIpcInstallFailure(e.getMessage());
@@ -2674,19 +2694,10 @@ public class SurveillanceIpcServer implements Runnable {
         response.put("remoteVersion", versionRef[0] != null ? versionRef[0] : "");
     }
 
-    private static void writeInstallProgress(String phase, int percent, String message, String error) {
-        JSONObject r = new JSONObject();
-        try {
-            r.put("phase", phase);
-            r.put("percent", percent);
-            r.put("message", message != null ? message : "");
-            if (error != null) r.put("error", error);
-            r.put("ts", System.currentTimeMillis());
-        } catch (Exception ignored) {}
-        try (java.io.FileWriter fw = new java.io.FileWriter(
-                "/data/local/tmp/overdrive_update_progress.json")) {
-            fw.write(r.toString());
-        } catch (Exception ignored) {}
+    private static void writeInstallProgress(String phase, int percent, String message, String error,
+                                             long downloadedBytes, long totalBytes, long speedBytesPerSec) {
+        UpdateApiHandler.writeProgress(phase, percent, message, error,
+                downloadedBytes, totalBytes, speedBytesPerSec);
     }
 
     /**
@@ -2781,6 +2792,15 @@ public class SurveillanceIpcServer implements Runnable {
             response.put("percent", parsed.optInt("percent", -1));
             response.put("message", parsed.optString("message", ""));
             if (parsed.has("error")) response.put("error", parsed.optString("error"));
+            if (parsed.has("downloadedBytes")) {
+                response.put("downloadedBytes", parsed.optLong("downloadedBytes", -1L));
+            }
+            if (parsed.has("totalBytes")) {
+                response.put("totalBytes", parsed.optLong("totalBytes", -1L));
+            }
+            if (parsed.has("speedBytesPerSec")) {
+                response.put("speedBytesPerSec", parsed.optLong("speedBytesPerSec", 0L));
+            }
         } catch (Exception e) {
             // Malformed JSON → report idle rather than wedge the app poll.
             response.put("phase", "idle");

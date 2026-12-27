@@ -419,6 +419,8 @@
     <string name="daemons_wifi_auto_enable_save_failed">无法切换 Wi‑Fi 状态。</string>
     <string name="update_preparing">准备更新…</string>
     <string name="update_percent_zero">0%</string>
+    <string name="update_package_size_fmt">安装包大小：%1$s</string>
+    <string name="update_downloaded_size_fmt">已下载 %1$s</string>
     <string name="battery_health_title">电池健康</string>
     <string name="battery_health_subtitle">电池健康度 (SOH)</string>
     <string name="battery_health_dashes">--</string>

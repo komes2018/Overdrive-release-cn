@@ -3224,6 +3224,8 @@
         "headunit_installing": "The head unit is installing the update. This page will refresh automatically when the new version is online.",
         "phase_queued": "Queued — preparing…",
         "phase_downloading": "Downloading APK",
+        "package_size": "Package size {size}",
+        "downloaded_size": "Downloaded {size}",
         "phase_verifying": "Verifying download",
         "phase_stopping": "Stopping daemons (tunnel will go offline)",
         "phase_installing": "Installing — head unit restarting",

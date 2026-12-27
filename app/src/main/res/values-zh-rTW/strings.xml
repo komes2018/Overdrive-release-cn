@@ -328,6 +328,8 @@
     <!-- dialog_update_progress -->
     <string name="update_preparing">準備更新...</string>
     <string name="update_percent_zero">沒有任何問題</string>
+    <string name="update_package_size_fmt">安裝套件大小：%1$s</string>
+    <string name="update_downloaded_size_fmt">已下載 %1$s</string>
     <!-- dialog_battery_health -->
     <string name="battery_health_title">電池健康</string>
     <string name="battery_health_subtitle">衛生狀況</string>

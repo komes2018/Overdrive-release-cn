@@ -2094,6 +2094,8 @@
         "headunit_installing": "這個頁面在新版本上線時會自動更新.",
         "phase_queued": "排隊準備...",
         "phase_downloading": "下載APK",
+        "package_size": "安裝套件 {size}",
+        "downloaded_size": "已下載 {size}",
         "phase_verifying": "檢查下載",
         "phase_stopping": "停止惡魔 (道將斷線)",
         "phase_installing": "裝置 頭單位重新啟動",
