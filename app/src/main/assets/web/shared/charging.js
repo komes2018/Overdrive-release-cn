@@ -1931,6 +1931,10 @@ var CHARGING = {
             return;
         }
         var label = this._detailLabel || this._t('charge.location', '充电位置');
+        if (window.BYD && BYD.geo && BYD.geo.openLocation) {
+            BYD.geo.openLocation(this._detailLat, this._detailLng, label);
+            return;
+        }
         var url = (window.BYD && BYD.geo && BYD.geo.locationUrl)
             ? BYD.geo.locationUrl(this._detailLat, this._detailLng, label)
             : ('https://www.google.com/maps/search/?api=1&query=' + this._detailLat + ',' + this._detailLng);

@@ -400,7 +400,7 @@
         var actions = '';
         if (s) {
             var maps = mapsUrl(s);
-            if (maps) actions += '<a class="detail-back-btn" target="_blank" rel="noopener" href="' + esc(maps) + '">' + ICON.map + esc(t('parking.map')) + '</a>';
+            if (maps) actions += '<a class="detail-back-btn" id="pkOpenMapBtn" target="_blank" rel="noopener" href="' + esc(maps) + '">' + ICON.map + esc(t('parking.map')) + '</a>';
             actions += '<a class="detail-back-btn" href="events.html?filter=sentry&parkingSessionId=' + encodeURIComponent(s.sessionId) + '">' + ICON.video + esc(t('parking.open_events')) + '</a>';
         }
         return '<div class="detail-header">' +
@@ -439,6 +439,19 @@
             (!s.open ? '<button class="detail-delete-btn" id="pkDeleteBtn">' + ICON.trash + esc(t('parking.delete')) + '</button>' : '');
         view.innerHTML = html;
         hydrateImages(view);
+        var openMap = $('pkOpenMapBtn');
+        if (openMap && s && s.gps && s.gps.lat != null && s.gps.lng != null) {
+            openMap.addEventListener('click', function (ev) {
+                if (ev && (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey
+                        || (typeof ev.button === 'number' && ev.button !== 0))) {
+                    return;
+                }
+                if (window.BYD && BYD.geo && BYD.geo.openLocation) {
+                    if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+                    BYD.geo.openLocation(s.gps.lat, s.gps.lng, placeOf(s) || '停车位置');
+                }
+            });
+        }
         var del = $('pkDeleteBtn');
         if (del) del.addEventListener('click', function () { deleteSession(s.sessionId); });
         var rr = $('pkReadAgainBtn');

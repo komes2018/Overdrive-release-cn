@@ -442,10 +442,14 @@ BYD.map = {
             return;
         }
         
-        const label = (BYD.i18n && BYD.i18n.t && BYD.i18n.t('map.your_vehicle')) || '车辆位置';
-        const url = (BYD.geo && BYD.geo.navigationUrl)
+        var label = (BYD.i18n && BYD.i18n.t && BYD.i18n.t('map.your_vehicle')) || '车辆位置';
+        if (BYD.geo && BYD.geo.openNavigation) {
+            BYD.geo.openNavigation(this.carPosition.lat, this.carPosition.lng, label);
+            return;
+        }
+        var url = (BYD.geo && BYD.geo.navigationUrl)
             ? BYD.geo.navigationUrl(this.carPosition.lat, this.carPosition.lng, label)
-            : `https://www.google.com/maps/dir/?api=1&destination=${this.carPosition.lat},${this.carPosition.lng}&travelmode=driving`;
+            : ('https://www.google.com/maps/dir/?api=1&destination=' + this.carPosition.lat + ',' + this.carPosition.lng + '&travelmode=driving');
         window.open(url, '_blank');
     },
     

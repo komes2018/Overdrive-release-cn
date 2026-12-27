@@ -3343,7 +3343,13 @@
         "location_failed": "无法获取定位",
         "car_location_unavailable": "车辆位置不可用",
         "freshness_cached": "{time}（缓存）",
-        "freshness_stale": "{time}（已过期）"
+        "freshness_stale": "{time}（已过期）",
+        "choose_open_method": "选择打开方式",
+        "open_in_amap_app": "在高德地图 App 中打开",
+        "open_in_amap_web": "高德网页版打开",
+        "copy_map_link": "复制高德链接",
+        "link_copied": "已复制高德链接",
+        "copy_failed": "复制失败"
     },
     "pip": {
         "select_camera": "选择摄像头",

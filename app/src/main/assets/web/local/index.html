@@ -13,7 +13,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <script src="../shared/theme.js?v=8"></script>
+    <script src="../shared/theme.js?v=10"></script>
     <script src="../shared/app-shell.js?v=8" defer></script>
     <link rel="stylesheet" href="../shared/leaflet.css">
     <link rel="stylesheet" href="../shared/styles.css?v=35">
@@ -1691,7 +1691,7 @@
     <!-- Load Leaflet after the dashboard markup to avoid blocking its parsing
          on slow connections; keep it ahead of the map module. -->
     <script src="../shared/leaflet.js"></script>
-    <script src="../shared/map.js?v=6"></script>
+    <script src="../shared/map.js?v=7"></script>
     <script>
         function toggleSidebar() {
             document.getElementById('sidebar').classList.toggle('open');
@@ -3107,8 +3107,13 @@
                     if (BYD.utils && BYD.utils.toast) BYD.utils.toast(BYD.i18n.t('dashboard.toast_no_location') || 'Car location not available', 'error');
                     return;
                 }
+                var label = (BYD.i18n && BYD.i18n.t && BYD.i18n.t('map.your_vehicle')) || '车辆位置';
+                if (BYD.geo && BYD.geo.openNavigation) {
+                    BYD.geo.openNavigation(gps.lat, gps.lng, label);
+                    return;
+                }
                 var url = (BYD.geo && BYD.geo.navigationUrl)
-                    ? BYD.geo.navigationUrl(gps.lat, gps.lng, BYD.i18n.t('map.your_vehicle') || '车辆位置')
+                    ? BYD.geo.navigationUrl(gps.lat, gps.lng, label)
                     : ('https://www.google.com/maps/dir/?api=1&destination=' + gps.lat + ',' + gps.lng + '&travelmode=driving');
                 window.open(url, '_blank');
             },

@@ -2382,7 +2382,13 @@
         "your_vehicle_sub": "OverDrive 監控",
         "you_are_here": "你在這裡",
         "freshness_cached": "{time}（快取）",
-        "freshness_stale": "{time}（已過期）"
+        "freshness_stale": "{time}（已過期）",
+        "choose_open_method": "選擇開啟方式",
+        "open_in_amap_app": "在高德地圖 App 中開啟",
+        "open_in_amap_web": "高德網頁版開啟",
+        "copy_map_link": "複製高德連結",
+        "link_copied": "已複製高德連結",
+        "copy_failed": "複製失敗"
     },
     "pip": {
         "select_camera": "選擇相機",

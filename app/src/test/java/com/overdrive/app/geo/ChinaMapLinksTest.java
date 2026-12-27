@@ -63,10 +63,12 @@ public class ChinaMapLinksTest {
                 navCn.startsWith("https://uri.amap.com/navigation?to=" + expectedLngLat + ","));
         assertTrue(navCn.contains("coordinate=gaode"));
         assertTrue(navCn.contains("callnative=1"));
+        assertTrue(navCn.contains("src=overdrive"));
 
         String locCn = ChinaMapLinks.locationUrl(31.8206, 117.2272, "地下车库");
         assertTrue("China marker should use uri.amap.com/marker: " + locCn,
                 locCn.startsWith("https://uri.amap.com/marker?position=" + expectedLngLat + "&name="));
+        assertTrue(locCn.contains("src=overdrive"));
 
         String navMy = ChinaMapLinks.navigationUrl(3.1390, 101.6869, "My Car");
         assertEquals("https://www.google.com/maps/dir/?api=1&destination=3.139000,101.686900&travelmode=driving",

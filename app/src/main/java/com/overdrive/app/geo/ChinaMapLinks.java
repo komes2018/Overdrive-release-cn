@@ -85,7 +85,7 @@ public final class ChinaMapLinks {
             double[] gcj = wgs84ToGcj02(lat, lng);
             String name = encodeLabel(label, "车辆位置");
             return String.format(Locale.US,
-                    "https://uri.amap.com/navigation?to=%.6f,%.6f,%s&mode=car&policy=1&coordinate=gaode&callnative=1",
+                    "https://uri.amap.com/navigation?to=%.6f,%.6f,%s&mode=car&policy=1&coordinate=gaode&callnative=1&src=overdrive",
                     gcj[1], gcj[0], name);
         }
         return String.format(Locale.US,
@@ -102,7 +102,7 @@ public final class ChinaMapLinks {
             double[] gcj = wgs84ToGcj02(lat, lng);
             String name = encodeLabel(label, "车辆位置");
             return String.format(Locale.US,
-                    "https://uri.amap.com/marker?position=%.6f,%.6f&name=%s&coordinate=gaode&callnative=1",
+                    "https://uri.amap.com/marker?position=%.6f,%.6f&name=%s&coordinate=gaode&callnative=1&src=overdrive",
                     gcj[1], gcj[0], name);
         }
         return String.format(Locale.US, "https://maps.google.com/?q=%.6f,%.6f", lat, lng);

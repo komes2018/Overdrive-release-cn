@@ -3612,7 +3612,13 @@
         "location_failed": "Could not get location",
         "car_location_unavailable": "Car location not available",
         "freshness_cached": "{time} (cached)",
-        "freshness_stale": "{time} (stale)"
+        "freshness_stale": "{time} (stale)",
+        "choose_open_method": "Choose how to open",
+        "open_in_amap_app": "Open in AMap App",
+        "open_in_amap_web": "Open AMap Web",
+        "copy_map_link": "Copy Map Link",
+        "link_copied": "Map link copied",
+        "copy_failed": "Copy failed"
     },
     "pip": {
         "select_camera": "Select Camera",

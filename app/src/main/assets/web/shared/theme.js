@@ -577,6 +577,419 @@
         return encodeURIComponent(text);
     }
 
+    function geoT(key, zhFb, enFb) {
+        var fb = isChineseLocale() ? zhFb : enFb;
+        try {
+            var fn = window.BYD && window.BYD.i18n && window.BYD.i18n.t;
+            if (typeof fn === 'function') {
+                var v = fn(key);
+                if (v && v !== key) return v;
+            }
+        } catch (e) {}
+        return fb;
+    }
+
+    function geoNotify(msg, kind) {
+        try {
+            if (window.BYD && window.BYD.utils && typeof window.BYD.utils.toast === 'function') {
+                window.BYD.utils.toast(msg, kind || 'info');
+            }
+        } catch (e) {}
+    }
+
+    function geoDetectOpenEnv() {
+        var ua = '';
+        var touchPoints = 0;
+        try {
+            if (typeof navigator !== 'undefined') {
+                if (navigator.userAgent) ua = String(navigator.userAgent);
+                if (typeof navigator.maxTouchPoints === 'number') touchPoints = navigator.maxTouchPoints;
+            }
+        } catch (e) {}
+        var inApp = false;
+        try {
+            inApp = (typeof window !== 'undefined' && typeof window.AndroidBridge !== 'undefined');
+        } catch (e) {}
+        var inIframe = false;
+        try {
+            inIframe = (typeof window !== 'undefined' && window.self !== window.top);
+        } catch (e) {
+            inIframe = true;
+        }
+        var isIos = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && touchPoints > 1);
+        var isAndroid = /Android/i.test(ua);
+        var isMobile = isIos || isAndroid;
+        var isWeChat = /MicroMessenger/i.test(ua);
+        var isRestrictedAppBrowser = /(?:MicroMessenger|wxwork|DingTalk|Lark|Feishu|QQ\/)/i.test(ua);
+        var isKnownThirdPartyBrowser = /(?:MQQBrowser|UCBrowser|Quark|baiduboxapp|SamsungBrowser|MiuiBrowser|HuaweiBrowser|HeyTapBrowser|VivoBrowser|OPR\/|Firefox)/i.test(ua);
+        var isWebView = (isAndroid && (/(?:;\s*wv\)|WebView)/i.test(ua)
+                || (/Version\/[\d.]+.*Chrome\//i.test(ua) && !isKnownThirdPartyBrowser && !/EdgA\/\d+/i.test(ua))))
+            || (isIos && !/(?:Safari\/|CriOS\/|FxiOS\/|EdgiOS\/)/i.test(ua));
+        var isChromeAndroid = isAndroid && !isWebView && !isRestrictedAppBrowser
+            && /(?:Chrome|EdgA)\/\d+/i.test(ua)
+            && !isKnownThirdPartyBrowser;
+        return {
+            inAppWebView: inApp,
+            inIframe: inIframe,
+            isIos: isIos,
+            isAndroid: isAndroid,
+            isMobile: isMobile,
+            isWeChat: isWeChat,
+            isRestrictedAppBrowser: isRestrictedAppBrowser,
+            isWebView: isWebView,
+            isChromeAndroid: isChromeAndroid
+        };
+    }
+
+    function geoResolveOpenStrategy(lat, lng, env) {
+        var nLat = Number(lat), nLng = Number(lng);
+        if (!geoIsInChina(nLat, nLng)) return 'web';
+        var info = env || geoDetectOpenEnv();
+        if (info.inAppWebView) return 'web';
+        if (!info.isMobile) return 'web';
+        if (info.isRestrictedAppBrowser) return 'web';
+        if (info.inIframe || info.isWebView) return 'sheet';
+        if (info.isChromeAndroid) return 'android-intent';
+        if (info.isAndroid) return 'android-scheme';
+        if (info.isIos) return 'ios-scheme';
+        return 'web';
+    }
+
+    function geoOpenWebTab(url) {
+        try {
+            // Note: window.open(..., '_blank', 'noopener') always returns null per spec;
+            // never fall back to overwriting window.location.href on a falsy return value.
+            window.open(url, '_blank', 'noopener');
+            return;
+        } catch (e) {}
+        try {
+            var a = document.createElement('a');
+            a.href = url;
+            a.target = '_blank';
+            a.rel = 'noopener';
+            if (a.style) a.style.display = 'none';
+            if (document.body && typeof document.body.appendChild === 'function') {
+                document.body.appendChild(a);
+                if (typeof a.click === 'function') a.click();
+                if (typeof document.body.removeChild === 'function') document.body.removeChild(a);
+            }
+        } catch (e2) {}
+    }
+
+    function geoLaunchSchemeWithFallback(schemeUrl, fallbackUrl, timeoutMs) {
+        var cancelled = false;
+        var timer = null;
+
+        function cleanup() {
+            if (timer !== null) {
+                try { clearTimeout(timer); } catch (e) {}
+                timer = null;
+            }
+            try {
+                if (document && typeof document.removeEventListener === 'function') {
+                    document.removeEventListener('visibilitychange', onVisibilityChange);
+                }
+            } catch (e) {}
+            try {
+                if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+                    window.removeEventListener('pagehide', cancel);
+                    window.removeEventListener('blur', cancel);
+                }
+            } catch (e) {}
+        }
+
+        function cancel() {
+            cancelled = true;
+            cleanup();
+        }
+
+        function onVisibilityChange() {
+            if (document && (document.hidden || document.webkitHidden)) {
+                cancel();
+            }
+        }
+
+        try {
+            if (document && typeof document.addEventListener === 'function') {
+                document.addEventListener('visibilitychange', onVisibilityChange);
+            }
+        } catch (e) {}
+        try {
+            if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+                window.addEventListener('pagehide', cancel);
+                window.addEventListener('blur', cancel);
+            }
+        } catch (e) {}
+
+        timer = setTimeout(function () {
+            if (cancelled) return;
+            cleanup();
+            try {
+                window.location.href = fallbackUrl;
+            } catch (e) {}
+        }, timeoutMs);
+
+        try {
+            window.location.href = schemeUrl;
+        } catch (e) {
+            cancel();
+            geoOpenWebTab(fallbackUrl);
+        }
+    }
+
+    function geoCopyText(text, onDone) {
+        function finish(ok) {
+            geoNotify(
+                ok
+                    ? geoT('map.link_copied', '已复制高德链接', 'Map link copied')
+                    : geoT('map.copy_failed', '复制失败', 'Copy failed'),
+                ok ? 'success' : 'error'
+            );
+            if (typeof onDone === 'function') onDone(ok);
+        }
+
+        function execFallback() {
+            var ok = false;
+            var ta = null;
+            try {
+                ta = document.createElement('textarea');
+                ta.value = text;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.top = '-9999px';
+                ta.style.left = '-9999px';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                if (typeof ta.select === 'function') ta.select();
+                if (typeof ta.setSelectionRange === 'function') ta.setSelectionRange(0, text.length);
+                if (typeof document.execCommand === 'function') {
+                    ok = !!document.execCommand('copy');
+                }
+            } catch (e) {
+                ok = false;
+            } finally {
+                if (ta && ta.parentNode && typeof ta.parentNode.removeChild === 'function') {
+                    try { ta.parentNode.removeChild(ta); } catch (e2) {}
+                }
+            }
+            finish(ok);
+        }
+
+        try {
+            if (typeof navigator !== 'undefined' && navigator.clipboard
+                    && typeof navigator.clipboard.writeText === 'function') {
+                navigator.clipboard.writeText(text).then(function () {
+                    finish(true);
+                }, function () {
+                    execFallback();
+                });
+                return;
+            }
+        } catch (e) {}
+        execFallback();
+    }
+
+    var geoSheetKeyHandler = null;
+
+    function geoCloseActionSheet() {
+        try {
+            if (geoSheetKeyHandler && typeof document.removeEventListener === 'function') {
+                document.removeEventListener('keydown', geoSheetKeyHandler);
+            }
+        } catch (e) {}
+        geoSheetKeyHandler = null;
+        try {
+            var existing = document.getElementById ? document.getElementById('bydGeoActionSheet') : null;
+            if (existing && existing.parentNode && typeof existing.parentNode.removeChild === 'function') {
+                existing.parentNode.removeChild(existing);
+            }
+        } catch (e) {}
+    }
+
+    function geoInjectSheetStyles() {
+        try {
+            if (document.getElementById && document.getElementById('byd-geo-sheet-style')) return;
+            var s = document.createElement('style');
+            s.id = 'byd-geo-sheet-style';
+            s.textContent = [
+                '#bydGeoActionSheet { position: fixed; left: 0; right: 0; top: 0; bottom: 0;',
+                '   z-index: 100000; background: rgba(0, 0, 0, 0.56);',
+                '   display: flex; align-items: flex-end; justify-content: center;',
+                '   padding: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));',
+                '   font-family: var(--family-sans, system-ui, sans-serif); box-sizing: border-box; }',
+                '#bydGeoActionSheet .byd-geo-sheet-panel {',
+                '   width: 100%; max-width: 440px; border-radius: 16px;',
+                '   background: var(--bg-elevated, #1E1E24);',
+                '   border: 1px solid var(--border-default, rgba(255,255,255,0.12));',
+                '   box-shadow: 0 12px 32px rgba(0,0,0,0.45);',
+                '   padding: 16px; box-sizing: border-box; color: var(--text-primary, #fff); }',
+                '#bydGeoActionSheet .byd-geo-sheet-title {',
+                '   font-size: 16px; font-weight: 600; margin: 0 0 4px 0;',
+                '   color: var(--text-primary, #fff); }',
+                '#bydGeoActionSheet .byd-geo-sheet-sub {',
+                '   font-size: 12px; margin: 0 0 14px 0; word-break: break-all;',
+                '   color: var(--text-secondary, #A1A1AA); }',
+                '#bydGeoActionSheet .byd-geo-sheet-btn {',
+                '   display: flex; align-items: center; justify-content: center;',
+                '   width: 100%; min-height: 48px; padding: 10px 14px; margin: 0 0 8px 0;',
+                '   border-radius: 12px; box-sizing: border-box; text-decoration: none;',
+                '   font-size: 15px; font-weight: 500; cursor: pointer;',
+                '   background: var(--bg-hover, rgba(255,255,255,0.06)); color: var(--text-primary, #fff);',
+                '   border: 1px solid var(--outline-variant, rgba(255,255,255,0.12)); }',
+                '#bydGeoActionSheet .byd-geo-sheet-btn:active { opacity: 0.85; }',
+                '#bydGeoActionSheet .byd-geo-sheet-primary {',
+                '   background: var(--primary, #5DDBB6); color: var(--on-primary, #003828); border-color: transparent;',
+                '   font-weight: 600; }',
+                '#bydGeoActionSheet .byd-geo-sheet-cancel {',
+                '   margin-bottom: 0; color: var(--text-secondary, #A1A1AA);',
+                '   background: transparent; }'
+            ].join(' ');
+            if (document.head && typeof document.head.appendChild === 'function') {
+                document.head.appendChild(s);
+            }
+        } catch (e) {}
+    }
+
+    function geoShowMobileIframeActionSheet(options) {
+        if (!document || !document.body || typeof document.body.appendChild !== 'function') {
+            geoOpenWebTab(options.webUrl);
+            return;
+        }
+        geoCloseActionSheet();
+        geoInjectSheetStyles();
+
+        var backdrop = document.createElement('div');
+        backdrop.id = 'bydGeoActionSheet';
+        backdrop.setAttribute('role', 'dialog');
+        backdrop.setAttribute('aria-modal', 'true');
+        backdrop.setAttribute('aria-labelledby', 'bydGeoSheetTitle');
+
+        var panel = document.createElement('div');
+        panel.className = 'byd-geo-sheet-panel';
+
+        var title = document.createElement('div');
+        title.id = 'bydGeoSheetTitle';
+        title.className = 'byd-geo-sheet-title';
+        title.textContent = geoT('map.choose_open_method', '选择打开方式', 'Choose how to open');
+
+        var sub = document.createElement('div');
+        sub.className = 'byd-geo-sheet-sub';
+        var coordText = (isFinite(options.lat) && isFinite(options.lng))
+            ? (options.lat.toFixed(6) + ', ' + options.lng.toFixed(6)) : '';
+        var labelIsCoord = options.label
+            && /^\s*[+-]?\d+(?:\.\d+)?\s*,\s*[+-]?\d+(?:\.\d+)?\s*$/.test(options.label);
+        sub.textContent = options.label
+            ? ((coordText && !labelIsCoord) ? (options.label + ' · ' + coordText) : options.label)
+            : coordText;
+
+        var appLink = document.createElement('a');
+        appLink.className = 'byd-geo-sheet-btn byd-geo-sheet-primary';
+        appLink.href = options.appUrl;
+        appLink.target = '_blank';
+        appLink.rel = 'noopener';
+        appLink.textContent = geoT('map.open_in_amap_app', '在高德地图 App 中打开', 'Open in AMap App');
+        appLink.addEventListener('click', function () {
+            setTimeout(geoCloseActionSheet, 150);
+        });
+
+        var webLink = document.createElement('a');
+        webLink.className = 'byd-geo-sheet-btn';
+        webLink.href = options.webUrl;
+        webLink.target = '_blank';
+        webLink.rel = 'noopener';
+        webLink.textContent = geoT('map.open_in_amap_web', '高德网页版打开', 'Open AMap Web');
+        webLink.addEventListener('click', function () {
+            setTimeout(geoCloseActionSheet, 150);
+        });
+
+        var copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'byd-geo-sheet-btn';
+        copyBtn.textContent = geoT('map.copy_map_link', '复制高德链接', 'Copy Map Link');
+        copyBtn.addEventListener('click', function () {
+            geoCopyText(options.webUrl, function (ok) {
+                copyBtn.textContent = ok
+                    ? geoT('map.link_copied', '已复制高德链接', 'Map link copied')
+                    : geoT('map.copy_failed', '复制失败', 'Copy failed');
+                if (ok) geoCloseActionSheet();
+            });
+        });
+
+        var cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'byd-geo-sheet-btn byd-geo-sheet-cancel';
+        cancelBtn.textContent = geoT('common.cancel', '取消', 'Cancel');
+        cancelBtn.addEventListener('click', function () {
+            geoCloseActionSheet();
+        });
+
+        panel.appendChild(title);
+        panel.appendChild(sub);
+        panel.appendChild(appLink);
+        panel.appendChild(webLink);
+        panel.appendChild(copyBtn);
+        panel.appendChild(cancelBtn);
+        backdrop.appendChild(panel);
+
+        backdrop.addEventListener('click', function (ev) {
+            if (ev && ev.target === backdrop) geoCloseActionSheet();
+        });
+
+        geoSheetKeyHandler = function (ev) {
+            if (ev && (ev.key === 'Escape' || ev.keyCode === 27)) {
+                geoCloseActionSheet();
+            }
+        };
+        if (typeof document.addEventListener === 'function') {
+            document.addEventListener('keydown', geoSheetKeyHandler);
+        }
+
+        document.body.appendChild(backdrop);
+    }
+
+    function geoOpenMap(mode, lat, lng, label) {
+        if (lat == null || lng == null || lat === '' || lng === '') return null;
+        var nLat = Number(lat), nLng = Number(lng);
+        if (!isFinite(nLat) || !isFinite(nLng)) return null;
+        var isNav = (mode === 'navigation');
+        var webUrl = isNav
+            ? window.BYD.geo.navigationUrl(nLat, nLng, label)
+            : window.BYD.geo.locationUrl(nLat, nLng, label);
+        var env = geoDetectOpenEnv();
+        var strategy = geoResolveOpenStrategy(nLat, nLng, env);
+        var targetUrl = webUrl;
+
+        if (strategy === 'android-intent') {
+            targetUrl = window.BYD.geo.amapAppUrl(mode, nLat, nLng, label, 'android-intent');
+            try {
+                window.location.href = targetUrl;
+            } catch (e) {
+                geoOpenWebTab(webUrl);
+            }
+        } else if (strategy === 'android-scheme') {
+            targetUrl = window.BYD.geo.amapAppUrl(mode, nLat, nLng, label, 'android');
+            geoLaunchSchemeWithFallback(targetUrl, webUrl, 1500);
+        } else if (strategy === 'ios-scheme') {
+            targetUrl = window.BYD.geo.amapAppUrl(mode, nLat, nLng, label, 'ios');
+            geoLaunchSchemeWithFallback(targetUrl, webUrl, 1800);
+        } else if (strategy === 'sheet') {
+            var appPlatform = env.isIos ? 'ios' : (env.isChromeAndroid ? 'android-intent' : 'android');
+            targetUrl = window.BYD.geo.amapAppUrl(mode, nLat, nLng, label, appPlatform);
+            var fallbackLabel = geoT('map.your_vehicle', '车辆位置', 'Your Vehicle');
+            geoShowMobileIframeActionSheet({
+                label: (label && String(label).trim()) ? String(label).trim() : fallbackLabel,
+                lat: nLat,
+                lng: nLng,
+                appUrl: targetUrl,
+                webUrl: webUrl
+            });
+        } else {
+            geoOpenWebTab(webUrl);
+        }
+
+        return { strategy: strategy, webUrl: webUrl, targetUrl: targetUrl };
+    }
+
     window.BYD.geo = {
         isInChina: geoIsInChina,
         wgs84ToGcj02: geoWgs84ToGcj02,
@@ -587,7 +1000,7 @@
                 return 'https://uri.amap.com/navigation?to='
                     + gcj.lng.toFixed(6) + ',' + gcj.lat.toFixed(6) + ','
                     + geoEncodeLabel(label, '车辆位置')
-                    + '&mode=car&policy=1&coordinate=gaode&callnative=1';
+                    + '&mode=car&policy=1&coordinate=gaode&callnative=1&src=overdrive';
             }
             return 'https://www.google.com/maps/dir/?api=1&destination='
                 + nLat.toFixed(6) + ',' + nLng.toFixed(6) + '&travelmode=driving';
@@ -599,10 +1012,49 @@
                 return 'https://uri.amap.com/marker?position='
                     + gcj.lng.toFixed(6) + ',' + gcj.lat.toFixed(6)
                     + '&name=' + geoEncodeLabel(label, '车辆位置')
-                    + '&coordinate=gaode&callnative=1';
+                    + '&coordinate=gaode&callnative=1&src=overdrive';
             }
             return 'https://maps.google.com/?q=' + nLat.toFixed(6) + ',' + nLng.toFixed(6);
-        }
+        },
+        amapAppUrl: function (mode, lat, lng, label, platform) {
+            var nLat = Number(lat), nLng = Number(lng);
+            if (!geoIsInChina(nLat, nLng)) return null;
+            var gcj = geoWgs84ToGcj02(nLat, nLng);
+            var latStr = gcj.lat.toFixed(6);
+            var lngStr = gcj.lng.toFixed(6);
+            var name = geoEncodeLabel(label, '车辆位置');
+            var isNav = (mode === 'navigation');
+            if (platform === 'ios') {
+                if (isNav) {
+                    return 'iosamap://path?sourceApplication=overdrive&dlat=' + latStr
+                        + '&dlon=' + lngStr + '&dname=' + name + '&dev=0&t=0';
+                }
+                return 'iosamap://viewMap?sourceApplication=overdrive&poiname=' + name
+                    + '&lat=' + latStr + '&lon=' + lngStr + '&dev=0';
+            }
+            var pathPart = isNav
+                ? ('route/plan/?sourceApplication=overdrive&dlat=' + latStr
+                    + '&dlon=' + lngStr + '&dname=' + name + '&dev=0&t=0')
+                : ('viewMap?sourceApplication=overdrive&poiname=' + name
+                    + '&lat=' + latStr + '&lon=' + lngStr + '&dev=0');
+            if (platform === 'android-intent') {
+                var webUrl = isNav
+                    ? window.BYD.geo.navigationUrl(nLat, nLng, label)
+                    : window.BYD.geo.locationUrl(nLat, nLng, label);
+                return 'intent://' + pathPart
+                    + '#Intent;scheme=androidamap;package=com.autonavi.minimap;S.browser_fallback_url='
+                    + encodeURIComponent(webUrl) + ';end';
+            }
+            return 'androidamap://' + pathPart;
+        },
+        openNavigation: function (lat, lng, label) {
+            return geoOpenMap('navigation', lat, lng, label);
+        },
+        openLocation: function (lat, lng, label) {
+            return geoOpenMap('location', lat, lng, label);
+        },
+        _detectOpenEnv: geoDetectOpenEnv,
+        _resolveOpenStrategy: geoResolveOpenStrategy
     };
 
     // ─── Step 7: Leaflet tile-layer theming ─────────────────────────────
