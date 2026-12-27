@@ -53,6 +53,23 @@ public class VehicleArtCoverageTest {
         assertTrue(Files.size(render) > 10_000L);
     }
 
+    @Test
+    public void sharkRenderIsBundledAndDistinctFromSeal() throws Exception {
+        Path render = repositoryPath(
+                "app/src/main/res/drawable-nodpi/vehicle_shark.webp");
+        assertTrue(Files.size(render) > 10_000L);
+        assertTrue(VehicleArt.INSTANCE.drawableFor("shark")
+                != VehicleArt.INSTANCE.drawableFor("seal"));
+    }
+
+    @Test
+    public void displayNameAliasesDoNotHitFallback() {
+        int fallback = VehicleArt.INSTANCE.drawableFor("__unknown_vehicle__");
+        for (String id : new String[] {"song-plus-ev", "song", "sealion6", "atto1"}) {
+            assertTrue(id, VehicleArt.INSTANCE.drawableFor(id) != fallback);
+        }
+    }
+
     private static Path repositoryPath(String relativePath) {
         Path current = Paths.get(System.getProperty("user.dir"))
                 .toAbsolutePath()

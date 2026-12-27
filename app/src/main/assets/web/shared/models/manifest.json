@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 22,
   "default": "seal",
   "baseUrl": "https://github.com/yash-srivastava/Overdrive-release/releases/download/models-v1/",
   "batteryChemistryDefinitions": {
@@ -39,6 +39,7 @@
   "models": [
     {
       "id": "seal",
+      "forwardAxis": "+Z",
       "name": "BYD Seal",
       "file": "seal.glb",
       "sizeBytes": 1653240,
@@ -53,10 +54,12 @@
         "sourceUrl": "https://media.byd.com/byd-seal-arrives-in-europe-setting-the-standard-in-breakthrough-technology-and-stunning-design/?lang=eng",
         "verifiedOn": "2026-08-02"
       },
-      "nominalKwh": 82.5
+      "nominalKwh": 82.5,
+      "packKwh": [61.44, 82.5]
     },
     {
       "id": "sealion7",
+      "forwardAxis": "+Z",
       "name": "BYD Sealion 7",
       "file": "sealion7.glb",
       "sizeBytes": 1645180,
@@ -72,10 +75,12 @@
         "sourceUrl": "https://www.byd.com/uk/electric-cars/sealion-7",
         "verifiedOn": "2026-09-01"
       },
-      "nominalKwh": 91.3
+      "nominalKwh": 91.3,
+      "packKwh": [82.56, 91.3]
     },
     {
       "id": "shark",
+      "forwardAxis": "+Z",
       "name": "BYD Shark",
       "file": "seal.glb",
       "sizeBytes": 1653240,
@@ -95,6 +100,7 @@
     },
     {
       "id": "seal-u",
+      "forwardAxis": "+Z",
       "name": "BYD Seal U",
       "file": "seal-u.glb",
       "sizeBytes": 1808308,
@@ -112,7 +118,27 @@
       "nominalKwh": 71.8
     },
     {
+      "id": "song-plus-ev",
+      "forwardAxis": "+Z",
+      "name": "BYD Song Plus EV",
+      "file": "seal-u.glb",
+      "sizeBytes": 1808308,
+      "sha256": "e41eebdbc2ceaa0d196e7f09348bb11f1bd8c9430fd04abc830cfb40321de9fd",
+      "bundled": false,
+      "batteryChemistry": "lfp",
+      "batteryChemistryEvidence": {
+        "authority": "BYD",
+        "technology": "blade",
+        "nominalKwh": 71.8,
+        "configuration": "Seal U, the Song Plus EV's export name: European Comfort 71.8 kWh",
+        "sourceUrl": "https://www.byd.com/content/dam/byd-site/hu/pdfs/seal-u/BYD_SEAL_U_arlista_20250101.pdf",
+        "verifiedOn": "2026-12-16"
+      },
+      "nominalKwh": 71.8
+    },
+    {
       "id": "seal-u-dmi",
+      "forwardAxis": "+Z",
       "name": "BYD Seal U DM-i",
       "file": "seal-u-dmi.glb",
       "sizeBytes": 1711432,
@@ -134,10 +160,10 @@
       "id": "seal6-ev",
       "forwardAxis": "+Z",
       "name": "BYD Seal 6 EV / Qin L EV",
-      "file": "seal.glb",
-      "sizeBytes": 1653240,
-      "sha256": "1030260cb7dc6b4483cc4f5fd2feb4746870234a87ee3ccf7f3d71e7bd0178fe",
-      "bundled": true,
+      "file": "han.glb",
+      "sizeBytes": 1548304,
+      "sha256": "844c1cead90c69a72b12cfed0d8824ba1c1e3540c67888a8e57d3329d7310185",
+      "bundled": false,
       "batteryChemistry": "lfp",
       "batteryChemistryEvidence": {
         "authority": "BYD",
@@ -154,10 +180,10 @@
       "id": "qin-l-dmi",
       "forwardAxis": "+Z",
       "name": "BYD Qin L DM-i",
-      "file": "seal.glb",
-      "sizeBytes": 1653240,
-      "sha256": "1030260cb7dc6b4483cc4f5fd2feb4746870234a87ee3ccf7f3d71e7bd0178fe",
-      "bundled": true,
+      "file": "han.glb",
+      "sizeBytes": 1548304,
+      "sha256": "844c1cead90c69a72b12cfed0d8824ba1c1e3540c67888a8e57d3329d7310185",
+      "bundled": false,
       "phev": true,
       "batteryChemistry": "lfp",
       "batteryChemistryEvidence": {
@@ -173,6 +199,7 @@
     },
     {
       "id": "dolphin",
+      "forwardAxis": "+Z",
       "name": "BYD Dolphin",
       "file": "dolphin.glb",
       "sizeBytes": 1327816,
@@ -192,6 +219,7 @@
     },
     {
       "id": "atto3",
+      "forwardAxis": "+Z",
       "name": "BYD Atto 3",
       "file": "atto3.glb",
       "sizeBytes": 1642648,
@@ -210,10 +238,11 @@
     },
     {
       "id": "atto3-evo",
+      "forwardAxis": "-Z",
       "name": "BYD Atto 3 Evo",
-      "file": "atto3-evo.glb",
-      "sizeBytes": 1606272,
-      "sha256": "1d28681aa2d0ca0dd90d5ac5c2cdc788d976fe1c004ffde837bbd86a1e70f486",
+      "file": "atto3-evo-v3.glb",
+      "sizeBytes": 1511436,
+      "sha256": "149db497a8ea6fbe13d18e4df11ab60a7899d11c344f2642b900c34e93818203",
       "bundled": false,
       "paintMeshHint": "body",
       "batteryChemistry": "lfp",
@@ -229,6 +258,7 @@
     },
     {
       "id": "atto2",
+      "forwardAxis": "+Z",
       "name": "BYD Atto 2",
       "file": "atto2.glb",
       "sizeBytes": 1244776,
@@ -248,6 +278,7 @@
     },
     {
       "id": "han",
+      "forwardAxis": "+Z",
       "name": "BYD Han",
       "file": "han.glb",
       "sizeBytes": 1548304,
@@ -266,6 +297,7 @@
     },
     {
       "id": "tang",
+      "forwardAxis": "+Z",
       "name": "BYD Tang",
       "file": "tang.glb",
       "sizeBytes": 1629596,
@@ -284,6 +316,7 @@
     },
     {
       "id": "m6",
+      "forwardAxis": "+Z",
       "name": "BYD M6",
       "file": "m6.glb",
       "sizeBytes": 1856336,
@@ -303,6 +336,7 @@
     },
     {
       "id": "seagull",
+      "forwardAxis": "+Z",
       "name": "BYD Seagull",
       "file": "seagull.glb",
       "sizeBytes": 2558920,
@@ -321,6 +355,7 @@
     },
     {
       "id": "destroyer",
+      "forwardAxis": "+Z",
       "name": "BYD King GS / Destroyer 05",
       "file": "destroyer.glb",
       "sizeBytes": 1708884,

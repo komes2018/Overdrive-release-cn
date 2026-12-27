@@ -4830,6 +4830,7 @@ open class MainActivity : AppCompatActivity() {
             "sealion7", "sealion-7", "sealion_7" -> getString(R.string.vehicle_model_sealion7)
             "shark" -> getString(R.string.vehicle_model_shark)
             "sealu", "seal-u", "seal_u" -> getString(R.string.vehicle_model_sealu)
+            "songplusev", "song-plus-ev", "song_plus_ev" -> getString(R.string.vehicle_model_song_plus_ev)
             "sealudmi", "seal-u-dmi", "seal_u_dmi" -> getString(R.string.vehicle_model_sealu_dmi)
             "m6" -> getString(R.string.vehicle_model_m6)
             "seal6ev", "seal6-ev", "seal-6-ev", "seal6_ev" -> getString(R.string.vehicle_model_seal6ev)

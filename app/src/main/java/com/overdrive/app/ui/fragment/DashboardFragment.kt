@@ -2067,6 +2067,8 @@ class DashboardFragment : Fragment() {
             "sealion7", "sealion-7", "sealion_7" -> ctx.getString(R.string.vehicle_model_sealion7)
             "shark" -> ctx.getString(R.string.vehicle_model_shark)
             "sealu", "seal-u", "seal_u" -> ctx.getString(R.string.vehicle_model_sealu)
+            "songplusev", "song-plus-ev", "song_plus_ev" ->
+                ctx.getString(R.string.vehicle_model_song_plus_ev)
             "sealudmi", "seal-u-dmi", "seal_u_dmi" -> ctx.getString(R.string.vehicle_model_sealu_dmi)
             "m6" -> ctx.getString(R.string.vehicle_model_m6)
             "seal6ev", "seal6-ev", "seal-6-ev", "seal6_ev" ->
