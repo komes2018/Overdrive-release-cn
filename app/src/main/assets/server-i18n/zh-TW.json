@@ -681,7 +681,9 @@
         "not_supported": "這種控制器目前無法使用.",
         "find_car_label": "找一個車",
         "battery_heat_label": "電池的熱量",
-        "close_all_windows_label": "關閉所有窗口"
+        "close_all_windows_label": "關閉所有窗口",
+        "power_confirmed_by_car": "已由車輛確認",
+        "power_not_confirmed_by_car": "車輛未確認電源狀態變化"
     },
     "automation": {
         "control_automation": "控制自動化",

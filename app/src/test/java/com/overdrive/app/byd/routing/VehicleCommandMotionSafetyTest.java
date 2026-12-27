@@ -30,6 +30,8 @@ import com.overdrive.app.byd.routing.VehicleCommandRouter.TrunkOpenSdkCommand;
 import com.overdrive.app.byd.routing.VehicleCommandRouter.TrunkStopCommand;
 import com.overdrive.app.byd.routing.VehicleCommandRouter.UnlockCommand;
 import com.overdrive.app.byd.routing.VehicleCommandRouter.VehicleCommand.MotionSafety;
+import com.overdrive.app.byd.routing.VehicleCommandRouter.VehiclePowerOffCommand;
+import com.overdrive.app.byd.routing.VehicleCommandRouter.VehiclePowerOnCommand;
 import com.overdrive.app.byd.routing.VehicleCommandRouter.WindowMoveCommand;
 
 import org.junit.Test;
@@ -58,6 +60,24 @@ public class VehicleCommandMotionSafetyTest {
     @Test public void trunkOpenIsBlocked() { assertEquals(MotionSafety.BLOCK_WHILE_MOVING, new TrunkOpenCommand().motionSafety()); }
     @Test public void trunkOpenSdkIsBlocked() { assertEquals(MotionSafety.BLOCK_WHILE_MOVING, new TrunkOpenSdkCommand().motionSafety()); }
     @Test public void trunkCloseIsBlocked() { assertEquals(MotionSafety.BLOCK_WHILE_MOVING, new TrunkCloseCommand().motionSafety()); }
+    @Test public void vehiclePowerOnIsPermanentlyBlocked() {
+        VehiclePowerOnCommand cmd = new VehiclePowerOnCommand();
+        assertEquals(MotionSafety.BLOCK_WHILE_MOVING, cmd.motionSafety());
+        assertEquals(DrivingSafetyGuard.GUARD_VEHICLE_POWER, cmd.motionSafetyGuardKey());
+        assertEquals(false, DrivingSafetyGuard.isKnownGuard(DrivingSafetyGuard.GUARD_VEHICLE_POWER));
+        assertEquals(true, DrivingSafetyGuard.isGuardEnabled(DrivingSafetyGuard.GUARD_VEHICLE_POWER));
+    }
+    @Test public void vehiclePowerOffIsPermanentlyBlocked() {
+        VehiclePowerOffCommand localFirst = new VehiclePowerOffCommand();
+        assertEquals(MotionSafety.BLOCK_WHILE_MOVING, localFirst.motionSafety());
+        assertEquals(DrivingSafetyGuard.GUARD_VEHICLE_POWER, localFirst.motionSafetyGuardKey());
+        assertEquals(VehicleCommandRouter.RoutePreference.SDK_FIRST, localFirst.defaultPreference());
+
+        VehiclePowerOffCommand cloudOnly = new VehiclePowerOffCommand(true);
+        assertEquals(MotionSafety.BLOCK_WHILE_MOVING, cloudOnly.motionSafety());
+        assertEquals(DrivingSafetyGuard.GUARD_VEHICLE_POWER, cloudOnly.motionSafetyGuardKey());
+        assertEquals(VehicleCommandRouter.RoutePreference.CLOUD_ONLY, cloudOnly.defaultPreference());
+    }
 
     // ── UNRESTRICTED: everything else. A representative spread, weighted ────
     //    toward commands that were blocked in the earlier, broader design. ──

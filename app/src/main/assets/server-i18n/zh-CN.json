@@ -707,7 +707,9 @@
         "battery_heat_label": "电池加热/保温",
         "close_all_windows_label": "一键升窗 (关闭全部车窗)",
         "local_failed": "车辆通过本地直连通道拒绝了该控制指令",
-        "both_legs_failed": "本地直连通道与云端通道均发送指令失败"
+        "both_legs_failed": "本地直连通道与云端通道均发送指令失败",
+        "power_confirmed_by_car": "已由车辆确认",
+        "power_not_confirmed_by_car": "车辆未确认电源状态变化"
     },
     "automation": {
         "control_automation": "控制自动化",

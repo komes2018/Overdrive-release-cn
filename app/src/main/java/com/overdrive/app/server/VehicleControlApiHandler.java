@@ -38,6 +38,8 @@ import java.util.Map;
  *   POST /api/vehicle/window        — area=0 open/close SDK_FIRST with cloud fallback
  *   POST /api/vehicle/flash         — CLOUD_ONLY, terminally confirmed
  *   POST /api/vehicle/find-car      — CLOUD_ONLY, terminally confirmed
+ *   POST /api/vehicle/power-on      — SDK_ONLY (local remote-key rail), parked-only
+ *   POST /api/vehicle/power-off     — SDK_FIRST (local rail) with cloud TURNOFFENGINE fallback, parked-only
  *   POST /api/vehicle/climate       — power=SDK_FIRST with cloud fallback, set_temp/set_fan=SDK_ONLY
  *                                     vent_mode/vent_direction=SDK_ONLY (DiLink 3)
  *   GET  /api/vehicle/climate-schedule — BOOKINGAIR booking list (cloud reported)
@@ -291,6 +293,13 @@ public class VehicleControlApiHandler {
         // POST /api/vehicle/find-car
         if (cleanPath.equals("/api/vehicle/find-car") && method.equals("POST")) {
             handleFindCar(out);
+            return true;
+        }
+
+        // POST /api/vehicle/power-on | /api/vehicle/power-off
+        if ((cleanPath.equals("/api/vehicle/power-on") || cleanPath.equals("/api/vehicle/power-off"))
+                && method.equals("POST")) {
+            handleVehiclePower(out, cleanPath.endsWith("/power-on"));
             return true;
         }
 
@@ -1187,6 +1196,9 @@ public class VehicleControlApiHandler {
         response.put("configured", config.isConfigured());
         response.put("verified", config.isVerified());
         response.put("enabled", config.enabled);
+        // Whether lock / unlock / flash / find-car / power have a local remote-key rail.
+        response.put("localRemoteKey", com.overdrive.app.byd.RemoteKeyControl.isAvailable(
+                BydDataCollector.getInstance().getRuntimeContext()));
         HttpResponse.sendJson(out, response.toString());
     }
 
@@ -1238,6 +1250,56 @@ public class VehicleControlApiHandler {
                 .execute(new VehicleCommandRouter.FindCarCommand());
         logger.info("FindCar: routed result=" + r.outcome + " path=" + r.path);
         HttpResponse.sendJson(out, routedResponse(r, "find-car").toString());
+    }
+
+    private static void handleVehiclePower(OutputStream out, boolean on) throws Exception {
+        long started = android.os.SystemClock.elapsedRealtime();
+        BydDataCollector collector = BydDataCollector.getInstance();
+        String generation = com.overdrive.app.camera.dilink5.DiLink5Platform
+                .currentActiveModeGeneration();
+        int before = collector.readPowerLevelNow();
+        CommandResult r = VehicleCommandRouter.getInstance().execute(on
+                ? new VehicleCommandRouter.VehiclePowerOnCommand()
+                : new VehicleCommandRouter.VehiclePowerOffCommand());
+        JSONObject response = routedResponse(r, on ? "power-on" : "power-off");
+        boolean confirmed = false;
+        int after = before;
+        String confirmation = "none";
+        if (r.outcome == VehicleCommandRouter.Outcome.SUCCESS) {
+            if (r.path == VehicleCommandRouter.Path.SDK) {
+                VehiclePowerConfirmation.Result readback = VehiclePowerConfirmation.await(on, 5_000L,
+                        collector::readPowerLevelNow,
+                        () -> com.overdrive.app.camera.dilink5.DiLink5Platform
+                                .matchesActiveModeGeneration(generation),
+                        android.os.SystemClock::elapsedRealtime, Thread::sleep);
+                confirmed = readback.confirmed;
+                after = readback.readback;
+                confirmation = confirmed ? "local" : "none";
+                response.put("success", confirmed)
+                        .put("commandSuccess", confirmed)
+                        .put("confirmation", confirmation)
+                        .put("outcome", confirmed ? "success" : "unconfirmed");
+                String message = r.displayMessage + " · " + Messages.get(confirmed
+                        ? "vehicle_control.power_confirmed_by_car"
+                        : "vehicle_control.power_not_confirmed_by_car");
+                response.put("message", message);
+                if (!confirmed) response.put("error", message);
+            } else {
+                // Cloud leg (TURNOFFENGINE) already waits for BYD terminal confirmation.
+                confirmed = true;
+                confirmation = "cloud";
+                after = collector.readPowerLevelNow();
+                response.put("confirmation", confirmation);
+            }
+        }
+        response.put("powerBefore", before)
+                .put("powerAfter", after)
+                .put("latencyMs", android.os.SystemClock.elapsedRealtime() - started);
+        logger.info("VehiclePower: on=" + on + " result=" + r.outcome + " path=" + r.path
+                + " confirmation=" + confirmation
+                + " outcome=" + response.optString("outcome")
+                + " before=" + before + " after=" + after);
+        HttpResponse.sendJson(out, response.toString());
     }
 
     /**

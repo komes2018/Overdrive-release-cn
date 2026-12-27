@@ -512,6 +512,49 @@ public final class VehicleCommandRouter {
         public boolean requiresKnownCloudFeature() { return false; }
     }
 
+    /** Vehicle power on (local remote-key frame). Never while moving; the guard cannot be disabled. */
+    public static final class VehiclePowerOnCommand extends VehicleCommand {
+        public String name() { return "vehicle-power-on"; }
+        public Capability sdkCapability() { return Capability.REQUIRED; }
+        public RoutePreference defaultPreference() { return RoutePreference.SDK_ONLY; }
+        public boolean executeViaSdk(BydDataCollector c) {
+            return DrivingSafetyGuard.isAccConfirmedOff()
+                    ? RemoteKeyControl.powerOnFromOff(c.getRuntimeContext())
+                    : RemoteKeyControl.powerOn(c.getRuntimeContext());
+        }
+        public MotionSafety motionSafety() { return MotionSafety.BLOCK_WHILE_MOVING; }
+        public String motionSafetyGuardKey() { return DrivingSafetyGuard.GUARD_VEHICLE_POWER; }
+    }
+
+    /**
+     * Vehicle power off. Default mode tries the local remote-key frame first and falls back to
+     * BYD Cloud's one-click shutdown (TURNOFFENGINE, function 1031) for cars without a local rail
+     * (such as DiLink 5). Passing {@code cloudOnly=true} restricts execution to BYD Cloud only.
+     * Both paths share the permanent parked-only motion-safety guard.
+     */
+    public static final class VehiclePowerOffCommand extends VehicleCommand {
+        private final boolean cloudOnly;
+        public VehiclePowerOffCommand() { this(false); }
+        public VehiclePowerOffCommand(boolean cloudOnly) { this.cloudOnly = cloudOnly; }
+        public String name() { return "vehicle-power-off"; }
+        public Capability cloudCapability() { return cloudOnly ? Capability.REQUIRED : Capability.AVAILABLE; }
+        public Capability sdkCapability() { return cloudOnly ? Capability.NONE : Capability.AVAILABLE; }
+        public RoutePreference defaultPreference() {
+            return cloudOnly ? RoutePreference.CLOUD_ONLY : RoutePreference.SDK_FIRST;
+        }
+        public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
+            return remoteCommand(client, vin, "TURNOFFENGINE", null);
+        }
+        public boolean executeViaSdk(BydDataCollector c) {
+            if (cloudOnly) return false;
+            return RemoteKeyControl.powerOff(c.getRuntimeContext());
+        }
+        public CloudCapabilities.Feature cloudFeature() { return CloudCapabilities.Feature.POWER_OFF; }
+        public boolean requiresKnownCloudFeature() { return true; }
+        public MotionSafety motionSafety() { return MotionSafety.BLOCK_WHILE_MOVING; }
+        public String motionSafetyGuardKey() { return DrivingSafetyGuard.GUARD_VEHICLE_POWER; }
+    }
+
     public static final class ClimateOnCommand extends VehicleCommand {
         public final double tempCelsius;
         /** Requested cloud preconditioning duration; local HVAC ignores this setting. */

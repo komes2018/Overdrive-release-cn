@@ -4120,15 +4120,14 @@ var VC = {
         return false;
     },
 
-    // Vehicle power is offered only once the daemon confirms the local rail exists, so a
-    // visible tile always has a path to the car.
+    // Power-on requires the local remote-key rail; power-off also supports BYD Cloud TURNOFFENGINE.
     updateLocalKeyControls: function() {
-        var show = this.vehicleState.localRemoteKey === true;
-        var ids = ['btnPowerOn', 'btnPowerOff'];
-        for (var i = 0; i < ids.length; i++) {
-            var el = document.getElementById(ids[i]);
-            if (el) el.style.display = show ? '' : 'none';
-        }
+        var localOk = this.vehicleState.localRemoteKey === true;
+        var cloudOk = this.vehicleState.cloudConfigured === true;
+        var onEl = document.getElementById('btnPowerOn');
+        if (onEl) onEl.style.display = localOk ? '' : 'none';
+        var offEl = document.getElementById('btnPowerOff');
+        if (offEl) offEl.style.display = (localOk || cloudOk) ? '' : 'none';
     },
 
     showCloudModal: function() {

@@ -740,7 +740,9 @@
         "not_supported": "This control isn't available right now",
         "find_car_label": "Find car",
         "battery_heat_label": "Battery heat",
-        "close_all_windows_label": "Close all windows"
+        "close_all_windows_label": "Close all windows",
+        "power_confirmed_by_car": "confirmed by the car",
+        "power_not_confirmed_by_car": "vehicle power change not confirmed by the car"
     },
     "automation": {
         "lock": "Lock Vehicle",

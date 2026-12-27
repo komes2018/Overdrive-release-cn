@@ -42,6 +42,11 @@ public final class DrivingSafetyGuard {
     public static final String GUARD_DISPLAY_BRIGHTNESS = "displayBrightness";
     public static final String GUARD_DISPLAY_POWER = "displayPower";
     public static final String GUARD_SCREEN_MEDIA = "screenMedia";
+    /**
+     * Vehicle power on/off. Deliberately absent from GUARD_KEYS: an unlisted key reads as
+     * permanently enabled, and the settings API rejects writes to it.
+     */
+    public static final String GUARD_VEHICLE_POWER = "vehiclePower";
 
     private static final String[] GUARD_KEYS = {
             GUARD_DOOR_LOCKS,
@@ -138,6 +143,20 @@ public final class DrivingSafetyGuard {
         if (!accAuthoritative) return "state_unknown";
         if (!AccMonitor.isAccOn()) return null;
         return blockReason(resolveGear(), true, true, resolveSpeedKmh());
+    }
+
+    /** True only when the movement gate's own ACC inputs say the car is off (DiLink 5: freshly). */
+    public static boolean isAccConfirmedOff() {
+        if (com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected()) {
+            if (VehicleActuatorBridge.hasDiLink5RequestScope()) {
+                return Boolean.FALSE.equals(VehicleActuatorBridge.currentDiLink5RequestAccOn())
+                        && !VehicleActuatorBridge.isDiLink5RequestExpired();
+            }
+            return AccMonitor.isAccStateAuthoritative()
+                    && AccMonitor.isAccStateFreshForSafety()
+                    && !AccMonitor.isAccOn();
+        }
+        return AccMonitor.isAccStateAuthoritative() && !AccMonitor.isAccOn();
     }
 
     /**
