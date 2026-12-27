@@ -52,3 +52,18 @@ CREATE TABLE IF NOT EXISTS support_log_chunks (
   data_b64 TEXT NOT NULL,
   PRIMARY KEY (code, chunk_index)
 );
+
+CREATE TABLE IF NOT EXISTS companion_daily_pings (
+  day TEXT NOT NULL,
+  install_id TEXT NOT NULL,
+  ver TEXT NOT NULL DEFAULT '',
+  conn_mode TEXT NOT NULL DEFAULT '',
+  device_brand TEXT NOT NULL DEFAULT '',
+  android_sdk INTEGER NOT NULL DEFAULT 0,
+  car_ver TEXT NOT NULL DEFAULT '',
+  first_seen_at TEXT NOT NULL,
+  PRIMARY KEY (day, install_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_companion_daily_pings_day ON companion_daily_pings(day);
+CREATE INDEX IF NOT EXISTS idx_companion_daily_pings_install_day ON companion_daily_pings(install_id, day);

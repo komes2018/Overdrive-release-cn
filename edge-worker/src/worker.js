@@ -13,13 +13,15 @@ export const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const CODE_CHAR_SET = new Set(CODE_ALPHABET.split(""));
 const DAEMON_KEY_RE = /^[a-z0-9._-]{1,32}$/;
 const APP_VERSION_RE = /^[A-Za-z0-9._+ -]{1,48}$/;
-const ISSUE_TAG_ALLOWLIST = new Set(["sentry", "camera", "liveview", "tunnel", "charging", "other", ""]);
+const ISSUE_TAG_ALLOWLIST = new Set(["sentry", "camera", "liveview", "tunnel", "charging", "control", "app", "other", ""]);
 const ISSUE_LABELS_ZH = {
   sentry: "驻车哨兵",
   camera: "摄像头/拼接",
   liveview: "实时监控/延迟",
   tunnel: "内网穿透/网络",
   charging: "充电/电量统计",
+  control: "远程控车/车况",
+  app: "App 闪退/界面",
   other: "其他/综合排查",
   "": "未选择",
 };
@@ -30,7 +32,18 @@ const TAG_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const APK_FILENAME_RE = /^[A-Za-z0-9._-]{1,128}\.apk$/i;
 export const RUNTIME_ASSET_ALLOWLIST = new Set(["libzrok.so", "libsingbox.so"]);
 const MODEL_RE = /^[a-z0-9._-]{1,48}$/;
+const BRAND_RE = /^[a-z0-9._-]{1,32}$/;
 const DILINK_ALLOWLIST = new Set(["dilink3", "dilink4", "dilink5", "dilink100", "unknown"]);
+const CONN_MODE_ALLOWLIST = new Set(["easytier", "direct", "lan", "demo", "unconfigured"]);
+
+const CONN_MODE_LABELS_ZH = {
+  easytier: "EasyTier 组网",
+  direct: "直连 / 穿透",
+  lan: "家庭 Wi-Fi 直连",
+  demo: "演示模式",
+  unconfigured: "未配置",
+  unknown: "未知模式",
+};
 
 const VEHICLE_LABELS_ZH = {
   unset: "未选择车型",
@@ -181,6 +194,74 @@ export function validatePingPayload(payload, now = new Date()) {
   return {
     ok: true,
     data: { id, day, ver, dilinkGen, vehicleModel, androidSdk },
+  };
+}
+
+export function validateCompanionPingPayload(payload, now = new Date()) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { ok: false, error: "Request body must be a JSON object" };
+  }
+
+  const rawId = typeof payload.id === "string" ? payload.id.trim() : "";
+  if (!UUID_V4_RE.test(rawId)) {
+    return { ok: false, error: "Invalid UUID v4 install id" };
+  }
+  const id = rawId.toLowerCase();
+
+  const serverToday = utcDayString(now);
+  const serverTodayMs = parseUtcDayMs(serverToday);
+  let day = serverToday;
+  if (typeof payload.day === "string") {
+    const candidate = payload.day.trim();
+    const parsedMs = parseUtcDayMs(candidate);
+    if (parsedMs !== null && Math.abs(parsedMs - serverTodayMs) <= 86_400_000) {
+      day = candidate;
+    }
+  }
+
+  let ver = "";
+  if (typeof payload.ver === "string") {
+    const cleaned = payload.ver.trim().replace(/[^A-Za-z0-9._-]/g, "").slice(0, 40);
+    if (/^[A-Za-z0-9._-]{1,40}$/.test(cleaned)) {
+      ver = cleaned;
+    }
+  }
+
+  let connMode = "";
+  if (typeof payload.connMode === "string") {
+    const candidate = payload.connMode.trim().toLowerCase();
+    if (CONN_MODE_ALLOWLIST.has(candidate)) {
+      connMode = candidate;
+    }
+  }
+
+  let deviceBrand = "";
+  if (typeof payload.deviceBrand === "string") {
+    const candidate = payload.deviceBrand.trim().toLowerCase();
+    if (BRAND_RE.test(candidate)) {
+      deviceBrand = candidate;
+    }
+  }
+
+  let androidSdk = 0;
+  if (payload.androidSdk !== undefined && payload.androidSdk !== null && payload.androidSdk !== "") {
+    const parsed = Number(payload.androidSdk);
+    if (Number.isFinite(parsed) && Math.trunc(parsed) > 0) {
+      androidSdk = Math.min(60, Math.max(21, Math.trunc(parsed)));
+    }
+  }
+
+  let carVer = "";
+  if (typeof payload.carVer === "string") {
+    const cleaned = payload.carVer.trim().replace(/[^A-Za-z0-9._-]/g, "").slice(0, 40);
+    if (/^[A-Za-z0-9._-]{1,40}$/.test(cleaned)) {
+      carVer = cleaned;
+    }
+  }
+
+  return {
+    ok: true,
+    data: { id, day, ver, connMode, deviceBrand, androidSdk, carVer },
   };
 }
 
@@ -649,6 +730,165 @@ async function queryGithubDownloads(env, nowMs) {
   }
 }
 
+async function queryCompanionStatsPayload(db, days, now = new Date()) {
+  const today = utcDayString(now);
+  const yesterday = shiftUtcDay(today, -1);
+  const start7 = shiftUtcDay(today, -6);
+  const start30 = shiftUtcDay(today, -29);
+  const trendStart = shiftUtcDay(today, -(days - 1));
+
+  const emptyTrend = [];
+  for (let i = 0; i < days; i++) {
+    emptyTrend.push({ day: shiftUtcDay(trendStart, i), dau: 0, newInstalls: 0 });
+  }
+  const emptyFallback = {
+    kpis: {
+      todayDau: 0,
+      yesterdayDau: 0,
+      wau7: 0,
+      mau30: 0,
+      totalUniqueInstalls: 0,
+    },
+    dailyTrend: emptyTrend,
+    byVersion: [],
+    byConnMode: [],
+    byDeviceBrand: [],
+    byAndroidSdk: [],
+    byCarVersion: [],
+  };
+  if (!db) return emptyFallback;
+
+  try {
+    const [
+      todayDauRow,
+      yesterdayDauRow,
+      wau7Row,
+      mau30Row,
+      totalInstallsRow,
+      dauRowsRes,
+      newRowsRes,
+      verRowsRes,
+      connRowsRes,
+      brandRowsRes,
+      sdkRowsRes,
+      carVerRowsRes,
+    ] = await Promise.all([
+      db.prepare("SELECT COUNT(*) AS c FROM companion_daily_pings WHERE day = ?1").bind(today).first(),
+      db.prepare("SELECT COUNT(*) AS c FROM companion_daily_pings WHERE day = ?1").bind(yesterday).first(),
+      db.prepare("SELECT COUNT(DISTINCT install_id) AS c FROM companion_daily_pings WHERE day >= ?1").bind(start7).first(),
+      db.prepare("SELECT COUNT(DISTINCT install_id) AS c FROM companion_daily_pings WHERE day >= ?1").bind(start30).first(),
+      db.prepare("SELECT COUNT(DISTINCT install_id) AS c FROM companion_daily_pings").bind().first(),
+      db
+        .prepare("SELECT day, COUNT(*) AS dau FROM companion_daily_pings WHERE day >= ?1 GROUP BY day ORDER BY day ASC")
+        .bind(trendStart)
+        .all(),
+      db
+        .prepare(
+          `SELECT first_day AS day, COUNT(*) AS new_installs
+           FROM (SELECT install_id, MIN(day) AS first_day FROM companion_daily_pings GROUP BY install_id HAVING first_day >= ?1)
+           GROUP BY first_day`,
+        )
+        .bind(trendStart)
+        .all(),
+      db
+        .prepare(
+          `WITH latest AS (
+             SELECT install_id, ver, ROW_NUMBER() OVER (PARTITION BY install_id ORDER BY day DESC) AS rn
+             FROM companion_daily_pings WHERE day >= ?1
+           )
+           SELECT CASE WHEN ver = '' THEN 'unknown' ELSE ver END AS key, COUNT(*) AS count
+           FROM latest WHERE rn = 1 GROUP BY key ORDER BY count DESC, key ASC LIMIT 20`,
+        )
+        .bind(trendStart)
+        .all(),
+      db
+        .prepare(
+          `WITH latest AS (
+             SELECT install_id, conn_mode, ROW_NUMBER() OVER (PARTITION BY install_id ORDER BY day DESC) AS rn
+             FROM companion_daily_pings WHERE day >= ?1
+           )
+           SELECT CASE WHEN conn_mode = '' THEN 'unknown' ELSE conn_mode END AS key, COUNT(*) AS count
+           FROM latest WHERE rn = 1 GROUP BY key ORDER BY count DESC, key ASC`,
+        )
+        .bind(trendStart)
+        .all(),
+      db
+        .prepare(
+          `WITH latest AS (
+             SELECT install_id, device_brand, ROW_NUMBER() OVER (PARTITION BY install_id ORDER BY day DESC) AS rn
+             FROM companion_daily_pings WHERE day >= ?1
+           )
+           SELECT CASE WHEN device_brand = '' THEN 'unknown' ELSE device_brand END AS key, COUNT(*) AS count
+           FROM latest WHERE rn = 1 GROUP BY key ORDER BY count DESC, key ASC LIMIT 30`,
+        )
+        .bind(trendStart)
+        .all(),
+      db
+        .prepare(
+          `WITH latest AS (
+             SELECT install_id, android_sdk, ROW_NUMBER() OVER (PARTITION BY install_id ORDER BY day DESC) AS rn
+             FROM companion_daily_pings WHERE day >= ?1
+           )
+           SELECT android_sdk AS key, COUNT(*) AS count
+           FROM latest WHERE rn = 1 GROUP BY key ORDER BY count DESC, key DESC`,
+        )
+        .bind(trendStart)
+        .all(),
+      db
+        .prepare(
+          `WITH latest AS (
+             SELECT install_id, car_ver, ROW_NUMBER() OVER (PARTITION BY install_id ORDER BY day DESC) AS rn
+             FROM companion_daily_pings WHERE day >= ?1
+           )
+           SELECT CASE WHEN car_ver = '' THEN 'unpaired' ELSE car_ver END AS key, COUNT(*) AS count
+           FROM latest WHERE rn = 1 GROUP BY key ORDER BY count DESC, key ASC LIMIT 20`,
+        )
+        .bind(trendStart)
+        .all(),
+    ]);
+
+    const dauMap = new Map((dauRowsRes?.results || []).map((r) => [r.day, Number(r.dau || 0)]));
+    const newMap = new Map((newRowsRes?.results || []).map((r) => [r.day, Number(r.new_installs || 0)]));
+    const dailyTrend = [];
+    for (let i = 0; i < days; i++) {
+      const day = shiftUtcDay(trendStart, i);
+      dailyTrend.push({
+        day,
+        dau: dauMap.get(day) || 0,
+        newInstalls: newMap.get(day) || 0,
+      });
+    }
+
+    const normalizeRows = (res, labelFn) =>
+      (res?.results || []).map((r) => {
+        const key = r.key === null || r.key === undefined ? "" : String(r.key);
+        return {
+          key,
+          label: labelFn ? labelFn(key) : key,
+          count: Number(r.count || 0),
+        };
+      });
+
+    return {
+      kpis: {
+        todayDau: Number(todayDauRow?.c || 0),
+        yesterdayDau: Number(yesterdayDauRow?.c || 0),
+        wau7: Number(wau7Row?.c || 0),
+        mau30: Number(mau30Row?.c || 0),
+        totalUniqueInstalls: Number(totalInstallsRow?.c || 0),
+      },
+      dailyTrend,
+      byVersion: normalizeRows(verRowsRes, (k) => (k === "unknown" ? "未知版本" : k)),
+      byConnMode: normalizeRows(connRowsRes, (k) => CONN_MODE_LABELS_ZH[k] || k),
+      byDeviceBrand: normalizeRows(brandRowsRes, (k) => (k === "unknown" ? "未知品牌" : k)),
+      byAndroidSdk: normalizeRows(sdkRowsRes, (k) => ANDROID_SDK_LABELS[Number(k)] || `Android API ${k}`),
+      byCarVersion: normalizeRows(carVerRowsRes, (k) => (k === "unpaired" ? "未配对/未知" : k)),
+    };
+  } catch {
+    return emptyFallback;
+  }
+}
+
 async function queryStatsPayload(env, daysParam, now = new Date()) {
   const db = env.DB;
   const days = normalizeDaysParam(daysParam);
@@ -673,6 +913,7 @@ async function queryStatsPayload(env, daysParam, now = new Date()) {
     modelRowsRes,
     sdkRowsRes,
     githubDownloads,
+    companion,
   ] = await Promise.all([
     db.prepare("SELECT COUNT(*) AS c FROM daily_pings WHERE day = ?1").bind(today).first(),
     db.prepare("SELECT COUNT(*) AS c FROM daily_pings WHERE day = ?1").bind(yesterday).first(),
@@ -741,6 +982,7 @@ async function queryStatsPayload(env, daysParam, now = new Date()) {
       .bind(trendStart)
       .all(),
     queryGithubDownloads(env, now.getTime()),
+    queryCompanionStatsPayload(db, days, now),
   ]);
 
   const dauMap = new Map((dauRowsRes?.results || []).map((r) => [r.day, Number(r.dau || 0)]));
@@ -786,6 +1028,7 @@ async function queryStatsPayload(env, daysParam, now = new Date()) {
     byVehicleModel: normalizeRows(modelRowsRes, (k) => VEHICLE_LABELS_ZH[k] || k),
     byAndroidSdk: normalizeRows(sdkRowsRes, (k) => ANDROID_SDK_LABELS[Number(k)] || `Android API ${k}`),
     githubDownloads,
+    companion,
   };
 }
 
@@ -1230,7 +1473,9 @@ export function renderLogsHtml() {
         return;
       }
       tbody.innerHTML = logs.map(function (r) {
-        var kindText = r.kind === 'bundle' ? '整包 ZIP' : ('单日志 · ' + r.daemon);
+        var kindText = r.kind === 'bundle'
+          ? (r.daemon === 'companion-car' ? 'App+车机合包' : (r.daemon === 'companion' ? 'App 诊断包' : '车机整包 ZIP'))
+          : ('单日志 · ' + r.daemon);
         return '<tr>' +
           '<td><span class="code-pill">' + esc(r.code) + '</span></td>' +
           '<td>' + esc(kindText) + '</td>' +
@@ -1363,6 +1608,16 @@ export function renderDashboardHtml() {
     .bar-count { color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
     .bar-track { height: 8px; border-radius: 999px; background: var(--bar-bg); overflow: hidden; }
     .bar-fill { height: 100%; border-radius: 999px; background: var(--primary); }
+    .view-tabs {
+      display: inline-flex; gap: 6px; padding: 4px; border-radius: 12px;
+      background: var(--card); border: 1px solid var(--border); margin-bottom: 16px;
+    }
+    .tab-btn {
+      padding: 7px 15px; border-radius: 9px; border: 0; background: transparent;
+      color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--primary); color: #fff; }
+    .hidden { display: none; }
     .empty { font-size: 13px; color: var(--muted); padding: 14px 0; }
     footer {
       margin-top: 22px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border);
@@ -1390,6 +1645,12 @@ export function renderDashboardHtml() {
       </div>
     </header>
 
+    <div class="view-tabs" role="tablist">
+      <button class="tab-btn active" id="tabCar" type="button" onclick="setView('car')">车机端 (OverDrive)</button>
+      <button class="tab-btn" id="tabCompanion" type="button" onclick="setView('companion')">手机伴侣 App</button>
+    </div>
+
+    <div id="panelCar">
     <section class="kpis">
       <div class="card"><div class="kpi-label">今日日活 (DAU)</div><div class="kpi-val" id="kToday">—</div><div class="kpi-sub" id="kYesterday">昨日: —</div></div>
       <div class="card"><div class="kpi-label">7 日活跃 (WAU)</div><div class="kpi-val" id="kWau">—</div><div class="kpi-sub">近 7 天去重安装</div></div>
@@ -1427,6 +1688,35 @@ export function renderDashboardHtml() {
       </div>
       <div id="listGh" class="bar-list"></div>
     </section>
+    </div>
+
+    <div id="panelCompanion" class="hidden">
+    <section class="kpis">
+      <div class="card"><div class="kpi-label">今日日活 (DAU)</div><div class="kpi-val" id="ckToday">—</div><div class="kpi-sub" id="ckYesterday">昨日: —</div></div>
+      <div class="card"><div class="kpi-label">7 日活跃 (WAU)</div><div class="kpi-val" id="ckWau">—</div><div class="kpi-sub">近 7 天去重安装</div></div>
+      <div class="card"><div class="kpi-label">30 日月活 (MAU)</div><div class="kpi-val" id="ckMau">—</div><div class="kpi-sub">近 30 天去重安装</div></div>
+      <div class="card"><div class="kpi-label">累计用户 (去重)</div><div class="kpi-val" id="ckTotal">—</div><div class="kpi-sub">历史去重匿名 ID</div></div>
+    </section>
+
+    <section class="card chart-card">
+      <div class="card-head">
+        <h2 class="card-title">手机伴侣 App 每日活跃与新增趋势 (UTC)</h2>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--primary)"></i>日活 (DAU)</span>
+          <span><i class="dot" style="background:var(--accent)"></i>当日新增</span>
+        </div>
+      </div>
+      <svg class="trend" id="cTrendSvg" viewBox="0 0 800 220" preserveAspectRatio="none"></svg>
+    </section>
+
+    <section class="grid-2">
+      <div class="card"><div class="card-head"><h2 class="card-title">App 版本分布</h2></div><div id="cListVer" class="bar-list"></div></div>
+      <div class="card"><div class="card-head"><h2 class="card-title">连接模式分布</h2></div><div id="cListConn" class="bar-list"></div></div>
+      <div class="card"><div class="card-head"><h2 class="card-title">手机品牌分布</h2></div><div id="cListBrand" class="bar-list"></div></div>
+      <div class="card"><div class="card-head"><h2 class="card-title">Android 系统版本分布</h2></div><div id="cListSdk" class="bar-list"></div></div>
+      <div class="card"><div class="card-head"><h2 class="card-title">配对车机端版本分布</h2></div><div id="cListCarVer" class="bar-list"></div></div>
+    </section>
+    </div>
 
     <footer>
       <span>零 PII · 仅统计 180 天轮换随机 ID 与低基数适配元数据，不存 IP / VIN / 位置</span>
@@ -1449,6 +1739,13 @@ export function renderDashboardHtml() {
       const bj = new Date(dt.getTime() + 8 * 3600 * 1000);
       return bj.getUTCFullYear() + '-' + pad(bj.getUTCMonth() + 1) + '-' + pad(bj.getUTCDate()) +
         ' ' + pad(bj.getUTCHours()) + ':' + pad(bj.getUTCMinutes()) + ':' + pad(bj.getUTCSeconds()) + ' (UTC+8)';
+    }
+    function setView(view) {
+      const isCompanion = view === 'companion';
+      document.getElementById('tabCar').classList.toggle('active', !isCompanion);
+      document.getElementById('tabCompanion').classList.toggle('active', isCompanion);
+      document.getElementById('panelCar').classList.toggle('hidden', isCompanion);
+      document.getElementById('panelCompanion').classList.toggle('hidden', !isCompanion);
     }
     function setDays(d) {
       currentDays = d;
@@ -1475,8 +1772,9 @@ export function renderDashboardHtml() {
         '</div>';
       }).join('');
     }
-    function renderTrend(series) {
-      const svg = document.getElementById('trendSvg');
+    function renderTrendToSvg(svgId, series) {
+      const svg = document.getElementById(svgId);
+      if (!svg) return;
       if (!series || series.length === 0) { svg.innerHTML = ''; return; }
       const W = 800, H = 220, padL = 34, padR = 12, padT = 14, padB = 26;
       const plotW = W - padL - padR, plotH = H - padT - padB;
@@ -1498,6 +1796,9 @@ export function renderDashboardHtml() {
         '<text x="' + (W - padR - 36) + '" y="' + (H - 6) + '" fill="var(--muted)" font-size="11">' + esc(lastDay) + '</text>' +
         '<polyline fill="none" stroke="var(--primary)" stroke-width="2.5" points="' + dauPts + '" />' +
         '<polyline fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 3" points="' + newPts + '" />';
+    }
+    function renderTrend(series) {
+      renderTrendToSvg('trendSvg', series);
     }
     function toggleGhAll() {
       showAllGhReleases = !showAllGhReleases;
@@ -1569,6 +1870,19 @@ export function renderDashboardHtml() {
       renderBars('listModel', d.byVehicleModel);
       renderBars('listSdk', d.byAndroidSdk);
       renderGithubDownloads(d.githubDownloads);
+      const c = d.companion || {};
+      const ck = c.kpis || {};
+      document.getElementById('ckToday').textContent = ck.todayDau ?? 0;
+      document.getElementById('ckYesterday').textContent = '昨日: ' + (ck.yesterdayDau ?? 0);
+      document.getElementById('ckWau').textContent = ck.wau7 ?? 0;
+      document.getElementById('ckMau').textContent = ck.mau30 ?? 0;
+      document.getElementById('ckTotal').textContent = ck.totalUniqueInstalls ?? 0;
+      renderTrendToSvg('cTrendSvg', c.dailyTrend || []);
+      renderBars('cListVer', c.byVersion || []);
+      renderBars('cListConn', c.byConnMode || []);
+      renderBars('cListBrand', c.byDeviceBrand || []);
+      renderBars('cListSdk', c.byAndroidSdk || []);
+      renderBars('cListCarVer', c.byCarVersion || []);
     }
     loadStats();
   </script>
@@ -1600,7 +1914,7 @@ export default {
         ok: true,
         service: "overdrive-edge",
         repo,
-        endpoints: ["/ping", "/releases", "/releases/latest", "/releases/tags/:tag", "/logs/upload", "/logs", "/api/logs", "/stats"],
+        endpoints: ["/ping", "/companion/ping", "/releases", "/releases/latest", "/releases/tags/:tag", "/logs/upload", "/logs", "/api/logs", "/stats"],
       });
     }
 
@@ -1730,6 +2044,49 @@ export default {
           "X-Robots-Tag": "noindex, nofollow",
         },
       );
+    }
+
+    if (path === "/companion/ping") {
+      if (method !== "POST") {
+        return jsonResponse({ error: "Method Not Allowed" }, 405);
+      }
+      const contentLength = Number(request.headers.get("Content-Length") || "0");
+      if (Number.isFinite(contentLength) && contentLength > MAX_PING_BYTES) {
+        return jsonResponse({ error: "Payload too large" }, 413);
+      }
+      const rawText = await request.text();
+      if (new TextEncoder().encode(rawText).length > MAX_PING_BYTES) {
+        return jsonResponse({ error: "Payload too large" }, 413);
+      }
+      let body;
+      try {
+        body = JSON.parse(rawText);
+      } catch {
+        return jsonResponse({ error: "Invalid JSON" }, 400);
+      }
+      const now = new Date();
+      const validated = validateCompanionPingPayload(body, now);
+      if (!validated.ok) {
+        return jsonResponse({ error: validated.error }, 400);
+      }
+      const { id, day, ver, connMode, deviceBrand, androidSdk, carVer } = validated.data;
+      if (!env.DB) {
+        return jsonResponse({ error: "D1 binding missing" }, 500);
+      }
+      await env.DB.prepare(
+        `INSERT INTO companion_daily_pings (day, install_id, ver, conn_mode, device_brand, android_sdk, car_ver, first_seen_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(day, install_id) DO UPDATE SET
+           ver = CASE WHEN excluded.ver != '' THEN excluded.ver ELSE companion_daily_pings.ver END,
+           conn_mode = CASE WHEN excluded.conn_mode != '' THEN excluded.conn_mode ELSE companion_daily_pings.conn_mode END,
+           device_brand = CASE WHEN excluded.device_brand != '' THEN excluded.device_brand ELSE companion_daily_pings.device_brand END,
+           android_sdk = CASE WHEN excluded.android_sdk > 0 THEN excluded.android_sdk ELSE companion_daily_pings.android_sdk END,
+           car_ver = CASE WHEN excluded.car_ver != '' THEN excluded.car_ver ELSE companion_daily_pings.car_ver END`,
+      )
+        .bind(day, id, ver, connMode, deviceBrand, androidSdk, carVer, now.toISOString())
+        .run();
+
+      return new Response(null, { status: 204 });
     }
 
     if (path === "/ping") {

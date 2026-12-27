@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import worker, {
   validatePingPayload,
+  validateCompanionPingPayload,
   sanitizeRelease,
   pickLatestApkRelease,
   rewriteReleaseAssetsForR2,
@@ -25,6 +26,7 @@ import worker, {
 
 function createMockDb() {
   const dailyPings = new Map(); // `${day}::${install_id}` -> row
+  const companionDailyPings = new Map(); // `${day}::${install_id}` -> row
   const updateChecks = new Map(); // `${day}::${endpoint}` -> hits
   const releaseCache = new Map(); // cache_key -> { cache_key, body, etag, updated_at }
   const supportLogs = new Map(); // code -> row
@@ -34,6 +36,33 @@ function createMockDb() {
     const normalized = sql.replace(/\s+/g, " ").trim();
     const bound = (...args) => ({
           async run() {
+            if (normalized.startsWith("INSERT INTO companion_daily_pings")) {
+              const [day, id, ver, connMode, deviceBrand, androidSdk, carVer, firstSeenAt] = args;
+              const key = `${day}::${id}`;
+              const prev = companionDailyPings.get(key);
+              if (!prev) {
+                companionDailyPings.set(key, {
+                  day,
+                  install_id: id,
+                  ver,
+                  conn_mode: connMode,
+                  device_brand: deviceBrand,
+                  android_sdk: androidSdk,
+                  car_ver: carVer,
+                  first_seen_at: firstSeenAt,
+                });
+              } else {
+                companionDailyPings.set(key, {
+                  ...prev,
+                  ver: ver !== "" ? ver : prev.ver,
+                  conn_mode: connMode !== "" ? connMode : prev.conn_mode,
+                  device_brand: deviceBrand !== "" ? deviceBrand : prev.device_brand,
+                  android_sdk: androidSdk > 0 ? androidSdk : prev.android_sdk,
+                  car_ver: carVer !== "" ? carVer : prev.car_ver,
+                });
+              }
+              return { success: true };
+            }
             if (normalized.startsWith("INSERT INTO daily_pings")) {
               const [day, id, ver, dilinkGen, vehicleModel, androidSdk, firstSeenAt] = args;
               const key = `${day}::${id}`;
@@ -159,6 +188,23 @@ function createMockDb() {
               const row = supportLogs.get(args[0]);
               return row && row.expires_at > args[1] ? row : null;
             }
+            if (normalized === "SELECT COUNT(*) AS c FROM companion_daily_pings WHERE day = ?1") {
+              const day = args[0];
+              let c = 0;
+              for (const row of companionDailyPings.values()) if (row.day === day) c++;
+              return { c };
+            }
+            if (normalized === "SELECT COUNT(DISTINCT install_id) AS c FROM companion_daily_pings WHERE day >= ?1") {
+              const since = args[0];
+              const set = new Set();
+              for (const row of companionDailyPings.values()) if (row.day >= since) set.add(row.install_id);
+              return { c: set.size };
+            }
+            if (normalized === "SELECT COUNT(DISTINCT install_id) AS c FROM companion_daily_pings") {
+              const set = new Set();
+              for (const row of companionDailyPings.values()) set.add(row.install_id);
+              return { c: set.size };
+            }
             if (normalized === "SELECT COUNT(*) AS c FROM daily_pings WHERE day = ?1") {
               const day = args[0];
               let c = 0;
@@ -187,6 +233,18 @@ function createMockDb() {
             throw new Error("Unexpected first SQL: " + normalized);
           },
           async all() {
+            if (normalized.startsWith("SELECT day, COUNT(*) AS dau FROM companion_daily_pings")) {
+              const since = args[0];
+              const byDay = new Map();
+              for (const row of companionDailyPings.values()) {
+                if (row.day >= since) byDay.set(row.day, (byDay.get(row.day) || 0) + 1);
+              }
+              return {
+                results: [...byDay.entries()]
+                  .sort((a, b) => a[0].localeCompare(b[0]))
+                  .map(([day, dau]) => ({ day, dau })),
+              };
+            }
             if (normalized.startsWith("SELECT day, COUNT(*) AS dau FROM daily_pings")) {
               const since = args[0];
               const byDay = new Map();
@@ -199,7 +257,22 @@ function createMockDb() {
                   .map(([day, dau]) => ({ day, dau })),
               };
             }
-            if (normalized.includes("MIN(day) AS first_day")) {
+            if (normalized.includes("MIN(day) AS first_day") && normalized.includes("FROM companion_daily_pings")) {
+              const since = args[0];
+              const firstByInstall = new Map();
+              for (const row of companionDailyPings.values()) {
+                const cur = firstByInstall.get(row.install_id);
+                if (!cur || row.day < cur) firstByInstall.set(row.install_id, row.day);
+              }
+              const byDay = new Map();
+              for (const fd of firstByInstall.values()) {
+                if (fd >= since) byDay.set(fd, (byDay.get(fd) || 0) + 1);
+              }
+              return {
+                results: [...byDay.entries()].map(([day, new_installs]) => ({ day, new_installs })),
+              };
+            }
+            if (normalized.includes("MIN(day) AS first_day") && normalized.includes("FROM daily_pings")) {
               const since = args[0];
               const firstByInstall = new Map();
               for (const row of dailyPings.values()) {
@@ -223,7 +296,40 @@ function createMockDb() {
               }
               return { results: [...byDay.entries()].map(([day, hits]) => ({ day, hits })) };
             }
-            if (normalized.startsWith("WITH latest AS")) {
+            if (normalized.startsWith("WITH latest AS") && normalized.includes("FROM companion_daily_pings")) {
+              const since = args[0];
+              const latest = new Map();
+              for (const row of companionDailyPings.values()) {
+                if (row.day < since) continue;
+                const prev = latest.get(row.install_id);
+                if (!prev || row.day > prev.day) latest.set(row.install_id, row);
+              }
+              let field = "ver";
+              let emptyLabel = "unknown";
+              if (normalized.includes("conn_mode")) {
+                field = "conn_mode";
+              } else if (normalized.includes("device_brand")) {
+                field = "device_brand";
+              } else if (normalized.includes("android_sdk")) {
+                field = "android_sdk";
+                emptyLabel = null;
+              } else if (normalized.includes("car_ver")) {
+                field = "car_ver";
+                emptyLabel = "unpaired";
+              }
+              const counts = new Map();
+              for (const row of latest.values()) {
+                const val = row[field];
+                const key = emptyLabel !== null && val === "" ? emptyLabel : val;
+                counts.set(key, (counts.get(key) || 0) + 1);
+              }
+              return {
+                results: [...counts.entries()]
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([key, count]) => ({ key, count })),
+              };
+            }
+            if (normalized.startsWith("WITH latest AS") && normalized.includes("FROM daily_pings")) {
               const since = args[0];
               const latest = new Map();
               for (const row of dailyPings.values()) {
@@ -303,6 +409,7 @@ function createMockDb() {
   return {
     prepare,
     _dailyPings: dailyPings,
+    _companionDailyPings: companionDailyPings,
     _updateChecks: updateChecks,
     _releaseCache: releaseCache,
     _supportLogs: supportLogs,
@@ -1405,4 +1512,256 @@ test("/dl-asset streams allowlisted runtime binaries with Range support and does
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test("validateCompanionPingPayload validates fields, clamps sdk, and normalizes stale day", () => {
+  const now = new Date("2026-12-27T12:00:00Z");
+
+  const valid = validateCompanionPingPayload(
+    {
+      id: "550E8400-E29B-41D4-A716-446655440000",
+      day: "2026-12-27",
+      ver: "2.3.0",
+      connMode: "EasyTier",
+      deviceBrand: "Xiaomi",
+      androidSdk: 35,
+      carVer: "51.0.2",
+    },
+    now,
+  );
+  assert.equal(valid.ok, true);
+  assert.deepEqual(valid.data, {
+    id: "550e8400-e29b-41d4-a716-446655440000",
+    day: "2026-12-27",
+    ver: "2.3.0",
+    connMode: "easytier",
+    deviceBrand: "xiaomi",
+    androidSdk: 35,
+    carVer: "51.0.2",
+  });
+
+  // Unknown connMode & bad brand dropped; stale day normalized; sdk clamped
+  const sanitized = validateCompanionPingPayload(
+    {
+      id: "550e8400-e29b-41d4-a716-446655440000",
+      day: "2019-05-01",
+      ver: "2.3.0/bad!",
+      connMode: "bluetooth",
+      deviceBrand: "bad brand!",
+      androidSdk: 99,
+      carVer: "v51.0.0*",
+    },
+    now,
+  );
+  assert.equal(sanitized.ok, true);
+  assert.deepEqual(sanitized.data, {
+    id: "550e8400-e29b-41d4-a716-446655440000",
+    day: "2026-12-27",
+    ver: "2.3.0bad",
+    connMode: "",
+    deviceBrand: "",
+    androidSdk: 60,
+    carVer: "v51.0.0",
+  });
+
+  assert.equal(validateCompanionPingPayload({ id: "bad-id" }, now).ok, false);
+  assert.equal(validateCompanionPingPayload(null, now).ok, false);
+});
+
+test("POST /companion/ping is isolated from daily_pings and feeds /api/stats companion section", async () => {
+  const db = createMockDb();
+  const env = { DB: db, ADMIN_TOKEN: "test-example-admin-token" };
+  const ctx = makeCtx();
+  const carId = "123e4567-e89b-42d3-a456-426614174000";
+  const appId = "223e4567-e89b-42d3-a456-426614174000";
+
+  // Non-POST rejected
+  const getRes = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/companion/ping", { method: "GET" }),
+    env,
+    ctx,
+  );
+  assert.equal(getRes.status, 405);
+
+  // Car ping
+  const carPing = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/ping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: carId, ver: "51.0.0", dilinkGen: "dilink5" }),
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(carPing.status, 204);
+
+  // Companion ping (ignores IP/device id headers)
+  const r1 = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/companion/ping", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": "1.2.3.4",
+        "X-Device-Id": "should-ignore",
+      },
+      body: JSON.stringify({
+        id: appId,
+        ver: "2.3.0",
+        connMode: "lan",
+        deviceBrand: "huawei",
+        androidSdk: 34,
+      }),
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(r1.status, 204);
+
+  // Idempotent update on same day fills carVer without clobbering existing fields
+  const r2 = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/companion/ping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: appId,
+        carVer: "51.0.2",
+        connMode: "",
+      }),
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(r2.status, 204);
+  assert.equal(db._dailyPings.size, 1);
+  assert.equal(db._companionDailyPings.size, 1);
+  const stored = [...db._companionDailyPings.values()][0];
+  assert.equal(stored.ver, "2.3.0");
+  assert.equal(stored.conn_mode, "lan");
+  assert.equal(stored.device_brand, "huawei");
+  assert.equal(stored.android_sdk, 34);
+  assert.equal(stored.car_ver, "51.0.2");
+  assert.equal("ip" in stored, false);
+
+  // Invalid UUID / oversized payload
+  const badRes = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/companion/ping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "nope" }),
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(badRes.status, 400);
+
+  const bigRes = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/companion/ping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: appId, ver: "x".repeat(3000) }),
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(bigRes.status, 413);
+
+  // Verify /api/stats separates car vs companion cleanly
+  const statsRes = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/api/stats?days=7", {
+      headers: { Authorization: "Bearer test-example-admin-token" },
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(statsRes.status, 200);
+  const stats = await statsRes.json();
+  assert.equal(stats.kpis.todayDau, 1);
+  assert.equal(stats.kpis.totalUniqueInstalls, 1);
+  assert.ok(stats.companion);
+  assert.equal(stats.companion.kpis.todayDau, 1);
+  assert.equal(stats.companion.kpis.totalUniqueInstalls, 1);
+  assert.equal(stats.companion.dailyTrend.length, 7);
+  assert.equal(stats.companion.byVersion[0].key, "2.3.0");
+  assert.equal(stats.companion.byConnMode[0].label, "家庭 Wi-Fi 直连");
+  assert.equal(stats.companion.byDeviceBrand[0].key, "huawei");
+  assert.equal(stats.companion.byAndroidSdk[0].label, "Android 14 (API 34)");
+  assert.equal(stats.companion.byCarVersion[0].key, "51.0.2");
+
+  // Verify /stats HTML includes tab switcher & companion panel IDs
+  const html = renderDashboardHtml();
+  assert.ok(html.includes('id="tabCar"'));
+  assert.ok(html.includes('id="tabCompanion"'));
+  assert.ok(html.includes('id="panelCar"'));
+  assert.ok(html.includes('id="panelCompanion"'));
+  assert.ok(html.includes('id="ckToday"'));
+  assert.ok(html.includes('id="cTrendSvg"'));
+  assert.ok(html.includes('id="cListCarVer"'));
+});
+
+test("POST /logs/upload supports companion/companion-car daemons and control/app issue tags", async () => {
+  const db = createMockDb();
+  const env = { DB: db, ADMIN_TOKEN: "test-example-admin-token" };
+  const ctx = makeCtx();
+  const fakeZip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+
+  const up1 = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/logs/upload", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/zip",
+        "X-Overdrive-Kind": "bundle",
+        "X-Overdrive-Daemon": "companion-car",
+        "X-Overdrive-Version": "app-2.3.0 + car-51.0.2",
+        "X-Overdrive-Issue": "control",
+        "X-Overdrive-Sdk": "35",
+      },
+      body: fakeZip,
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(up1.status, 200);
+  const j1 = await up1.json();
+  assert.equal(j1.ok, true);
+  assert.equal(j1.daemon, "companion-car");
+
+  const up2 = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/logs/upload", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/zip",
+        "X-Overdrive-Kind": "bundle",
+        "X-Overdrive-Daemon": "companion",
+        "X-Overdrive-Version": "app-2.3.0",
+        "X-Overdrive-Issue": "app",
+        "X-Overdrive-Sdk": "34",
+      },
+      body: fakeZip,
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(up2.status, 200);
+  const j2 = await up2.json();
+  assert.equal(j2.ok, true);
+  assert.equal(j2.daemon, "companion");
+
+  const listRes = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/api/logs", {
+      headers: { Authorization: "Bearer test-example-admin-token" },
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(listRes.status, 200);
+  const { logs } = await listRes.json();
+  const byDaemon = new Map(logs.map((r) => [r.daemon, r]));
+  assert.equal(byDaemon.get("companion-car").issueLabel, "远程控车/车况");
+  assert.equal(byDaemon.get("companion-car").appVersion, "app-2.3.0 + car-51.0.2");
+  assert.equal(byDaemon.get("companion").issueLabel, "App 闪退/界面");
+
+  const logsHtml = renderLogsHtml();
+  assert.ok(logsHtml.includes("App+车机合包"));
+  assert.ok(logsHtml.includes("App 诊断包"));
+  assert.ok(logsHtml.includes("车机整包 ZIP"));
 });
