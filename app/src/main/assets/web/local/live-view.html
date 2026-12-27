@@ -63,6 +63,9 @@
                                          data-i18n-attr="aria-label:pip.select_camera">
                                         <span class="conn-dot"></span>
                                     </div>
+                                    <div class="camera-label-overlay" id="cameraLabelOverlay" style="display:none;">
+                                        <span id="currentCameraLabel" data-i18n="stream.front_camera">前视摄像头</span>
+                                    </div>
                                 </div>
                                 <div class="top-bar-right">
                                     <!-- The <select> stays the source of truth for the
@@ -137,42 +140,38 @@
                                             onclick="BYD.stream.retryCurrentView()"
                                             data-i18n="common.retry">重试</button>
                                 </div>
-                                <div class="camera-label-overlay" id="cameraLabelOverlay" style="display:none;">
-                                    <span id="currentCameraLabel" data-i18n="stream.front_camera">前视摄像头</span>
-                                </div>
+                            </div>
 
-                                <!-- Deterrent controls — manual horn + light triggers so the
-                                     camera view is an active security tool, not just a passive
-                                     monitor (see issue #118). Both route to cloud-only vehicle
-                                     commands (FINDCAR = horn+lights, FLASHLIGHT = lights only),
-                                     so the whole cluster stays display:none until the cloud
-                                     status probe below confirms the account is configured +
-                                     verified. Each fire is gated behind a themed confirm dialog
-                                     to prevent accidental activation. -->
-                                <div class="deterrent-controls" id="deterrentControls" style="display:none;"
-                                     role="group" data-i18n-attr="aria-label:liveview.deterrent_group_label"
-                                     aria-label="主动威慑控制">
-                                    <button type="button" class="deterrent-btn deterrent-horn" id="deterrentHornBtn"
-                                            onclick="BYD.stream.fireDeterrent('horn')"
-                                            data-i18n-attr="title:liveview.deterrent_horn;aria-label:liveview.deterrent_horn"
-                                            title="鸣笛" aria-label="鸣笛">
-                                        <!-- Lucide megaphone -->
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                            <path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>
-                                        </svg>
-                                        <span class="deterrent-label" data-i18n="liveview.deterrent_horn">鸣笛</span>
-                                    </button>
-                                    <button type="button" class="deterrent-btn deterrent-flash" id="deterrentFlashBtn"
-                                            onclick="BYD.stream.fireDeterrent('flash')"
-                                            data-i18n-attr="title:liveview.deterrent_flash;aria-label:liveview.deterrent_flash"
-                                            title="闪灯" aria-label="闪灯">
-                                        <!-- Lucide lightbulb -->
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                            <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>
-                                        </svg>
-                                        <span class="deterrent-label" data-i18n="liveview.deterrent_flash">闪灯</span>
-                                    </button>
-                                </div>
+                            <!-- Deterrent controls — manual horn + light triggers docked below
+                                 the video stage so they never occlude camera feeds in portrait,
+                                 landscape, or fullscreen (see issue #118). Both route to vehicle
+                                 commands (FINDCAR = horn+lights, FLASHLIGHT = lights only),
+                                 and stay display:none until the cloud status probe confirms the
+                                 account is configured + verified. Each fire is gated behind a
+                                 themed confirm dialog to prevent accidental activation. -->
+                            <div class="deterrent-controls" id="deterrentControls" style="display:none;"
+                                 role="group" data-i18n-attr="aria-label:liveview.deterrent_group_label"
+                                 aria-label="主动威慑控制">
+                                <button type="button" class="deterrent-btn deterrent-horn" id="deterrentHornBtn"
+                                        onclick="BYD.stream.fireDeterrent('horn')"
+                                        data-i18n-attr="title:liveview.deterrent_horn;aria-label:liveview.deterrent_horn"
+                                        title="鸣笛" aria-label="鸣笛">
+                                    <!-- Lucide megaphone -->
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>
+                                    </svg>
+                                    <span class="deterrent-label" data-i18n="liveview.deterrent_horn">鸣笛</span>
+                                </button>
+                                <button type="button" class="deterrent-btn deterrent-flash" id="deterrentFlashBtn"
+                                        onclick="BYD.stream.fireDeterrent('flash')"
+                                        data-i18n-attr="title:liveview.deterrent_flash;aria-label:liveview.deterrent_flash"
+                                        title="闪灯" aria-label="闪灯">
+                                    <!-- Lucide lightbulb -->
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>
+                                    </svg>
+                                    <span class="deterrent-label" data-i18n="liveview.deterrent_flash">闪灯</span>
+                                </button>
                             </div>
                             </div>
 
@@ -379,9 +378,11 @@
         .top-bar-left > * + *, .top-bar-right > * + * { margin-left: 10px; }
         [dir="rtl"] .top-bar-left > * + *,
         [dir="rtl"] .top-bar-right > * + * { margin-left: 0; margin-right: 10px; }
-        /* Top-aligned: the row's height comes from the quality menu opposite,
-           which would otherwise push the dot below its own left inset. */
-        .top-bar-left { min-width: 0; align-self: flex-start; }
+        /* Keep the left slot flexible and vertically centred so the camera
+           label pill sits beside the status dot and truncates cleanly before
+           reaching the quality menu. */
+        .top-bar-left { flex: 1 1 auto; min-width: 0; margin-right: 10px; }
+        [dir="rtl"] .top-bar-left { margin-right: 0; margin-left: 10px; }
         .top-bar-right { flex: 0 0 auto; }
 
         /* The dot carries no text, so its accessible name lives on aria-label
@@ -637,48 +638,54 @@
         @keyframes idleSpin { to { transform: rotate(360deg); } }
 
         .camera-label-overlay {
-            position: absolute;
-            top: 70px;
-            left: 50%;
-            transform: translateX(-50%);
-            padding: 8px 16px;
+            box-sizing: border-box;
+            min-width: 0;
+            max-width: 100%;
+            padding: 6px 12px;
             background: var(--lv-label-overlay-bg);
             border: 1px solid var(--lv-pill-border);
             border-radius: var(--radius-md);
-            font-size: 13px;
+            color: var(--lv-overlay-text);
+            font-size: 12px;
             font-weight: 600;
-            z-index: 10;
+            line-height: 1.2;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
-        /* Deterrent controls — bottom-right buttons layered over the video
-           stage. Anchored to the video-display-area (not the top bar) so they
-           sit within reach of the thumb over the live feed and never collide
-           with the connection pill / quality select up top or the camera label
-           overlay (top-centre). z-index 15 keeps them above the decoded video
-           (z 10) and idle state, below the top-bar chrome (z 20) so a
-           quality-select dropdown still overlays them.
+        /* Deterrent controls — docked bar below the video stage so horn and
+           flash stay one tap away without covering any camera quadrant or
+           single-camera frame in portrait, landscape, or fullscreen.
 
            Chrome-58 (BYD in-app WebView) notes:
              - No flex `gap` in this old engine; buttons are spaced with a
-               sibling margin instead.
-             - safe-bottom inset keeps the cluster clear of the gesture bar
-               in fullscreen / notched displays. */
+               sibling margin instead. */
         .deterrent-controls {
-            position: absolute;
-            right: 16px;
-            bottom: calc(16px + var(--safe-bottom, 0px));
+            flex: 0 0 auto;
             display: flex;
-            flex-direction: column;
-            align-items: stretch;
-            z-index: 15;
+            flex-direction: row;
+            align-items: center;
+            justify-content: flex-end;
+            padding: 8px 16px;
+            background: var(--lv-panel-bg);
+            border-top: 1px solid var(--lv-pill-border-soft);
         }
-        .deterrent-controls .deterrent-btn + .deterrent-btn { margin-top: 10px; }
+        .deterrent-controls .deterrent-btn + .deterrent-btn { margin-left: 10px; }
+        [dir="rtl"] .deterrent-controls .deterrent-btn + .deterrent-btn {
+            margin-left: 0;
+            margin-right: 10px;
+        }
 
-        /* In the browser the theme picker sits bottom-right, over both the
-           deterrent stack and the expand-map button. The app never mounts the
-           picker, so reserve room for it outside the WebView only. */
-        html:not(.is-app-webview) .deterrent-controls {
-            bottom: calc(76px + var(--safe-bottom, 0px));
+        /* In fullscreen browser mode the theme picker sits fixed bottom-right
+           over the camera stage; keep the docked controls clear of it. Outside
+           fullscreen the picker sits over the utility rail's expand-map button
+           instead, so reserve room there only. */
+        .seamless-camera-view.fullscreen .deterrent-controls {
+            padding-bottom: calc(8px + var(--safe-bottom, 0px));
+        }
+        html:not(.is-app-webview) .seamless-camera-view.fullscreen .deterrent-controls {
+            padding-right: 76px;
         }
         html:not(.is-app-webview) .location-expand-button {
             margin-right: 60px;
@@ -688,16 +695,16 @@
             margin-left: 60px;
         }
 
-        /* Same surface language as .btn-map-float, so the two floating clusters
+        /* Same surface language as .btn-map-float, so the action clusters
            on this page read as one control family. */
         .deterrent-btn {
             display: flex;
             align-items: center;
-            justify-content: flex-start;
+            justify-content: center;
             box-sizing: border-box;
-            width: 116px;
-            height: 40px;
-            padding: 0 12px;
+            min-width: 108px;
+            height: 36px;
+            padding: 0 14px;
             background: var(--surface-container);
             border: 1px solid var(--outline-variant);
             border-radius: var(--radius-md);
@@ -708,7 +715,8 @@
             transition: background 0.2s ease, border-color 0.2s ease;
             -webkit-tap-highlight-color: transparent;
         }
-        .deterrent-btn svg { width: 18px; height: 18px; margin-right: 8px; flex: 0 0 18px; }
+        .deterrent-btn svg { width: 17px; height: 17px; margin-right: 7px; flex: 0 0 17px; }
+        [dir="rtl"] .deterrent-btn svg { margin-right: 0; margin-left: 7px; }
         .deterrent-btn .deterrent-label { line-height: 1; white-space: nowrap; }
         .deterrent-btn:hover { background: var(--surface-container-high); }
         .deterrent-btn:focus-visible {
@@ -1264,7 +1272,9 @@
             .top-bar-left > * + *, .top-bar-right > * + * { margin-left: 6px; }
             [dir="rtl"] .top-bar-left > * + *,
             [dir="rtl"] .top-bar-right > * + * { margin-right: 6px; }
-            .top-bar-left { flex: 1 1 auto; }
+            .top-bar-left { flex: 1 1 auto; margin-right: 6px; }
+            [dir="rtl"] .top-bar-left { margin-right: 0; margin-left: 6px; }
+            .camera-label-overlay { padding: 5px 9px; font-size: 11px; }
             .quality-menu__trigger {
                 width: 124px;
                 min-width: 124px;
@@ -1290,12 +1300,14 @@
             .idle-icon { width: 48px; height: 48px; }
             .idle-icon svg { width: 24px; height: 24px; }
             .idle-text { font-size: 12px; }
-            /* Tighter deterrent buttons on phones so the pair doesn't crowd
-               the bottom-right of a small video stage. */
-            .deterrent-controls { right: 12px; bottom: calc(12px + var(--safe-bottom, 0px)); }
-            .deterrent-btn { width: 104px; height: 36px; padding: 0 10px; font-size: 12px; }
+            /* Docked equal-width deterrent buttons on phones for comfortable
+               thumb reach without covering the camera feed. */
+            .deterrent-controls { padding: 8px 12px; justify-content: center; }
+            .deterrent-btn { flex: 1 1 0; min-width: 0; max-width: 220px; height: 38px; padding: 0 12px; font-size: 13px; }
             .deterrent-btn svg { width: 16px; height: 16px; flex: 0 0 16px; margin-right: 6px; }
-            .deterrent-controls .deterrent-btn + .deterrent-btn { margin-top: 8px; }
+            [dir="rtl"] .deterrent-btn svg { margin-right: 0; margin-left: 6px; }
+            .deterrent-controls .deterrent-btn + .deterrent-btn { margin-left: 8px; }
+            [dir="rtl"] .deterrent-controls .deterrent-btn + .deterrent-btn { margin-left: 0; margin-right: 8px; }
 
             /* On narrow/portrait screens keep the same information
                architecture but stack the utility cards below the cameras. */
@@ -1390,6 +1402,15 @@
                 flex: 1 1 auto;
                 min-height: 0;
             }
+            #panelCameras .camera-top-bar {
+                position: relative;
+                flex: 0 0 auto;
+                background: var(--lv-panel-bg);
+                border-bottom: 1px solid var(--lv-pill-border-soft);
+            }
+            #panelCameras .video-display-area {
+                min-height: 0;
+            }
             #panelCameras .live-utility-rail {
                 flex: 0 0 calc(220px + var(--safe-bottom, 0px));
                 flex-direction: row;
@@ -1476,6 +1497,9 @@
                 margin: 6px 7px calc(7px + var(--safe-bottom, 0px));
                 font-size: 0;
             }
+            html:not(.is-app-webview) #panelCameras .location-expand-button {
+                margin-right: 63px;
+            }
             #panelCameras .location-expand-button svg {
                 width: 17px;
                 height: 17px;
@@ -1502,6 +1526,16 @@
         }
 
         @media (max-width: 768px) and (orientation: landscape) {
+            #panelCameras .deterrent-controls {
+                padding: 6px 12px;
+                justify-content: flex-end;
+            }
+            #panelCameras .deterrent-btn {
+                flex: 0 0 auto;
+                min-width: 96px;
+                height: 32px;
+                font-size: 12px;
+            }
             #panelCameras .live-utility-rail {
                 flex-direction: column;
                 min-width: 220px;

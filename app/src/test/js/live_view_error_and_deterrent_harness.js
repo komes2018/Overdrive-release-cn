@@ -121,6 +121,36 @@ assert(stageClasses.has('hidden'));
 assert(liveViewHtml.includes('id="videoIdleRetryBtn"'), 'Missing retry button in live-view.html');
 assert(liveViewHtml.includes('BYD.stream.retryCurrentView()'), 'Retry button not wired');
 
+// Camera label pill and deterrent controls must live outside #videoDisplayArea
+// so they never occlude camera feeds in portrait, landscape, or fullscreen.
+const topBarIdx = liveViewHtml.indexOf('class="camera-top-bar"');
+const labelOverlayIdx = liveViewHtml.indexOf('id="cameraLabelOverlay"');
+const videoAreaIdx = liveViewHtml.indexOf('id="videoDisplayArea"');
+const deterrentIdx = liveViewHtml.indexOf('id="deterrentControls"');
+const utilityRailIdx = liveViewHtml.indexOf('id="liveUtilityRail"');
+assert(
+  topBarIdx > 0 && labelOverlayIdx > topBarIdx && labelOverlayIdx < videoAreaIdx,
+  'cameraLabelOverlay must sit inside camera-top-bar, outside videoDisplayArea'
+);
+assert(
+  videoAreaIdx > 0 && deterrentIdx > videoAreaIdx && deterrentIdx < utilityRailIdx,
+  'deterrentControls must sit docked below videoDisplayArea'
+);
+const labelRuleStart = liveViewHtml.indexOf('.camera-label-overlay {');
+const labelRule = liveViewHtml.slice(labelRuleStart, liveViewHtml.indexOf('}', labelRuleStart) + 1);
+assert(!labelRule.includes('position: absolute') && !labelRule.includes('top: 70px'), 'camera-label-overlay must not float over video at top: 70px');
+const deterrentRuleStart = liveViewHtml.indexOf('.deterrent-controls {');
+const deterrentRule = liveViewHtml.slice(deterrentRuleStart, liveViewHtml.indexOf('}', deterrentRuleStart) + 1);
+assert(!deterrentRule.includes('position: absolute'), 'deterrent-controls must not float over video');
+assert(
+  liveViewHtml.includes('html:not(.is-app-webview) #panelCameras .location-expand-button'),
+  'Portrait expand-map button must keep clearance for the floating theme picker'
+);
+assert(
+  liveViewHtml.includes('html:not(.is-app-webview) .seamless-camera-view.fullscreen .deterrent-controls'),
+  'Fullscreen browser deterrent bar must keep clearance for the floating theme picker'
+);
+
 // Preview button in surveillance.html must sit outside hidden #screenDeterrentPreview.
 const previewIdx = survHtml.indexOf('id="screenDeterrentPreview"');
 const testRowIdx = survHtml.indexOf('id="screenDeterrentTestRow"');
