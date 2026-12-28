@@ -3054,7 +3054,8 @@ public class BydDataCollector {
         try {
             Object v = BydDeviceHelper.callGetter(bodyworkDevice, "getPowerLevel");
             if (v instanceof Number) {
-                int level = ((Number) v).intValue();
+                int raw = ((Number) v).intValue();
+                int level = com.overdrive.app.power.IgnitionBroadcastOverride.correct(raw);
                 if (level >= 0 && level <= 3) return level;
             }
         } catch (Throwable t) {

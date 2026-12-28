@@ -96,6 +96,27 @@ public final class WeComApiHandler {
         HttpResponse.sendJson(out, resp.toString());
     }
 
+    private static boolean isAllowedWebhookUrl(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return false;
+        try {
+            java.net.URI uri = java.net.URI.create(raw.trim());
+            String scheme = uri.getScheme();
+            if (scheme == null || (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))) {
+                return false;
+            }
+            if (uri.getRawUserInfo() != null) return false;
+            String host = uri.getHost();
+            if (host == null || host.trim().isEmpty()) return false;
+            String lower = host.trim().toLowerCase(java.util.Locale.US);
+            return !("localhost".equals(lower) || lower.endsWith(".localhost")
+                    || "0.0.0.0".equals(lower) || "::".equals(lower) || "[::]".equals(lower)
+                    || "::1".equals(lower) || "[::1]".equals(lower)
+                    || lower.startsWith("127."));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static void handlePost(OutputStream out, String body) throws Exception {
         JSONObject resp = new JSONObject();
         try {
@@ -105,6 +126,12 @@ public final class WeComApiHandler {
             if (req.has("enabled")) values.put("enabled", req.getBoolean("enabled"));
             if (req.has("url")) {
                 String newUrl = req.getString("url").trim();
+                if (!newUrl.isEmpty() && !isAllowedWebhookUrl(newUrl)) {
+                    resp.put("success", false);
+                    resp.put("error", "Webhook 地址必须是有效的 http/https 外部地址");
+                    HttpResponse.sendJson(out, 400, resp.toString());
+                    return;
+                }
                 values.put("url", newUrl);
                 WeComSink.persistWebhookUrl(newUrl);
             }
@@ -156,6 +183,12 @@ public final class WeComApiHandler {
                 resp.put("success", false);
                 resp.put("error", "未配置 Webhook 地址");
                 HttpResponse.sendJson(out, resp.toString());
+                return;
+            }
+            if (!isAllowedWebhookUrl(targetUrl)) {
+                resp.put("success", false);
+                resp.put("error", "Webhook 地址必须是有效的 http/https 外部地址");
+                HttpResponse.sendJson(out, 400, resp.toString());
                 return;
             }
 

@@ -332,6 +332,7 @@ public class UpdateDialog {
                 progressAnimator.cancel();
                 progressAnimator = null;
             }
+            progressBar.setIndeterminate(false);
             progressBar.setProgress(0);
             dialog.setCancelable(true);
             dialog.setButton(AlertDialog.BUTTON_POSITIVE, context.getString(android.R.string.ok), (d, w) -> d.dismiss());

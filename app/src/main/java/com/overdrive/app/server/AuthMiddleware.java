@@ -224,6 +224,7 @@ public class AuthMiddleware {
                 || p.startsWith("/api/bydcloud/")
                 || p.startsWith("/api/settings/token")
                 || p.startsWith("/api/config/export")
+                || p.startsWith("/api/communicate/")
                 || p.startsWith("/ws/communicate")
                 || p.startsWith("/ws/cabin-audio");
     }

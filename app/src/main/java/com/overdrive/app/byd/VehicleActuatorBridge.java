@@ -57,6 +57,7 @@ public final class VehicleActuatorBridge {
     private static final ThreadLocal<com.overdrive.app.remoteaccess.DiLink5ProximityCommandGuard.Scope>
             PROXIMITY_COMMAND_SCOPE = new ThreadLocal<>();
     private static final ThreadLocal<String> LAST_DILINK5_LOCK_OUTCOME = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> LAST_DILINK5_BLOCKED = new ThreadLocal<>();
     private static final EnergyGenerationGate ENERGY_GENERATIONS = new EnergyGenerationGate();
     private static final long ENERGY_LAUNCH_TIMEOUT_MS = 1500L;
     private static final long ENERGY_STANDALONE_TIMEOUT_MS = 6000L;
@@ -191,11 +192,18 @@ public final class VehicleActuatorBridge {
         }
     }
 
+    public static boolean takeLastDiLink5Blocked() {
+        Boolean blocked = LAST_DILINK5_BLOCKED.get();
+        LAST_DILINK5_BLOCKED.remove();
+        return Boolean.TRUE.equals(blocked);
+    }
+
     public static boolean dispatchDiLink5Command(
             android.content.Context context,
             com.overdrive.app.byd.routing.VehicleCommandRouter.VehicleCommand command) {
         if (command == null) return false;
         LAST_DILINK5_LOCK_OUTCOME.remove();
+        LAST_DILINK5_BLOCKED.remove();
         android.content.Intent intent = newDiLink5BridgeIntent(DILINK5_VEHICLE_COMMAND);
         intent.putExtra(DILINK5_VEHICLE_COMMAND, command);
         com.overdrive.app.remoteaccess.DiLink5ProximityCommandGuard.Scope proximity =
@@ -212,6 +220,9 @@ public final class VehicleActuatorBridge {
         }
         android.os.Bundle result = dispatchDiLink5Request(context, intent);
         if (result != null) {
+            if (result.getBoolean("blocked", false)) {
+                LAST_DILINK5_BLOCKED.set(Boolean.TRUE);
+            }
             applyDiLink5CommandResult(
                     command,
                     result.getInt(

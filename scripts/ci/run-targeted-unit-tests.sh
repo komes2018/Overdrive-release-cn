@@ -217,8 +217,14 @@ TESTS=(
   --tests "com.overdrive.app.parking.ParkingControllerLifecycleTest"
   --tests "com.overdrive.app.ui.vehicle.VehicleArtCoverageTest"
   --tests "com.overdrive.app.byd.cloud.CloudCapabilitiesTest"
+  --tests "com.overdrive.app.byd.cloud.CloudCommandConfirmationContractTest"
+  --tests "com.overdrive.app.byd.routing.DrivingSafetyGuardTest"
   --tests "com.overdrive.app.byd.routing.VehicleCommandMotionSafetyTest"
   --tests "com.overdrive.app.server.VehiclePowerConfirmationTest"
+  --tests "com.overdrive.app.server.FullscreenScreenShoutContractTest"
+  --tests "com.overdrive.app.updater.UpdateDownloadMetricsTest"
+  --tests "com.overdrive.app.communication.RemoteCommunicationAvailabilityTest"
+  --tests "com.overdrive.app.communication.RemoteCommunicationPolicyTest"
 )
 
 if [ "$#" -eq 0 ]; then

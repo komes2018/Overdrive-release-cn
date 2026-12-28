@@ -1328,7 +1328,16 @@ public final class BydCloudClient {
         }
 
         BydCloudSession s = ensureSession();
+        if (config.isChinaRegion()) {
+            remoteAwake(vin);
+            if (Thread.currentThread().isInterrupted()) {
+                throw new IOException("remote command cancelled");
+            }
+        }
         long nowMs = System.currentTimeMillis();
+        String clientRequestSerial = config.isChinaRegion()
+                ? String.valueOf(nowMs % 100000000L)
+                : null;
 
         // Build remote control request
         JSONObject inner = buildInner(nowMs);
@@ -1339,7 +1348,7 @@ public final class BydCloudClient {
             if (config.isChinaRegion()) {
                 inner.put("autoType", "1");
                 inner.put("asyncControl", "0");
-                inner.put("requestSerial", String.valueOf(nowMs % 100000));
+                inner.put("requestSerial", clientRequestSerial);
                 inner.put("source", "app");
                 inner.put("tboxVersion", "3");
                 inner.put("controlParamsMap", extraParams != null ? extraParams.toString() : "{}");
@@ -1369,9 +1378,6 @@ public final class BydCloudClient {
         if (Thread.currentThread().isInterrupted()) {
             throw new IOException("remote command cancelled");
         }
-        if (config.isChinaRegion()) {
-            remoteAwake(vin);
-        }
         String endpoint = config.isChinaRegion() ? "/control/rc/remoteControl" : "/control/remoteControl";
         JSONObject response = transport.postSecure(endpoint, env.outer);
         if (Thread.currentThread().isInterrupted()) {
@@ -1392,11 +1398,13 @@ public final class BydCloudClient {
         String respondData = response.optString("respondData", "");
         String requestSerial = null;
         JSONObject triggerResult = null;
+        boolean decryptFailed = false;
         if (!respondData.isEmpty() && !"null".equalsIgnoreCase(respondData)) {
             try {
                 triggerResult = BydCloudTransport.decryptRespondData(respondData, env.contentKey);
                 requestSerial = triggerResult.optString("requestSerial", null);
             } catch (Exception e) {
+                decryptFailed = true;
                 logger.debug("Could not parse remoteControl respondData: " + e.getMessage());
             }
         }
@@ -1406,10 +1414,15 @@ public final class BydCloudClient {
             if (triggerState != 0) {
                 return new CloudCommandResult(triggerState == 1, "0", "");
             }
+            if ((requestSerial == null || requestSerial.isEmpty())
+                    && !decryptFailed && config.isChinaRegion()) {
+                requestSerial = clientRequestSerial;
+            }
             if (requestSerial == null || requestSerial.isEmpty()) {
-                logger.info("Remote command " + commandType
-                        + " acknowledged by cloud (code 0, no requestSerial)");
-                return new CloudCommandResult(true, "0", "");
+                logger.warn("Remote command " + commandType
+                        + " returned code 0 without verifiable requestSerial");
+                return new CloudCommandResult(
+                        false, "0", "missing requestSerial for terminal confirmation");
             }
             boolean ok = pollRemoteControlResult(vin, requestSerial, commandType, s);
             return new CloudCommandResult(ok, "0", "");

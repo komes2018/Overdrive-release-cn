@@ -151,16 +151,9 @@ public class DeterrentActivity extends Activity {
     @Override
     protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
-        // Re-launched by the daemon during sustained motion. The deadline poll already keeps us
-        // up, so there is nothing to restart — but re-anchor the ABSOLUTE_MAX_MS bound so it
-        // means "60s per deterrent", not "60s per Activity instance". Without this a surviving
-        // instance carried its elapsed time into the next fire and self-finished seconds in,
-        // dropping touch capture while the daemon's layer stayed up (screen covered, taps
-        // passing through). This does not weaken the ceiling: it guards a stuck deadline with a
-        // dead/wedged daemon, and a dead daemon issues no re-launch, so nothing re-anchors.
-        // createdAtElapsedMs is deliberately NOT touched — the startup grace window must stay closed
-        // (publishGate has already written a real deadline by now). Main thread, same as the
-        // poll, so no race.
+        // Re-launched by the daemon during sustained motion or ACC-off shout hot-update.
+        // Re-anchor the ABSOLUTE_MAX_MS bound so it means "duration per session", not
+        // "per Activity instance". createdAtElapsedMs is deliberately NOT touched.
         deterrentStartedAtElapsedMs = SystemClock.elapsedRealtime();
         if (teardownFinishScheduled) {
             teardownFinishScheduled = false;
@@ -168,11 +161,25 @@ public class DeterrentActivity extends Activity {
             mainHandler.postDelayed(deadlinePoll, POLL_INTERVAL_MS);
         }
         dismissRequested = false;
-        authenticatedInputCaptureSeen = false;
         setIntent(intent);
-        inputCaptureToken = inputToken(intent);
+        String newToken = inputToken(intent);
+        boolean reuseActiveSocket;
+        synchronized (inputCaptureLock) {
+            reuseActiveSocket = newToken != null
+                    && !newToken.isEmpty()
+                    && newToken.equals(inputCaptureToken)
+                    && authenticatedInputCaptureSeen
+                    && inputCaptureSocket != null
+                    && !inputCaptureSocket.isClosed();
+        }
         previewLaunch = isPreviewIntent(intent);
         activeMaxDurationMs = maxDurationMs(intent);
+        if (reuseActiveSocket) {
+            // Preserve the live authenticated IPC socket so hot-updates don't trigger EOF teardown.
+            return;
+        }
+        authenticatedInputCaptureSeen = false;
+        inputCaptureToken = newToken;
         if (inputWindowFocused) restartInputCapture();
     }
 

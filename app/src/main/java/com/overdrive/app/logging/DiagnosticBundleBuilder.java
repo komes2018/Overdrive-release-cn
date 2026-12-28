@@ -49,7 +49,7 @@ public final class DiagnosticBundleBuilder {
             "camera", "accsentry", "sentry"));
 
     private static final Set<String> ALLOWED_ISSUE_TAGS = new HashSet<>(Arrays.asList(
-            "sentry", "camera", "liveview", "tunnel", "charging", "other"));
+            "sentry", "camera", "liveview", "tunnel", "charging", "control", "app", "other"));
 
     private static final String[] CAMERA_KEYS = {
             "cameraMode", "probedCameraId", "manualOverride", "cameraProfile",

@@ -2319,6 +2319,10 @@ public final class VehicleCommandRouter {
             if (cr.outcome == CloudOutcomeKind.RATE_LIMITED) {
                 return CommandResult.rateLimited(msg("rate_limited"), elapsed);
             }
+            if (cr.outcome == CloudOutcomeKind.UNSUPPORTED && !cmd.hasSdkPath()) {
+                return CommandResult.notSupported(
+                        cr.message != null && !cr.message.isEmpty() ? cr.message : msg("not_supported"));
+            }
             // Cloud failed (timeout, HTTP, controlState=2). Try SDK.
             if (cmd.hasSdkPath()) {
                 SdkLeg leg = invokeSdk(cmd);
@@ -2770,8 +2774,21 @@ public final class VehicleCommandRouter {
         if (checkDrivingSafety(cmd) != null) {
             return new SdkLeg(false, null, true);
         }
+        com.overdrive.app.byd.RemoteKeyControl.takeLastAbort();
+        com.overdrive.app.byd.VehicleActuatorBridge.takeLastDiLink5Blocked();
         try {
-            return new SdkLeg(executeSdkCommand(cmd), null);
+            boolean ok = executeSdkCommand(cmd);
+            if (!ok) {
+                com.overdrive.app.byd.LocalActuationAbort abort =
+                        com.overdrive.app.byd.RemoteKeyControl.takeLastAbort();
+                boolean bridgeBlocked =
+                        com.overdrive.app.byd.VehicleActuatorBridge.takeLastDiLink5Blocked();
+                if (bridgeBlocked || (abort != null
+                        && abort.kind == com.overdrive.app.byd.LocalActuationAbort.Kind.BLOCKED_DRIVING)) {
+                    return new SdkLeg(false, null, true);
+                }
+            }
+            return new SdkLeg(ok, null);
         } catch (Exception e) {
             logger.warn("SDK exec for " + cmd.name() + " threw: " + e.getMessage());
             return new SdkLeg(false, e);

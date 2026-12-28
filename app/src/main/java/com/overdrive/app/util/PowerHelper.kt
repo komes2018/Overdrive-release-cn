@@ -233,24 +233,8 @@ object PowerHelper {
     }
     
     private fun tryAccModeKeepalive(): Boolean {
-        return try {
-            val sm = Class.forName("android.os.ServiceManager")
-            val getService = sm.getMethod("getService", String::class.java)
-            val binder = getService.invoke(null, "accmodemanager") as? IBinder ?: return false
-            
-            val data = Parcel.obtain()
-            val reply = Parcel.obtain()
-            try {
-                data.writeInterfaceToken("android.os.IAccModeManager")
-                binder.transact(4, data, reply, 0)
-                true
-            } finally {
-                data.recycle()
-                reply.recycle()
-            }
-        } catch (e: Exception) {
-            false
-        }
+        // Removed unsafe raw binder.transact(4) against IAccModeManager; TX codes vary by firmware.
+        return false
     }
     
     /**

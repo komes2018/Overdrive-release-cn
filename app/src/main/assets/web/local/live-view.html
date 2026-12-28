@@ -690,7 +690,7 @@
         html:not(.is-app-webview) .location-expand-button {
             margin-right: 60px;
         }
-        [dir="rtl"] html:not(.is-app-webview) .location-expand-button {
+        html[dir="rtl"]:not(.is-app-webview) .location-expand-button {
             margin-right: 0;
             margin-left: 60px;
         }
@@ -1530,6 +1530,13 @@
                 padding: 6px 12px;
                 justify-content: flex-end;
             }
+            html:not(.is-app-webview) #panelCameras .seamless-camera-view.fullscreen .deterrent-controls {
+                padding-right: 76px;
+                padding-bottom: calc(8px + var(--safe-bottom, 0px));
+            }
+            .seamless-camera-view.fullscreen .deterrent-controls {
+                padding-bottom: calc(8px + var(--safe-bottom, 0px));
+            }
             #panelCameras .deterrent-btn {
                 flex: 0 0 auto;
                 min-width: 96px;
@@ -1558,7 +1565,7 @@
     <script src="../shared/auth.js"></script>
     <script src="../shared/pwa-init.js?v=index1"></script>
     <script src="../shared/core.js?v=20"></script>
-    <script src="../shared/update-flow.js"></script>
+    <script src="../shared/update-flow.js?v=2"></script>
     <script src="../shared/cabin-audio.js?v=1"></script>
     <script src="../shared/stream.js?v=index8"></script>
     <script src="../shared/map.js?v=7"></script>

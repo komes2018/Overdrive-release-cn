@@ -355,13 +355,23 @@ public class VehicleActuatorService extends Service {
                 return bridgeFailure("vehicle request expired before actuation");
             }
             final String guard = safetyGuard;
-            result.putBoolean("success", VehicleActuatorBridge.runDiLink5Request(
+            final boolean[] blockedByGuard = {false};
+            boolean ok = VehicleActuatorBridge.runDiLink5Request(
                     diLink5BridgeDeadline(request),
                     diLink5BridgeModeGeneration(request),
                     diLink5BridgeAccAuthoritative(request),
                     diLink5BridgeAccOn(request),
-                    () -> (guard == null || !DrivingSafetyGuard.isActionBlocked(guard))
-                            && command.executeViaSdk(collector)));
+                    () -> {
+                        if (guard != null && DrivingSafetyGuard.isActionBlocked(guard)) {
+                            blockedByGuard[0] = true;
+                            return false;
+                        }
+                        return command.executeViaSdk(collector);
+                    });
+            result.putBoolean("success", ok);
+            if (blockedByGuard[0]) {
+                result.putBoolean("blocked", true);
+            }
             if (command instanceof VehicleCommandRouter.ClimateStepTempCommand) {
                 result.putInt(
                         VehicleActuatorBridge.DILINK5_RESULT_SETPOINT,

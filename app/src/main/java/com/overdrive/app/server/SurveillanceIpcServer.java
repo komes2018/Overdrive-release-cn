@@ -2625,25 +2625,25 @@ public class SurveillanceIpcServer implements Runnable {
                         // writeInstallProgress is a full-file JSON rewrite.
                         // Throttle to ≥2% steps or 500ms cadence so disk
                         // write latency doesn't cap download throughput.
-                        long now = System.currentTimeMillis();
-                        boolean atEdge = dlLastAt == 0L
+                        long nowNanos = System.nanoTime();
+                        boolean atEdge = dlLastAtNanos == 0L
                                 || percent >= 99
                                 || (percent >= 0 && dlLastPct < 0)
                                 || (percent < 0 && dlLastPct >= 0)
                                 || (percent >= 0 && dlLastPct >= 0 && percent < dlLastPct);
                         boolean stepEnough = percent >= 0 && dlLastPct >= 0
                                 && (percent - dlLastPct) >= 2;
-                        boolean timeEnough = (now - dlLastAt) >= 500L;
+                        boolean timeEnough = (nowNanos - dlLastAtNanos) >= 500_000_000L;
                         if (!(atEdge || stepEnough || timeEnough)) return;
                         dlLastPct = percent;
-                        dlLastAt = now;
+                        dlLastAtNanos = nowNanos;
                         writeInstallProgress("downloading", percent,
                                 percent < 0 ? "Downloading…" : "Downloading " + percent + "%",
                                 null, dlLastBytes, dlTotalBytes,
                                 Math.max(0L, speedBytesPerSec));
                     }
                     private int dlLastPct = -1;
-                    private long dlLastAt = 0L;
+                    private long dlLastAtNanos = 0L;
                     private long dlLastBytes = 0L;
                     private long dlTotalBytes = initialTotalBytes;
                     @Override public void onSuccess() {

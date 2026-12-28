@@ -2450,6 +2450,9 @@ var VC = {
                                     on
                                         ? 'The vehicle did not accept the power-on command'
                                         : 'The vehicle did not accept the power-off command'));
+                            if (!on && !result.success) {
+                                self.offerCloudRemedyOnFailure(result);
+                            }
                         });
                 });
             });
@@ -7042,13 +7045,19 @@ var VC = {
     // ==================== API HELPERS ====================
 
     apiPost: function(url, body) {
-        return fetch(url, {
+        var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        var timer = controller ? setTimeout(function() { controller.abort(); }, 70000) : null;
+        var opts = {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: body ? JSON.stringify(body) : '{}'
-        }).then(function(resp) {
+        };
+        if (controller) opts.signal = controller.signal;
+        return fetch(url, opts).then(function(resp) {
+            if (timer) clearTimeout(timer);
             return resp.json();
         }).catch(function(e) {
+            if (timer) clearTimeout(timer);
             return { success: false, error: BYD.i18n.t('vehicle.network_error_msg', {message: e.message}) };
         });
     },
@@ -7071,9 +7080,9 @@ var VC = {
         if (!result) return;
         var msg = result.message || (result.success ? fallbackOk : (result.error || fallbackErr));
         if (!msg) msg = result.success ? (fallbackOk || '') : (fallbackErr || '');
-        if (result.success) {
+        if (result.success && !result.confirmation) {
             var badge = this.pathLabel(result.path);
-            if (badge) msg = msg + ' · ' + badge;
+            if (badge && msg.indexOf(badge) === -1) msg = msg + ' · ' + badge;
         }
         var type;
         if (result.success) type = 'success';

@@ -133,9 +133,21 @@ public final class RemoteCommunicationApiHandler {
         String activeFullscreenMsg = overlayFullscreen
                 ? MessageOverlayController.getActiveFullscreenMessage()
                 : (daemonFullscreen ? ScreenDeterrent.getActiveRemoteMessageIfInitialized() : "");
+        String activeFullscreenSeverity = overlayFullscreen
+                ? MessageOverlayController.getActiveFullscreenSeverity()
+                : (daemonFullscreen ? ScreenDeterrent.getActiveRemoteSeverityIfInitialized() : "");
+        int activeFullscreenRemainingSec = overlayFullscreen
+                ? MessageOverlayController.getActiveFullscreenRemainingSec()
+                : (daemonFullscreen ? ScreenDeterrent.getActiveRemoteRemainingSecIfInitialized() : 0);
+        String activeFullscreenSurface = overlayFullscreen
+                ? "overlay"
+                : (daemonFullscreen ? "surface_control" : "");
         response.put("fullscreenMessageReady", fullscreenReady);
         response.put("activeFullscreen", overlayFullscreen || daemonFullscreen);
         response.put("activeFullscreenMessage", activeFullscreenMsg);
+        response.put("activeFullscreenSeverity", activeFullscreenSeverity);
+        response.put("activeFullscreenRemainingSec", activeFullscreenRemainingSec);
+        response.put("activeFullscreenSurface", activeFullscreenSurface);
         response.put("overlayPermission",
                 overlay == null ? JSONObject.NULL : overlay);
         response.put("settingsPath",
@@ -251,7 +263,8 @@ public final class RemoteCommunicationApiHandler {
             return;
         }
 
-        String message = request.optString("message", "");
+        String message = RemoteCommunicationPolicy.sanitizeMessage(request.optString("message", ""));
+        String title = RemoteCommunicationPolicy.sanitizeTitle(request.optString("title", ""));
         String validation = RemoteCommunicationPolicy.validateMessage(message);
         if (validation != null) {
             sendFailure(out, 400, validation);
@@ -276,10 +289,12 @@ public final class RemoteCommunicationApiHandler {
             int normTimeout = RemoteCommunicationPolicy.normalizeFullscreenTimeoutSec(
                     requestedTimeoutSec, hasTimeoutSec, duration);
             if (carOff) {
-                MessageOverlayController.dismiss();
+                if (MessageOverlayController.isFullscreenActive()) {
+                    MessageOverlayController.dismiss();
+                }
                 ScreenDeterrent.RemoteMessageResult sr =
                         ScreenDeterrent.getInstance().showRemoteMessage(
-                                request.optString("title", ""),
+                                title,
                                 message,
                                 severity,
                                 normTimeout);
@@ -297,14 +312,15 @@ public final class RemoteCommunicationApiHandler {
                 return;
             }
 
-            boolean parked = VehicleCommunicationSafety.isParked();
+            boolean parked = VehicleCommunicationSafety.isParked()
+                    && !com.overdrive.app.byd.routing.DrivingSafetyGuard.isMovementBlocked();
             String renderedKind =
                     RemoteCommunicationPolicy.effectiveKind(requestedKind, parked);
             if (RemoteCommunicationPolicy.KIND_FULLSCREEN.equals(renderedKind)) {
                 ScreenDeterrent.cancelRemoteMessageIfInitialized();
                 MessageOverlayController.DisplayResult result =
                         MessageOverlayController.showFullscreenAcknowledged(
-                                request.optString("title", ""),
+                                title,
                                 message,
                                 severity,
                                 normTimeout);

@@ -1090,6 +1090,10 @@ public class HttpServer {
         // Destructive system action: exact route only. The handler independently requires
         // Park and a persisted reboot-loop guard before it starts the reboot command.
         if (clean.equals("/api/system/ivi-reboot")) return true;
+        // Vehicle power transitions are never permitted from auth-free automations.
+        if (clean.equals("/api/vehicle/power-on") || clean.equals("/api/vehicle/power-off")) {
+            return false;
+        }
         if (clean.startsWith("/api/surveillance/")) {
             return clean.equals("/api/surveillance/enable")
                     || clean.equals("/api/surveillance/disable")
@@ -1805,9 +1809,21 @@ public class HttpServer {
 
         appendOverlayStatus(status);
 
-        // GPS location
+        // GPS location (enriched with CAN wheel speed so mobile safety checks work without GPS fix)
         com.overdrive.app.monitor.GpsMonitor gps = com.overdrive.app.monitor.GpsMonitor.getInstance();
-        status.put("gps", gps.getLocationJson());
+        JSONObject gpsJson = gps.getLocationJson();
+        if (gpsJson != null) {
+            try {
+                com.overdrive.app.byd.BydVehicleData vd =
+                        com.overdrive.app.byd.BydDataCollector.getInstance().getData();
+                if (vd != null && !Double.isNaN(vd.speedKmh)) {
+                    gpsJson.put("canSpeedKmh", vd.speedKmh);
+                }
+            } catch (Throwable ignored) {
+                // Best-effort CAN speed enrichment.
+            }
+        }
+        status.put("gps", gpsJson);
         
         // Network info (WiFi SSID + IP or Mobile Data)
         status.put("network", com.overdrive.app.monitor.NetworkMonitor.getNetworkInfo());

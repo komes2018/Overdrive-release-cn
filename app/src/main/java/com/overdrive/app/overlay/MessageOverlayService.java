@@ -95,7 +95,12 @@ public final class MessageOverlayService extends Service {
         createNotificationChannel();
         startMessageForeground();
         try {
-            registerReceiver(dismissReceiver, new android.content.IntentFilter(ACTION_DISMISS));
+            android.content.IntentFilter filter = new android.content.IntentFilter(ACTION_DISMISS);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(dismissReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(dismissReceiver, filter);
+            }
             dismissReceiverRegistered = true;
         } catch (Throwable t) {
             logger.warn("Dismiss receiver register failed: " + t.getMessage());
@@ -259,6 +264,8 @@ public final class MessageOverlayService extends Service {
 
         FrameLayout root = new FrameLayout(ctx);
         root.setBackgroundColor(palette.bgColor);
+        // Tap anywhere on the backdrop as a fallback exit if DiLink's bottom dock covers btnClose.
+        root.setOnClickListener(v -> dismissAndStop());
 
         LinearLayout frame = new LinearLayout(ctx);
         frame.setOrientation(LinearLayout.VERTICAL);
@@ -268,15 +275,45 @@ public final class MessageOverlayService extends Service {
         frameBg.setCornerRadius(dp(ctx, 22));
         frameBg.setStroke(dp(ctx, 8), palette.borderColor);
         frame.setBackground(frameBg);
-        int padH = dp(ctx, 28);
-        int padV = dp(ctx, 22);
-        frame.setPadding(padH, padV, padH, padV);
+        final int padH = dp(ctx, 28);
+        final int padTop = dp(ctx, 22);
+        final int safeBottomBase = dp(ctx, 92);
+        frame.setPadding(padH, padTop, padH, safeBottomBase);
+        frame.setOnApplyWindowInsetsListener((v, insets) -> {
+            int insetBottom = insets.getSystemWindowInsetBottom();
+            int insetTop = insets.getSystemWindowInsetTop();
+            int appliedBottom = Math.max(dp(ctx, 24), insetBottom + dp(ctx, 18));
+            int appliedTop = Math.max(padTop, insetTop + dp(ctx, 12));
+            v.setPadding(padH, appliedTop, padH, Math.max(appliedBottom, insetBottom == 0 ? safeBottomBase : appliedBottom));
+            return insets;
+        });
 
         FrameLayout.LayoutParams frameLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         int inset = dp(ctx, 14);
         frameLp.setMargins(inset, inset, inset, inset);
         root.addView(frame, frameLp);
+
+        // Top-right fallback close button, clear of BYD DiLink's persistent bottom dock.
+        Button btnTopClose = new Button(ctx);
+        btnTopClose.setText("✕");
+        btnTopClose.setAllCaps(false);
+        btnTopClose.setTextColor(palette.badgeTextColor);
+        btnTopClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        btnTopClose.setTypeface(Typeface.DEFAULT_BOLD);
+        btnTopClose.setMinWidth(dp(ctx, 48));
+        btnTopClose.setMinHeight(dp(ctx, 48));
+        btnTopClose.setPadding(0, 0, 0, 0);
+        GradientDrawable topCloseBg = new GradientDrawable();
+        topCloseBg.setColor(palette.badgeBgColor);
+        topCloseBg.setCornerRadius(dp(ctx, 24));
+        btnTopClose.setBackground(topCloseBg);
+        btnTopClose.setOnClickListener(v -> dismissAndStop());
+        FrameLayout.LayoutParams topCloseLp = new FrameLayout.LayoutParams(
+                dp(ctx, 48), dp(ctx, 48), Gravity.TOP | Gravity.END);
+        topCloseLp.topMargin = dp(ctx, 26);
+        topCloseLp.rightMargin = dp(ctx, 26);
+        root.addView(btnTopClose, topCloseLp);
 
         // Top badge pill with pulsing dot.
         LinearLayout pill = new LinearLayout(ctx);
@@ -350,12 +387,13 @@ public final class MessageOverlayService extends Service {
             int availW = Math.max(1, w - hostPadH);
             int availH = Math.max(1, h - hostPadV);
             float minAxis = Math.min(availW, availH);
-            float minPx = Math.max(dp(ctx, 24), minAxis * 0.04f);
+            float minPx = Math.max(dp(ctx, 14), minAxis * 0.025f);
             float maxPx = Math.min(dp(ctx, 220), minAxis * 0.42f);
             TextPaint paintCopy = new TextPaint(tvMessage.getPaint());
-            float bestPx = FullscreenMessageStyle.computeBestTextSizePx(
+            final float bestPx = FullscreenMessageStyle.computeBestTextSizePx(
                     messageSnapshot, paintCopy, availW, availH, minPx, maxPx);
-            tvMessage.setTextSize(TypedValue.COMPLEX_UNIT_PX, bestPx);
+            // Defer text-size mutation out of performLayout pass to avoid layout warnings/loops.
+            tvMessage.post(() -> tvMessage.setTextSize(TypedValue.COMPLEX_UNIT_PX, bestPx));
         });
 
         // Bottom status/countdown + prominent close button.
@@ -479,8 +517,10 @@ public final class MessageOverlayService extends Service {
                 output.writeUTF(reason == null ? "" : reason);
                 output.flush();
                 if (keepAlive) {
+                    boolean active;
                     synchronized (lifecycleSocketLock) {
-                        if (ackGen == overlayGeneration && overlayView != null) {
+                        active = (ackGen == overlayGeneration && overlayView != null);
+                        if (active) {
                             Socket prev = fullscreenLifecycleSocket;
                             fullscreenLifecycleSocket = socket;
                             handedOff = true;
@@ -489,11 +529,46 @@ public final class MessageOverlayService extends Service {
                             }
                         }
                     }
+                    if (active) {
+                        // Fail closed: block on daemon socket EOF so daemon crashes, driving-safety
+                        // disconnects, or remote dismisses tear down the overlay immediately.
+                        try {
+                            socket.setSoTimeout(0);
+                            while (socket.getInputStream().read() != -1) {
+                                // Daemon closes this socket to signal dismissal.
+                            }
+                        } catch (Throwable ignored) {
+                            // EOF or daemon death.
+                        }
+                        handler.post(() -> {
+                            boolean stillCurrent;
+                            synchronized (lifecycleSocketLock) {
+                                stillCurrent = (ackGen == overlayGeneration && overlayView != null);
+                            }
+                            if (stillCurrent) {
+                                logger.info("Fullscreen overlay closed due to daemon lifecycle socket EOF");
+                                dismissAndStop();
+                            }
+                        });
+                    }
                 }
             } catch (Throwable error) {
                 logger.warn(
                         "Acknowledgement callback failed: "
                                 + error.getMessage());
+                if (keepAlive) {
+                    // Fail closed: never leave an unsupervised permanent overlay after ack timeout/failure.
+                    handler.post(() -> {
+                        boolean stillCurrent;
+                        synchronized (lifecycleSocketLock) {
+                            stillCurrent = (ackGen == overlayGeneration && overlayView != null);
+                        }
+                        if (stillCurrent) {
+                            logger.warn("Dismissing unsupervised fullscreen overlay after ACK failure");
+                            dismissAndStop();
+                        }
+                    });
+                }
             } finally {
                 if (!handedOff) {
                     try { socket.close(); } catch (Throwable ignored) {}

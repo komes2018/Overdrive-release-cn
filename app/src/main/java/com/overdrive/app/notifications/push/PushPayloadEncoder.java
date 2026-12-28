@@ -70,11 +70,12 @@ public final class PushPayloadEncoder {
 
         ECPublicKey subPub = decodeP256(subP256dh);
 
-        // ECDH shared secret
+        // ECDH shared secret normalized to 32 bytes (RFC 8291 §3.1)
         KeyAgreement ka = KeyAgreement.getInstance("ECDH");
         ka.init((ECPrivateKey) serverEph.getPrivate());
         ka.doPhase(subPub, true);
-        byte[] sharedSecret = ka.generateSecret();
+        byte[] rawSecret = ka.generateSecret();
+        byte[] sharedSecret = unsignedBytes(new BigInteger(1, rawSecret), 32);
 
         // Step 1: HKDF(auth, sharedSecret, info=WebPush: info\0 || ua_pub || as_pub, 32)
         byte[] keyInfo = concat(
@@ -153,14 +154,26 @@ public final class PushPayloadEncoder {
         BigInteger x = new BigInteger(1, java.util.Arrays.copyOfRange(uncompressed, 1, 33));
         BigInteger y = new BigInteger(1, java.util.Arrays.copyOfRange(uncompressed, 33, 65));
 
-        // Get the spec by generating a throwaway P-256 keypair — Android's
-        // KeyFactory doesn't expose curve parameters directly via name.
-        KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
-        kpg.initialize(new ECGenParameterSpec("secp256r1"));
-        ECParameterSpec params = ((ECPublicKey) kpg.generateKeyPair().getPublic()).getParams();
+        ECParameterSpec params = getP256Params();
 
         ECPublicKeySpec spec = new ECPublicKeySpec(new ECPoint(x, y), params);
         return (ECPublicKey) KeyFactory.getInstance("EC").generatePublic(spec);
+    }
+
+    private static volatile ECParameterSpec cachedP256Params;
+
+    private static ECParameterSpec getP256Params() throws Exception {
+        ECParameterSpec cached = cachedP256Params;
+        if (cached != null) return cached;
+        synchronized (PushPayloadEncoder.class) {
+            cached = cachedP256Params;
+            if (cached != null) return cached;
+            KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
+            kpg.initialize(new ECGenParameterSpec("secp256r1"));
+            cached = ((ECPublicKey) kpg.generateKeyPair().getPublic()).getParams();
+            cachedP256Params = cached;
+            return cached;
+        }
     }
 
     private static byte[] unsignedBytes(BigInteger bi, int length) {

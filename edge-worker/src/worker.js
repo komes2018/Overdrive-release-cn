@@ -75,6 +75,10 @@ const VEHICLE_LABELS_ZH = {
   kinggs: "驱逐舰 05 (King GS)",
   seal6ev: "海豹 06 EV",
   "seal6-ev": "海豹 06 EV",
+  "song-plus-ev": "宋 PLUS EV",
+  songplusev: "宋 PLUS EV",
+  "qin-l-dmi": "秦 L DM-i",
+  qinldmi: "秦 L DM-i",
   shark: "BYD SHARK",
   m6: "BYD M6",
 };
@@ -1145,6 +1149,73 @@ export function base64ToBytes(b64) {
   return out;
 }
 
+export const MAX_DECOMPRESSED_LOG_BYTES = 16 * 1024 * 1024;
+const MAX_LOGIN_BODY_BYTES = 4096;
+
+async function readBytesWithLimit(request, maxBytes) {
+  const contentLengthHeader = request.headers.get("Content-Length");
+  if (contentLengthHeader !== null && contentLengthHeader !== "") {
+    const contentLength = Number(contentLengthHeader);
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      return { ok: false, status: 413 };
+    }
+  }
+  if (!request.body || typeof request.body.getReader !== "function") {
+    const buf = new Uint8Array(await request.arrayBuffer());
+    if (buf.byteLength > maxBytes) {
+      return { ok: false, status: 413 };
+    }
+    return { ok: true, bytes: buf };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch { /* ignore */ }
+        return { ok: false, status: 413 };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch { /* ignore */ }
+  }
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, pos);
+    pos += chunk.byteLength;
+  }
+  return { ok: true, bytes: out };
+}
+
+async function readTextWithLimit(request, maxBytes) {
+  const res = await readBytesWithLimit(request, maxBytes);
+  if (!res.ok) return res;
+  return { ok: true, text: new TextDecoder().decode(res.bytes) };
+}
+
+function hasZipEndOfCentralDirectory(arr) {
+  if (arr.byteLength < 22) return false;
+  const searchStart = Math.max(0, arr.byteLength - 65557);
+  for (let i = arr.byteLength - 22; i >= searchStart; i--) {
+    if (
+      arr[i] === 0x50 &&
+      arr[i + 1] === 0x4b &&
+      arr[i + 2] === 0x05 &&
+      arr[i + 3] === 0x06
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function validateLogPayload(bytes, kind, encoding, contentType = "") {
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
   if (arr.byteLength === 0) {
@@ -1155,13 +1226,13 @@ export function validateLogPayload(bytes, kind, encoding, contentType = "") {
   }
   const ct = String(contentType || "").toLowerCase();
   if (kind === "bundle" || ct.includes("application/zip")) {
-    const isZip =
+    const isZipHeader =
       arr.byteLength >= 4 &&
       arr[0] === 0x50 &&
       arr[1] === 0x4b &&
       arr[2] === 0x03 &&
       arr[3] === 0x04;
-    if (!isZip) {
+    if (!isZipHeader || !hasZipEndOfCentralDirectory(arr)) {
       return { ok: false, status: 400, error: "Invalid ZIP bundle header" };
     }
   } else if (encoding === "gzip") {
@@ -1821,7 +1892,7 @@ export function renderDashboardHtml() {
       }
       valEl.textContent = gh.totalDownloads;
       subEl.textContent = 'APK ' + gh.apkDownloads + ' · 飞牛 ' + gh.fpkDownloads;
-      metaEl.textContent = esc(gh.repo) + ' · ' + gh.releaseCount + ' 个版本（不含夸克网盘 · ' + esc(gh.cacheStatus) + '）';
+      metaEl.textContent = gh.repo + ' · ' + gh.releaseCount + ' 个版本（不含夸克网盘 · ' + gh.cacheStatus + '）';
       const rows = gh.byRelease || [];
       if (rows.length === 0) {
         listEl.innerHTML = '<div class="empty">暂无版本数据</div>';
@@ -1922,15 +1993,14 @@ export default {
       if (!env.DB) {
         return jsonResponse({ error: "D1 binding missing" }, 500, { "Cache-Control": "no-store" });
       }
-      const contentLength = Number(request.headers.get("Content-Length") || "0");
-      if (Number.isFinite(contentLength) && contentLength > MAX_LOG_UPLOAD_BYTES) {
+      const meta = sanitizeLogHeaders(request.headers);
+      const readRes = await readBytesWithLimit(request, MAX_LOG_UPLOAD_BYTES);
+      if (!readRes.ok) {
         return jsonResponse({ error: "Log payload exceeds 2 MiB limit" }, 413, {
           "Cache-Control": "no-store",
         });
       }
-      const meta = sanitizeLogHeaders(request.headers);
-      const rawBuf = await request.arrayBuffer();
-      const bytes = new Uint8Array(rawBuf);
+      const bytes = readRes.bytes;
       const check = validateLogPayload(
         bytes,
         meta.kind,
@@ -1981,39 +2051,47 @@ export default {
         });
       }
 
-      await env.DB
-        .prepare(
-          `INSERT INTO support_logs
-            (code, kind, daemon, app_version, dilink_gen, vehicle_model, android_sdk, issue_tag,
-             content_type, content_encoding, byte_size, chunk_count, created_at, expires_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
-        )
-        .bind(
-          code,
-          meta.kind,
-          meta.daemon,
-          meta.appVersion,
-          meta.dilinkGen,
-          meta.vehicleModel,
-          meta.androidSdk,
-          meta.issueTag,
-          meta.contentType,
-          meta.encoding,
-          bytes.byteLength,
-          chunks.length,
-          nowMs,
-          expiresAt,
-        )
-        .run();
-
-      try {
-        for (let i = 0; i < chunks.length; i++) {
-          await env.DB
+      const stmts = [
+        env.DB
+          .prepare(
+            `INSERT INTO support_logs
+              (code, kind, daemon, app_version, dilink_gen, vehicle_model, android_sdk, issue_tag,
+               content_type, content_encoding, byte_size, chunk_count, created_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
+          )
+          .bind(
+            code,
+            meta.kind,
+            meta.daemon,
+            meta.appVersion,
+            meta.dilinkGen,
+            meta.vehicleModel,
+            meta.androidSdk,
+            meta.issueTag,
+            meta.contentType,
+            meta.encoding,
+            bytes.byteLength,
+            chunks.length,
+            nowMs,
+            expiresAt,
+          ),
+      ];
+      for (let i = 0; i < chunks.length; i++) {
+        stmts.push(
+          env.DB
             .prepare(
               "INSERT INTO support_log_chunks (code, chunk_index, data_b64) VALUES (?1, ?2, ?3)",
             )
-            .bind(code, i, chunks[i])
-            .run();
+            .bind(code, i, chunks[i]),
+        );
+      }
+      try {
+        if (typeof env.DB.batch === "function") {
+          await env.DB.batch(stmts);
+        } else {
+          for (const stmt of stmts) {
+            await stmt.run();
+          }
         }
       } catch {
         await env.DB.prepare("DELETE FROM support_log_chunks WHERE code = ?1").bind(code).run();
@@ -2050,14 +2128,11 @@ export default {
       if (method !== "POST") {
         return jsonResponse({ error: "Method Not Allowed" }, 405);
       }
-      const contentLength = Number(request.headers.get("Content-Length") || "0");
-      if (Number.isFinite(contentLength) && contentLength > MAX_PING_BYTES) {
+      const readRes = await readTextWithLimit(request, MAX_PING_BYTES);
+      if (!readRes.ok) {
         return jsonResponse({ error: "Payload too large" }, 413);
       }
-      const rawText = await request.text();
-      if (new TextEncoder().encode(rawText).length > MAX_PING_BYTES) {
-        return jsonResponse({ error: "Payload too large" }, 413);
-      }
+      const rawText = readRes.text;
       let body;
       try {
         body = JSON.parse(rawText);
@@ -2093,14 +2168,11 @@ export default {
       if (method !== "POST") {
         return jsonResponse({ error: "Method Not Allowed" }, 405);
       }
-      const contentLength = Number(request.headers.get("Content-Length") || "0");
-      if (Number.isFinite(contentLength) && contentLength > MAX_PING_BYTES) {
+      const readRes = await readTextWithLimit(request, MAX_PING_BYTES);
+      if (!readRes.ok) {
         return jsonResponse({ error: "Payload too large" }, 413);
       }
-      const rawText = await request.text();
-      if (new TextEncoder().encode(rawText).length > MAX_PING_BYTES) {
-        return jsonResponse({ error: "Payload too large" }, 413);
-      }
+      const rawText = readRes.text;
       let body;
       try {
         body = JSON.parse(rawText);
@@ -2331,19 +2403,22 @@ export default {
     if (path === "/stats/login" && method === "POST") {
       const adminToken = typeof env.ADMIN_TOKEN === "string" ? env.ADMIN_TOKEN.trim() : "";
       const contentType = (request.headers.get("Content-Type") || "").toLowerCase();
+      const loginBody = await readTextWithLimit(request, MAX_LOGIN_BODY_BYTES);
+      if (!loginBody.ok) {
+        return jsonResponse({ error: "Payload too large" }, 413, { "Cache-Control": "no-store" });
+      }
       let candidate = "";
       let nextPath = "/stats";
       if (contentType.includes("application/json")) {
         try {
-          const parsed = await request.json();
+          const parsed = JSON.parse(loginBody.text);
           candidate = typeof parsed?.token === "string" ? parsed.token.trim() : "";
           nextPath = safeNextPath(typeof parsed?.next === "string" ? parsed.next.trim() : "");
         } catch {
           candidate = "";
         }
       } else {
-        const text = await request.text();
-        const params = new URLSearchParams(text);
+        const params = new URLSearchParams(loginBody.text);
         candidate = (params.get("token") || "").trim();
         nextPath = safeNextPath((params.get("next") || "").trim());
       }
@@ -2553,6 +2628,7 @@ export default {
         "Cache-Control": "no-store",
         "X-Robots-Tag": "noindex, nofollow",
         "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
       };
       if ((row.kind || "bundle") === "bundle") {
         return new Response(rawBytes, {
@@ -2566,9 +2642,20 @@ export default {
       }
       const safeDaemon = String(row.daemon || "daemon").replace(/[^a-z0-9._-]/gi, "_");
       if (row.content_encoding === "gzip") {
-        const decompressedStream = new Response(rawBytes).body.pipeThrough(
-          new DecompressionStream("gzip"),
-        );
+        let totalOut = 0;
+        const capTransform = new TransformStream({
+          transform(chunk, controller) {
+            totalOut += chunk.byteLength;
+            if (totalOut > MAX_DECOMPRESSED_LOG_BYTES) {
+              controller.error(new Error("Decompressed log exceeds safety limit"));
+              return;
+            }
+            controller.enqueue(chunk);
+          },
+        });
+        const decompressedStream = new Response(rawBytes).body
+          .pipeThrough(new DecompressionStream("gzip"))
+          .pipeThrough(capTransform);
         return new Response(decompressedStream, {
           status: 200,
           headers: {

@@ -13,6 +13,7 @@ public final class RemoteCommunicationPolicy {
     public static final long MAX_SESSION_MS = 30_000L;
     public static final long AUDIO_INACTIVITY_MS = 3_000L;
     public static final int MAX_MESSAGE_CHARS = 200;
+    public static final int MAX_TITLE_CHARS = 40;
     public static final int DEFAULT_OUTPUT_LEVEL = 70;
     public static final String KIND_TOAST = "toast";
     public static final String KIND_DIALOG = "dialog";
@@ -31,6 +32,35 @@ public final class RemoteCommunicationPolicy {
     public static int effectiveOutputLevel(
             boolean overrideEnabled, int configuredLevel) {
         return overrideEnabled ? clampOutputLevel(configuredLevel) : 100;
+    }
+
+    public static String sanitizeTitle(String title) {
+        if (title == null) return "";
+        String cleaned = stripControlChars(title, false).trim();
+        if (cleaned.length() > MAX_TITLE_CHARS) {
+            return cleaned.substring(0, MAX_TITLE_CHARS);
+        }
+        return cleaned;
+    }
+
+    public static String sanitizeMessage(String message) {
+        if (message == null) return "";
+        return stripControlChars(message, true).trim();
+    }
+
+    private static String stripControlChars(String value, boolean keepNewline) {
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch == '\u0000') continue;
+            if (ch < 0x20 || ch == 0x7F) {
+                if (keepNewline && ch == '\n') sb.append(ch);
+                else if (ch == '\t') sb.append(' ');
+                continue;
+            }
+            sb.append(ch);
+        }
+        return sb.toString();
     }
 
     public static String validateMessage(String message) {

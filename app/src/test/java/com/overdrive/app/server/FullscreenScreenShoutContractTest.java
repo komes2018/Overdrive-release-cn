@@ -41,9 +41,15 @@ public class FullscreenScreenShoutContractTest {
         assertTrue(service.contains("FLAG_NOT_FOCUSABLE"));
         assertTrue(service.contains("fullscreenLifecycleSocket"));
         assertTrue(service.contains("关闭显示"));
+        assertTrue(service.contains("socket.getInputStream().read()"));
+        assertTrue(service.contains("Dismissing unsupervised fullscreen overlay after ACK failure"));
+        assertTrue(service.contains("setOnApplyWindowInsetsListener"));
+        assertTrue(service.contains("RECEIVER_NOT_EXPORTED"));
 
         assertTrue(controller.contains("showFullscreenAcknowledged("));
+        assertTrue(controller.contains("fullscreenLifecycleLock"));
         assertTrue(controller.contains("VehicleCommunicationSafety.isParked()"));
+        assertTrue(controller.contains("DrivingSafetyGuard.isMovementBlocked()"));
         assertTrue(controller.contains("VehicleCommunicationSafety.isCarKnownOff()"));
         assertTrue(controller.contains("isFullscreenActive()"));
         assertTrue(controller.contains("getActiveFullscreenMessage()"));
@@ -66,10 +72,13 @@ public class FullscreenScreenShoutContractTest {
         assertTrue(deterrent.contains("Math.min(remainingMs, 120_000L)"));
         assertTrue(deterrent.contains("NotoSansCJK-Regular.ttc"));
         assertTrue(deterrent.contains("paint.hasGlyph(\"中\")"));
+        assertTrue(deterrent.contains("remoteMessageContent"));
+        assertTrue(deterrent.contains("if (remoteMessageSession) return;"));
 
         assertTrue(activity.contains("EXTRA_MAX_DURATION_MS = \"deterrentMaxDurationMs\""));
         assertTrue(activity.contains("REMOTE_MESSAGE_MAX_MS = 630_000L"));
         assertTrue(activity.contains("activeMaxDurationMs"));
+        assertTrue(activity.contains("reuseActiveSocket"));
 
         assertTrue(api.contains("\"/api/communicate/dismiss\""));
         assertTrue(api.contains("fullscreenMessageReady"));

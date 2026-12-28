@@ -379,11 +379,17 @@ public final class RemoteKeyControl {
         }
 
         public void checkMotion(int code) {
-            if (code != CODE_LOCK && code != CODE_UNLOCK) return;
+            final String guardKey;
+            if (code == CODE_LOCK || code == CODE_UNLOCK) {
+                guardKey = com.overdrive.app.byd.routing.DrivingSafetyGuard.GUARD_DOOR_LOCKS;
+            } else if (code == CODE_POWER_ON || code == CODE_POWER_OFF) {
+                guardKey = com.overdrive.app.byd.routing.DrivingSafetyGuard.GUARD_VEHICLE_POWER;
+            } else {
+                return;
+            }
             boolean blocked;
             try {
-                blocked = com.overdrive.app.byd.routing.DrivingSafetyGuard.isActionBlocked(
-                        com.overdrive.app.byd.routing.DrivingSafetyGuard.GUARD_DOOR_LOCKS);
+                blocked = com.overdrive.app.byd.routing.DrivingSafetyGuard.isActionBlocked(guardKey);
             } catch (Throwable unavailable) {
                 blocked = true;
             }

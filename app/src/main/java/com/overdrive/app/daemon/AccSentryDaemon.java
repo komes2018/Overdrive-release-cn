@@ -1847,7 +1847,9 @@ public class AccSentryDaemon {
                     Object manager = asInterface.invoke(null, binder);
 
                     if (manager != null) {
-                        Method setPkg = manager.getClass().getMethod("setPkg2AccWhiteList", String.class);
+                        Class<?> ifaceClass = Class.forName(
+                                descriptor, false, IBinder.class.getClassLoader());
+                        Method setPkg = ifaceClass.getMethod("setPkg2AccWhiteList", String.class);
                         setPkg.invoke(manager, pkg);
                         log("Whitelisted successfully via system stub!");
                         success = true;
@@ -1855,8 +1857,12 @@ public class AccSentryDaemon {
                         log("System stub asInterface returned null");
                     }
                 } catch (Exception e) {
-                    String msg = (e.getCause() != null) ? e.getCause().getMessage() : e.getMessage();
-                    log("System stub method failed: " + msg);
+                    Throwable cause = e.getCause();
+                    String errType = cause != null
+                            ? cause.getClass().getSimpleName()
+                            : e.getClass().getSimpleName();
+                    String msg = cause != null ? cause.getMessage() : e.getMessage();
+                    log("System stub method failed: " + errType + ": " + msg);
                 }
 
             } else {

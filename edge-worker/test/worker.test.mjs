@@ -408,6 +408,11 @@ function createMockDb() {
 
   return {
     prepare,
+    async batch(stmts) {
+      const results = [];
+      for (const s of stmts) results.push(await s.run());
+      return results;
+    },
     _dailyPings: dailyPings,
     _companionDailyPings: companionDailyPings,
     _updateChecks: updateChecks,
@@ -415,6 +420,23 @@ function createMockDb() {
     _supportLogs: supportLogs,
     _supportLogChunks: supportLogChunks,
   };
+}
+
+function makeFakeZip(size = 26) {
+  const len = Math.max(26, size);
+  const out = new Uint8Array(len);
+  out[0] = 0x50;
+  out[1] = 0x4b;
+  out[2] = 0x03;
+  out[3] = 0x04;
+  for (let i = 4; i < len - 22; i++) out[i] = (i * 31) & 0xff;
+  // Valid minimal EOCD record (PK\x05\x06) at tail
+  const eocd = len - 22;
+  out[eocd] = 0x50;
+  out[eocd + 1] = 0x4b;
+  out[eocd + 2] = 0x05;
+  out[eocd + 3] = 0x06;
+  return out;
 }
 
 function makeCtx() {
@@ -1130,7 +1152,8 @@ test("log code helpers, header sanitization, base64 roundtrip, and payload valid
 
   assert.equal(validateLogPayload(new Uint8Array(0), "bundle", "", "application/zip").status, 400);
   assert.equal(validateLogPayload(new Uint8Array([1, 2, 3, 4]), "bundle", "", "application/zip").status, 400);
-  assert.equal(validateLogPayload(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), "bundle", "", "application/zip").ok, true);
+  assert.equal(validateLogPayload(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00]), "bundle", "", "application/zip").status, 400);
+  assert.equal(validateLogPayload(makeFakeZip(26), "bundle", "", "application/zip").ok, true);
   assert.equal(validateLogPayload(new Uint8Array([1, 2]), "single", "gzip", "application/octet-stream").status, 400);
   assert.equal(validateLogPayload(new Uint8Array([0x1f, 0x8b, 0x08]), "single", "gzip", "application/octet-stream").ok, true);
   assert.equal(
@@ -1144,13 +1167,8 @@ test("POST /logs/upload stores chunked ZIP bundles and serves authenticated down
   const env = { DB: db, ADMIN_TOKEN: "test-example-admin-token" };
   const ctx = makeCtx();
 
-  // Build > 1 chunk fake ZIP (> 384 KiB) with valid PK\x03\x04 magic
-  const zipBytes = new Uint8Array(LOG_CHUNK_RAW_BYTES + 5000);
-  zipBytes[0] = 0x50;
-  zipBytes[1] = 0x4b;
-  zipBytes[2] = 0x03;
-  zipBytes[3] = 0x04;
-  for (let i = 4; i < zipBytes.length; i++) zipBytes[i] = (i * 31) & 0xff;
+  // Build > 1 chunk fake ZIP (> 384 KiB) with valid PK\x03\x04 magic and EOCD trailer
+  const zipBytes = makeFakeZip(LOG_CHUNK_RAW_BYTES + 5000);
 
   const uploadResp = await worker.fetch(
     new Request("https://overdrive.komes2018.cloud/logs/upload", {
@@ -1326,7 +1344,7 @@ test("POST /upload supports gzip single logs with streaming decompression on dow
     new Request("https://overdrive.komes2018.cloud/logs/upload", {
       method: "POST",
       headers: { "Content-Type": "application/zip", "X-Overdrive-Kind": "bundle" },
-      body: new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00]),
+      body: makeFakeZip(30),
     }),
     env,
     ctx,
@@ -1702,7 +1720,7 @@ test("POST /logs/upload supports companion/companion-car daemons and control/app
   const db = createMockDb();
   const env = { DB: db, ADMIN_TOKEN: "test-example-admin-token" };
   const ctx = makeCtx();
-  const fakeZip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+  const fakeZip = makeFakeZip(32);
 
   const up1 = await worker.fetch(
     new Request("https://overdrive.komes2018.cloud/logs/upload", {
@@ -1764,4 +1782,46 @@ test("POST /logs/upload supports companion/companion-car daemons and control/app
   assert.ok(logsHtml.includes("App+车机合包"));
   assert.ok(logsHtml.includes("App 诊断包"));
   assert.ok(logsHtml.includes("车机整包 ZIP"));
+});
+
+test("chunked oversized uploads and logins return 413 without Content-Length", async () => {
+  const db = createMockDb();
+  const env = { DB: db, ADMIN_TOKEN: "test-example-admin-token" };
+  const ctx = makeCtx();
+  const hugeStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(1024 * 1024 + 10));
+      controller.enqueue(new Uint8Array(1024 * 1024 + 10));
+      controller.close();
+    },
+  });
+  const resp = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/logs/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/zip", "X-Overdrive-Kind": "bundle" },
+      body: hugeStream,
+      duplex: "half",
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(resp.status, 413);
+
+  const loginStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(5000));
+      controller.close();
+    },
+  });
+  const loginResp = await worker.fetch(
+    new Request("https://overdrive.komes2018.cloud/stats/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: loginStream,
+      duplex: "half",
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(loginResp.status, 413);
 });

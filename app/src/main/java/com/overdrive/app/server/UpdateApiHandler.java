@@ -647,18 +647,18 @@ public class UpdateApiHandler {
                         // gated by /data/local/tmp write latency. Keep all
                         // edge transitions (first write, indeterminate/determinate
                         // switch, retry drop, 99 -> 100).
-                        long now = System.currentTimeMillis();
-                        boolean atEdge = lastWrittenAt == 0L
+                        long nowNanos = System.nanoTime();
+                        boolean atEdge = lastWrittenAtNanos == 0L
                                 || percent >= 99
                                 || (percent >= 0 && lastWrittenPercent < 0)
                                 || (percent < 0 && lastWrittenPercent >= 0)
                                 || (percent >= 0 && lastWrittenPercent >= 0 && percent < lastWrittenPercent);
                         boolean stepEnough = percent >= 0 && lastWrittenPercent >= 0
                                 && (percent - lastWrittenPercent) >= 2;
-                        boolean timeEnough = (now - lastWrittenAt) >= 500L;
+                        boolean timeEnough = (nowNanos - lastWrittenAtNanos) >= 500_000_000L;
                         if (!(atEdge || stepEnough || timeEnough)) return;
                         lastWrittenPercent = percent;
-                        lastWrittenAt = now;
+                        lastWrittenAtNanos = nowNanos;
                         writeProgress("downloading", percent,
                                 percent < 0
                                     ? Messages.get("messages.update_downloading_indeterminate")
@@ -667,7 +667,7 @@ public class UpdateApiHandler {
                                 Math.max(0L, speedBytesPerSec));
                     }
                     private int lastWrittenPercent = -1;
-                    private long lastWrittenAt = 0L;
+                    private long lastWrittenAtNanos = 0L;
                     private long lastDownloadedBytes = 0L;
                     private long lastTotalBytes = initialTotalBytes;
                     @Override public void onSuccess() {

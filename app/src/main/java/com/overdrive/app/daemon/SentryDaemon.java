@@ -433,10 +433,8 @@ public class SentryDaemon {
             }
         }
         
-        // Whitelist package
-        for (int code = 1; code <= 5; code++) {
-            execShell("service call " + SERVICE_ACCMODE() + " " + code + " s16 '" + pkg + "' 2>/dev/null");
-        }
+        // Note: removed blind `service call accmodemanager 1..5` (TX codes vary by firmware;
+        // e.g. TX code 2 is rmPkg2AccWhiteList on BYD Android 10).
         
         log("=== SHELL FALLBACK COMPLETE ===");
     }
@@ -516,11 +514,9 @@ public class SentryDaemon {
             }
         } catch (Exception e) { }
         
-        // Shell fallback
-        for (int code = 1; code <= 5; code++) {
-            execShell("service call " + SERVICE_ACCMODE() + " " + code + " s16 '" + pkg + "' 2>/dev/null");
-        }
-        log("  shell fallback: done");
+        // Note: removed blind `service call accmodemanager 1..5` (TX codes vary by firmware;
+        // e.g. TX code 2 is rmPkg2AccWhiteList on BYD Android 10).
+        log("  shell fallback: skipped unsafe accmodemanager transact");
     }
     
     private static void whitelistAppUid(Context context) {

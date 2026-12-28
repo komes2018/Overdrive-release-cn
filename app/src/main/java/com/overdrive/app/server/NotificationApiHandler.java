@@ -265,6 +265,30 @@ public final class NotificationApiHandler {
         return (s == null || s.isEmpty()) ? null : s;
     }
 
+    private static boolean isAllowedPushEndpoint(String endpoint) {
+        if (endpoint == null || endpoint.trim().isEmpty()) return false;
+        try {
+            java.net.URI uri = java.net.URI.create(endpoint.trim());
+            String scheme = uri.getScheme();
+            if (scheme == null || (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))) {
+                return false;
+            }
+            if (uri.getRawUserInfo() != null) return false;
+            String host = uri.getHost();
+            if (host == null || host.trim().isEmpty()) return false;
+            String lower = host.trim().toLowerCase(java.util.Locale.US);
+            if ("localhost".equals(lower) || lower.endsWith(".localhost")
+                    || "0.0.0.0".equals(lower) || "::".equals(lower) || "[::]".equals(lower)
+                    || "::1".equals(lower) || "[::1]".equals(lower)
+                    || lower.startsWith("127.")) {
+                return false;
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static boolean subscribe(String body, OutputStream out) throws Exception {
         if (body == null || body.isEmpty()) {
             HttpResponse.sendError(out, 400, "missing body");
@@ -272,7 +296,11 @@ public final class NotificationApiHandler {
         }
         try {
             JSONObject j = new JSONObject(body);
-            String endpoint = j.getString("endpoint");
+            String endpoint = j.getString("endpoint").trim();
+            if (!isAllowedPushEndpoint(endpoint)) {
+                HttpResponse.sendError(out, 400, "invalid push endpoint URL");
+                return true;
+            }
             JSONObject keys = j.getJSONObject("keys");
             byte[] p256dh = android.util.Base64.decode(keys.getString("p256dh"),
                     android.util.Base64.URL_SAFE | android.util.Base64.NO_PADDING | android.util.Base64.NO_WRAP);
@@ -475,6 +503,13 @@ public final class NotificationApiHandler {
         // previous behaviour exactly: broadcast to all, each device's prefs
         // still honoured.
         if (targetId != null) {
+            if (subStore == null || subStore.get(targetId) == null) {
+                JSONObject err = new JSONObject()
+                        .put("success", false)
+                        .put("error", "subscription not found");
+                HttpResponse.sendJson(out, 404, err.toString());
+                return true;
+            }
             event.targetSubscription(targetId).bypassPreferences();
         }
         NotificationBus.get().publish(event);

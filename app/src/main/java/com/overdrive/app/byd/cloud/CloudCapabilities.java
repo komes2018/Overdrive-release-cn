@@ -178,9 +178,7 @@ public final class CloudCapabilities {
      * lock, unlock, find car, flash lights and climate.
      */
     public static CloudCapabilities chinaCoreFunctions(String vin, long fetchedAtMs) {
-        Set<String> functionNos = new HashSet<>();
-        Collections.addAll(functionNos, "1005", "1006", "1007", "1008", "1001");
-        return new CloudCapabilities(vin, functionNos, new HashMap<>(), false, fetchedAtMs);
+        return createForChina(vin);
     }
 
     private static void collectFunctionNos(Object node, Set<String> destination) {

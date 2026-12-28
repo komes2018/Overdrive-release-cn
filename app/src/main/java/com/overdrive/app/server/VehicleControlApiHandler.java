@@ -1252,12 +1252,23 @@ public class VehicleControlApiHandler {
         HttpResponse.sendJson(out, routedResponse(r, "find-car").toString());
     }
 
+    private static int readVehiclePowerLevelForConfirmation(BydDataCollector collector) {
+        if (com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected()) {
+            int d5 = com.overdrive.app.remoteaccess.VehiclePowerReader.readLocalDiLink5Now(
+                    collector.getRuntimeContext());
+            if (d5 == 1) return 2; // Map DiLink 5 ON (1) into legacy ON band [2, 3]
+            if (d5 == 0) return 0;
+            return BydVehicleData.UNAVAILABLE;
+        }
+        return collector.readPowerLevelNow();
+    }
+
     private static void handleVehiclePower(OutputStream out, boolean on) throws Exception {
         long started = android.os.SystemClock.elapsedRealtime();
         BydDataCollector collector = BydDataCollector.getInstance();
         String generation = com.overdrive.app.camera.dilink5.DiLink5Platform
                 .currentActiveModeGeneration();
-        int before = collector.readPowerLevelNow();
+        int before = readVehiclePowerLevelForConfirmation(collector);
         CommandResult r = VehicleCommandRouter.getInstance().execute(on
                 ? new VehicleCommandRouter.VehiclePowerOnCommand()
                 : new VehicleCommandRouter.VehiclePowerOffCommand());
@@ -1270,9 +1281,11 @@ public class VehicleControlApiHandler {
                     || r.path == VehicleCommandRouter.Path.CLOUD_THEN_SDK;
             if (usedSdk) {
                 VehiclePowerConfirmation.Result readback = VehiclePowerConfirmation.await(on, 5_000L,
-                        collector::readPowerLevelNow,
-                        () -> com.overdrive.app.camera.dilink5.DiLink5Platform
-                                .matchesActiveModeGeneration(generation),
+                        () -> readVehiclePowerLevelForConfirmation(collector),
+                        () -> generation == null
+                                ? !com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected()
+                                : com.overdrive.app.camera.dilink5.DiLink5Platform
+                                        .matchesActiveModeGeneration(generation),
                         android.os.SystemClock::elapsedRealtime, Thread::sleep);
                 confirmed = readback.confirmed;
                 after = readback.readback;
@@ -1290,7 +1303,7 @@ public class VehicleControlApiHandler {
                 // Cloud leg (TURNOFFENGINE) already waits for BYD terminal confirmation.
                 confirmed = true;
                 confirmation = "cloud";
-                after = collector.readPowerLevelNow();
+                after = readVehiclePowerLevelForConfirmation(collector);
                 response.put("confirmation", confirmation);
             }
         }
