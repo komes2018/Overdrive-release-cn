@@ -168,5 +168,8 @@ public class CloudCapabilitiesTest {
                 .put(new JSONObject().put("functionNo", "1005")));
         assertFalse(CloudCapabilities.fromResponses("VIN", unsupported, null, 1L)
                 .supports(CloudCapabilities.Feature.POWER_OFF));
+
+        assertTrue(CloudCapabilities.createForChina("VIN")
+                .supports(CloudCapabilities.Feature.POWER_OFF));
     }
 }

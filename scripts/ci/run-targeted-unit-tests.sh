@@ -216,6 +216,9 @@ TESTS=(
   --tests "com.overdrive.app.byd.PassengerOccupancyTest"
   --tests "com.overdrive.app.parking.ParkingControllerLifecycleTest"
   --tests "com.overdrive.app.ui.vehicle.VehicleArtCoverageTest"
+  --tests "com.overdrive.app.byd.cloud.CloudCapabilitiesTest"
+  --tests "com.overdrive.app.byd.routing.VehicleCommandMotionSafetyTest"
+  --tests "com.overdrive.app.server.VehiclePowerConfirmationTest"
 )
 
 if [ "$#" -eq 0 ]; then

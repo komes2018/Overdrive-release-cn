@@ -39,7 +39,7 @@ import java.util.Map;
  *   POST /api/vehicle/flash         — CLOUD_ONLY, terminally confirmed
  *   POST /api/vehicle/find-car      — CLOUD_ONLY, terminally confirmed
  *   POST /api/vehicle/power-on      — SDK_ONLY (local remote-key rail), parked-only
- *   POST /api/vehicle/power-off     — SDK_FIRST (local rail) with cloud TURNOFFENGINE fallback, parked-only
+ *   POST /api/vehicle/power-off     — CLOUD_FIRST (BYD Cloud TURNOFFENGINE, function 1031) with local remote-key fallback, parked-only
  *   POST /api/vehicle/climate       — power=SDK_FIRST with cloud fallback, set_temp/set_fan=SDK_ONLY
  *                                     vent_mode/vent_direction=SDK_ONLY (DiLink 3)
  *   GET  /api/vehicle/climate-schedule — BOOKINGAIR booking list (cloud reported)
@@ -1266,7 +1266,9 @@ public class VehicleControlApiHandler {
         int after = before;
         String confirmation = "none";
         if (r.outcome == VehicleCommandRouter.Outcome.SUCCESS) {
-            if (r.path == VehicleCommandRouter.Path.SDK) {
+            boolean usedSdk = r.path == VehicleCommandRouter.Path.SDK
+                    || r.path == VehicleCommandRouter.Path.CLOUD_THEN_SDK;
+            if (usedSdk) {
                 VehiclePowerConfirmation.Result readback = VehiclePowerConfirmation.await(on, 5_000L,
                         collector::readPowerLevelNow,
                         () -> com.overdrive.app.camera.dilink5.DiLink5Platform

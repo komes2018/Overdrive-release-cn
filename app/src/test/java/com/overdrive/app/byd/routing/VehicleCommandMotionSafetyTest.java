@@ -1,7 +1,9 @@
 package com.overdrive.app.byd.routing;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 
+import com.overdrive.app.byd.cloud.CloudCapabilities;
 import com.overdrive.app.byd.routing.VehicleCommandRouter.AdasEmergencyBrakingCommand;
 import com.overdrive.app.byd.routing.VehicleCommandRouter.AdasEspCommand;
 import com.overdrive.app.byd.routing.VehicleCommandRouter.AdasLaneAssistCommand;
@@ -68,10 +70,14 @@ public class VehicleCommandMotionSafetyTest {
         assertEquals(true, DrivingSafetyGuard.isGuardEnabled(DrivingSafetyGuard.GUARD_VEHICLE_POWER));
     }
     @Test public void vehiclePowerOffIsPermanentlyBlocked() {
-        VehiclePowerOffCommand localFirst = new VehiclePowerOffCommand();
-        assertEquals(MotionSafety.BLOCK_WHILE_MOVING, localFirst.motionSafety());
-        assertEquals(DrivingSafetyGuard.GUARD_VEHICLE_POWER, localFirst.motionSafetyGuardKey());
-        assertEquals(VehicleCommandRouter.RoutePreference.SDK_FIRST, localFirst.defaultPreference());
+        VehiclePowerOffCommand cloudFirst = new VehiclePowerOffCommand();
+        assertEquals(MotionSafety.BLOCK_WHILE_MOVING, cloudFirst.motionSafety());
+        assertEquals(DrivingSafetyGuard.GUARD_VEHICLE_POWER, cloudFirst.motionSafetyGuardKey());
+        assertEquals(VehicleCommandRouter.RoutePreference.CLOUD_FIRST, cloudFirst.defaultPreference());
+        assertEquals(CloudCapabilities.Feature.POWER_OFF, cloudFirst.cloudFeature());
+        assertFalse(cloudFirst.isLatencySensitive());
+        assertFalse(cloudFirst.preferLocalWhenOccupiedOrAwake());
+        assertFalse(cloudFirst.localOnlyWhenAwake());
 
         VehiclePowerOffCommand cloudOnly = new VehiclePowerOffCommand(true);
         assertEquals(MotionSafety.BLOCK_WHILE_MOVING, cloudOnly.motionSafety());

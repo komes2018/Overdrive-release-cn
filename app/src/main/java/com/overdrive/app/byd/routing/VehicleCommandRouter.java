@@ -527,10 +527,10 @@ public final class VehicleCommandRouter {
     }
 
     /**
-     * Vehicle power off. Default mode tries the local remote-key frame first and falls back to
-     * BYD Cloud's one-click shutdown (TURNOFFENGINE, function 1031) for cars without a local rail
-     * (such as DiLink 5). Passing {@code cloudOnly=true} restricts execution to BYD Cloud only.
-     * Both paths share the permanent parked-only motion-safety guard.
+     * Vehicle power off. Default mode prefers BYD Cloud's terminally confirmed one-click shutdown
+     * (TURNOFFENGINE, function 1031, CLOUD_FIRST) and falls back to the local remote-key frame
+     * when cloud is offline or fails. Passing {@code cloudOnly=true} restricts execution to BYD
+     * Cloud only. Both paths share the permanent parked-only motion-safety guard.
      */
     public static final class VehiclePowerOffCommand extends VehicleCommand {
         private final boolean cloudOnly;
@@ -540,8 +540,11 @@ public final class VehicleCommandRouter {
         public Capability cloudCapability() { return cloudOnly ? Capability.REQUIRED : Capability.AVAILABLE; }
         public Capability sdkCapability() { return cloudOnly ? Capability.NONE : Capability.AVAILABLE; }
         public RoutePreference defaultPreference() {
-            return cloudOnly ? RoutePreference.CLOUD_ONLY : RoutePreference.SDK_FIRST;
+            return cloudOnly ? RoutePreference.CLOUD_ONLY : RoutePreference.CLOUD_FIRST;
         }
+        // RemoteKeyControl HAL can return rc=0 even when the BCM ignores the fixed 26-byte frame,
+        // so awake vehicles must not short-circuit past terminally confirmed BYD Cloud TURNOFFENGINE.
+        public boolean isLatencySensitive() { return false; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
             return remoteCommand(client, vin, "TURNOFFENGINE", null);
         }

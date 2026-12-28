@@ -234,7 +234,8 @@ public final class CloudCapabilities {
                 "10030005", // SEAT_PASSENGER (vent)
                 "10030010", // SEAT_STEERING_WHEEL
                 "10300004", // SEAT_STEERING_WHEEL (alt)
-                "1012"      // SMART_CHARGING
+                "1012",     // SMART_CHARGING
+                "1031"      // POWER_OFF (TURNOFFENGINE)
         );
         Map<String, Integer> learnInfo = new HashMap<>();
         learnInfo.put("openWindowLearnInfo", 1);

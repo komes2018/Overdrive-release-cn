@@ -6,6 +6,11 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -80,5 +85,35 @@ public class VehiclePowerConfirmationTest {
 
         assertFalse(res.confirmed);
         assertEquals(2, res.readback);
+    }
+
+    @Test
+    public void handleVehiclePowerConfirmsBothDirectAndFallbackSdkPaths() throws IOException {
+        String source = readVehicleControlApiHandlerSource();
+        int start = source.indexOf("private static void handleVehiclePower(");
+        int end = source.indexOf("private static void handleBatteryHeat(", start);
+        assertTrue(start >= 0);
+        assertTrue(end > start);
+
+        String body = source.substring(start, end);
+        int sdkIdx = body.indexOf("VehicleCommandRouter.Path.SDK");
+        int cloudThenSdkIdx = body.indexOf("VehicleCommandRouter.Path.CLOUD_THEN_SDK");
+        int awaitIdx = body.indexOf("VehiclePowerConfirmation.await(");
+        assertTrue(sdkIdx >= 0);
+        assertTrue(cloudThenSdkIdx >= 0);
+        assertTrue(awaitIdx >= 0);
+        assertTrue(sdkIdx < awaitIdx);
+        assertTrue(cloudThenSdkIdx < awaitIdx);
+    }
+
+    private static String readVehicleControlApiHandlerSource() throws IOException {
+        Path fromModule = Paths.get(
+                "src/main/java/com/overdrive/app/server/VehicleControlApiHandler.java");
+        if (Files.exists(fromModule)) {
+            return new String(Files.readAllBytes(fromModule), StandardCharsets.UTF_8);
+        }
+        Path fromRepo = Paths.get(
+                "app/src/main/java/com/overdrive/app/server/VehicleControlApiHandler.java");
+        return new String(Files.readAllBytes(fromRepo), StandardCharsets.UTF_8);
     }
 }
