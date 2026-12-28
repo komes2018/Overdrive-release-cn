@@ -489,9 +489,9 @@ public final class ParkingController implements ParkingHooks.Listener, Detection
             ParkingSession row = store.getOpenSession();
             if (row != null && now - row.startedMs >= 0 && now - row.startedMs < ADOPT_MAX_AGE_MS) {
                 closeOtherOpenRows(row.sessionId, ParkingSession.END_SUPERSEDED, false);
-                adopt(row, false);
                 row.transitionGeneration = generation;
                 store.updateSession(row);
+                adopt(row, false);
                 return;
             }
             closeOtherOpenRows(null, ParkingSession.END_RECOVERED, false);
