@@ -2059,7 +2059,6 @@ public final class ScreenDeterrent {
         badgeTextPaint.setTextSize(badgeTextSize);
         badgeTextPaint.setLetterSpacing(0.08f);
 
-        float titleW = badgeTextPaint.measureText(resolvedTitle);
         Paint.FontMetrics bfm = badgeTextPaint.getFontMetrics();
         float dotRadius = Math.max(8f, badgeTextSize * 0.28f);
         float dotGap = dotRadius * 1.6f;
