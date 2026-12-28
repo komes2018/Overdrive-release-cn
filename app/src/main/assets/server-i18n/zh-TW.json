@@ -1609,6 +1609,9 @@
         "overlay_ack_rejected": "車機拒絕了訊息回執確認",
         "overlay_display_failed": "車機未能顯示該訊息",
         "overlay_no_ack": "車機未回應訊息回執",
-        "overlay_unavailable": "車機訊息服務無法使用"
+        "overlay_unavailable": "車機訊息服務無法使用",
+        "acc_off_shout_unsafe": "目前車輛狀態不安全，無法在熄火狀態下全螢幕喊話",
+        "acc_off_shout_timeout": "喚醒車機螢幕進行全螢幕喊話逾時",
+        "acc_off_shout_surface_failed": "車機全螢幕喊話畫面渲染失敗"
     }
 }

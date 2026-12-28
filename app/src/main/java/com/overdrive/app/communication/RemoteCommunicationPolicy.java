@@ -14,6 +14,13 @@ public final class RemoteCommunicationPolicy {
     public static final long AUDIO_INACTIVITY_MS = 3_000L;
     public static final int MAX_MESSAGE_CHARS = 200;
     public static final int DEFAULT_OUTPUT_LEVEL = 70;
+    public static final String KIND_TOAST = "toast";
+    public static final String KIND_DIALOG = "dialog";
+    public static final String KIND_FULLSCREEN = "fullscreen";
+    public static final int FULLSCREEN_PERSISTENT = 0;
+    public static final int FULLSCREEN_MIN_TIMEOUT_SEC = 10;
+    public static final int FULLSCREEN_MAX_TIMEOUT_SEC = 3600;
+    public static final int FULLSCREEN_ACC_OFF_MAX_TIMEOUT_SEC = 600;
 
     private RemoteCommunicationPolicy() {}
 
@@ -37,12 +44,43 @@ public final class RemoteCommunicationPolicy {
     }
 
     public static String normalizeKind(String value) {
-        return "dialog".equalsIgnoreCase(value) ? "dialog" : "toast";
+        String normalized = value == null ? "" : value.trim();
+        if (KIND_FULLSCREEN.equalsIgnoreCase(normalized)
+                || "banner".equalsIgnoreCase(normalized)
+                || "shout".equalsIgnoreCase(normalized)) {
+            return KIND_FULLSCREEN;
+        }
+        return KIND_DIALOG.equalsIgnoreCase(normalized) ? KIND_DIALOG : KIND_TOAST;
     }
 
     public static String effectiveKind(String requestedKind, boolean parked) {
         String normalized = normalizeKind(requestedKind);
-        return "dialog".equals(normalized) && parked ? "dialog" : "toast";
+        if (KIND_FULLSCREEN.equals(normalized)) {
+            return parked ? KIND_FULLSCREEN : KIND_TOAST;
+        }
+        return KIND_DIALOG.equals(normalized) && parked ? KIND_DIALOG : KIND_TOAST;
+    }
+
+    public static int normalizeFullscreenTimeoutSec(
+            int requestedTimeoutSec, boolean hasTimeoutSec, String duration) {
+        if (hasTimeoutSec) {
+            return requestedTimeoutSec <= 0
+                    ? FULLSCREEN_PERSISTENT
+                    : Math.max(FULLSCREEN_MIN_TIMEOUT_SEC,
+                            Math.min(FULLSCREEN_MAX_TIMEOUT_SEC, requestedTimeoutSec));
+        }
+        if ("short".equalsIgnoreCase(duration)) {
+            return 60;
+        }
+        return FULLSCREEN_PERSISTENT;
+    }
+
+    public static int effectiveAccOffTimeoutSec(int normalizedTimeoutSec) {
+        if (normalizedTimeoutSec <= 0) {
+            return FULLSCREEN_ACC_OFF_MAX_TIMEOUT_SEC;
+        }
+        return Math.max(FULLSCREEN_MIN_TIMEOUT_SEC,
+                Math.min(FULLSCREEN_ACC_OFF_MAX_TIMEOUT_SEC, normalizedTimeoutSec));
     }
 
     public static String normalizeSeverity(String value) {

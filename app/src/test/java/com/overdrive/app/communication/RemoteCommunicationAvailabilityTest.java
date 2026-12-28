@@ -82,4 +82,28 @@ public class RemoteCommunicationAvailabilityTest {
         assertTrue(RemoteCommunicationAvailability.shouldCheckAnyOverlay(
                 false, ENABLED, false));
     }
+
+    @Test
+    public void fullscreenShoutAllowsAccOffWithoutOverlayPermission() {
+        RemoteCommunicationSettings.Snapshot messagesDisabled =
+                new RemoteCommunicationSettings.Snapshot(true, 70, false, false);
+        RemoteCommunicationSettings.Snapshot emergencyDisabled =
+                new RemoteCommunicationSettings.Snapshot(true, 70, true, true);
+
+        assertTrue(RemoteCommunicationAvailability.fullscreenMessage(
+                true, ENABLED, false).ready);
+        assertTrue(RemoteCommunicationAvailability.fullscreenMessage(
+                true, ENABLED, null).ready);
+        assertEquals("overlay_permission",
+                RemoteCommunicationAvailability.fullscreenMessage(
+                        false, ENABLED, false).code);
+        assertTrue(RemoteCommunicationAvailability.fullscreenMessage(
+                false, ENABLED, true).ready);
+        assertEquals("messages_disabled",
+                RemoteCommunicationAvailability.fullscreenMessage(
+                        true, messagesDisabled, true).code);
+        assertEquals("emergency_disabled",
+                RemoteCommunicationAvailability.fullscreenMessage(
+                        true, emergencyDisabled, true).code);
+    }
 }

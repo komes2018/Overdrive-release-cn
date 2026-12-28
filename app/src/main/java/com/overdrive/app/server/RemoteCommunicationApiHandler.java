@@ -7,6 +7,7 @@ import com.overdrive.app.communication.RemoteCommunicationPolicy;
 import com.overdrive.app.communication.RemoteCommunicationSettings;
 import com.overdrive.app.communication.RemoteVoiceController;
 import com.overdrive.app.communication.VehicleCommunicationSafety;
+import com.overdrive.app.surveillance.ScreenDeterrent;
 
 import org.json.JSONObject;
 
@@ -36,6 +37,15 @@ public final class RemoteCommunicationApiHandler {
         }
         if ("/api/communicate/message".equals(clean) && "POST".equals(method)) {
             sendMessage(body, out);
+            return true;
+        }
+        if ("/api/communicate/dismiss".equals(clean) && "POST".equals(method)) {
+            MessageOverlayController.dismiss();
+            ScreenDeterrent.cancelRemoteMessageIfInitialized();
+            HttpResponse.sendJson(out, new JSONObject()
+                    .put("success", true)
+                    .put("status", "dismissed")
+                    .toString());
             return true;
         }
         if ("/api/communicate/test-speaker".equals(clean) && "POST".equals(method)) {
@@ -74,6 +84,7 @@ public final class RemoteCommunicationApiHandler {
             RemoteVoiceController.stop();
             CabinAudioController.stop();
             MessageOverlayController.dismiss();
+            ScreenDeterrent.cancelRemoteMessageIfInitialized();
             JSONObject response = new JSONObject()
                     .put("success", saved)
                     .put("emergencyDisabled", true);
@@ -115,6 +126,16 @@ public final class RemoteCommunicationApiHandler {
         putAvailability(response, "audio", "audioReady", audio);
         putAvailability(response, "listener", "listenerReady", listener);
         putAvailability(response, "message", "messagesReady", messages);
+        boolean fullscreenReady = RemoteCommunicationAvailability.fullscreenMessage(
+                carOff, settings, overlay).ready;
+        boolean overlayFullscreen = MessageOverlayController.isFullscreenActive();
+        boolean daemonFullscreen = ScreenDeterrent.isRemoteMessageActiveIfInitialized();
+        String activeFullscreenMsg = overlayFullscreen
+                ? MessageOverlayController.getActiveFullscreenMessage()
+                : (daemonFullscreen ? ScreenDeterrent.getActiveRemoteMessageIfInitialized() : "");
+        response.put("fullscreenMessageReady", fullscreenReady);
+        response.put("activeFullscreen", overlayFullscreen || daemonFullscreen);
+        response.put("activeFullscreenMessage", activeFullscreenMsg);
         response.put("overlayPermission",
                 overlay == null ? JSONObject.NULL : overlay);
         response.put("settingsPath",
@@ -178,6 +199,7 @@ public final class RemoteCommunicationApiHandler {
             RemoteVoiceController.stop();
             CabinAudioController.stop();
             MessageOverlayController.dismiss();
+            ScreenDeterrent.cancelRemoteMessageIfInitialized();
         }
         if (!saved) {
             sendFailure(out, 500, "Could not save remote communication settings");
@@ -190,6 +212,7 @@ public final class RemoteCommunicationApiHandler {
         }
         if (Boolean.FALSE.equals(messages)) {
             MessageOverlayController.dismiss();
+            ScreenDeterrent.cancelRemoteMessageIfInitialized();
         }
         if (Boolean.FALSE.equals(listener)) {
             CabinAudioWebSocket.stopActive(
@@ -200,22 +223,6 @@ public final class RemoteCommunicationApiHandler {
     }
 
     private static void sendMessage(String body, OutputStream out) throws Exception {
-        RemoteCommunicationSettings.Snapshot settings =
-                RemoteCommunicationSettings.load();
-        boolean carOff = VehicleCommunicationSafety.isCarKnownOff();
-        Boolean overlay = RemoteCommunicationAvailability.shouldCheckMessageOverlay(
-                carOff, settings)
-                ? RemoteVoiceController.hasOverlayPermission() : null;
-        RemoteCommunicationAvailability.Result availability =
-                RemoteCommunicationAvailability.messages(
-                        carOff,
-                        settings,
-                        overlay);
-        if (!availability.ready) {
-            sendAvailabilityFailure(out, 409, availability);
-            return;
-        }
-
         JSONObject request;
         try {
             request = body == null || body.isEmpty()
@@ -224,6 +231,26 @@ public final class RemoteCommunicationApiHandler {
             sendFailure(out, 400, "Invalid JSON");
             return;
         }
+
+        String requestedKind =
+                RemoteCommunicationPolicy.normalizeKind(request.optString("kind"));
+        RemoteCommunicationSettings.Snapshot settings =
+                RemoteCommunicationSettings.load();
+        boolean carOff = VehicleCommunicationSafety.isCarKnownOff();
+        Boolean overlay = RemoteCommunicationAvailability.shouldCheckMessageOverlay(
+                carOff, settings)
+                ? RemoteVoiceController.hasOverlayPermission() : null;
+        RemoteCommunicationAvailability.Result availability =
+                RemoteCommunicationPolicy.KIND_FULLSCREEN.equals(requestedKind)
+                        ? RemoteCommunicationAvailability.fullscreenMessage(
+                                carOff, settings, overlay)
+                        : RemoteCommunicationAvailability.messages(
+                                carOff, settings, overlay);
+        if (!availability.ready) {
+            sendAvailabilityFailure(out, 409, availability);
+            return;
+        }
+
         String message = request.optString("message", "");
         String validation = RemoteCommunicationPolicy.validateMessage(message);
         if (validation != null) {
@@ -231,20 +258,89 @@ public final class RemoteCommunicationApiHandler {
             return;
         }
 
-        String requestedKind =
-                RemoteCommunicationPolicy.normalizeKind(request.optString("kind"));
-        boolean parked = VehicleCommunicationSafety.isParked();
-        String renderedKind =
-                RemoteCommunicationPolicy.effectiveKind(requestedKind, parked);
         String duration =
                 RemoteCommunicationPolicy.normalizeDuration(
                         request.optString("duration"));
         String position =
                 RemoteCommunicationPolicy.normalizePosition(
                         request.optString("position"));
-        String severity =
-                RemoteCommunicationPolicy.normalizeSeverity(
-                        request.optString("severity"));
+        String rawSeverity = request.optString("severity", "").trim();
+        String severity = RemoteCommunicationPolicy.KIND_FULLSCREEN.equals(requestedKind)
+                && rawSeverity.isEmpty()
+                ? "warning"
+                : RemoteCommunicationPolicy.normalizeSeverity(rawSeverity);
+        boolean hasTimeoutSec = request.has("timeoutSec") && !request.isNull("timeoutSec");
+        int requestedTimeoutSec = hasTimeoutSec ? request.optInt("timeoutSec", 0) : 0;
+
+        if (RemoteCommunicationPolicy.KIND_FULLSCREEN.equals(requestedKind)) {
+            int normTimeout = RemoteCommunicationPolicy.normalizeFullscreenTimeoutSec(
+                    requestedTimeoutSec, hasTimeoutSec, duration);
+            if (carOff) {
+                MessageOverlayController.dismiss();
+                ScreenDeterrent.RemoteMessageResult sr =
+                        ScreenDeterrent.getInstance().showRemoteMessage(
+                                request.optString("title", ""),
+                                message,
+                                severity,
+                                normTimeout);
+                JSONObject response = new JSONObject()
+                        .put("success", sr.displayed)
+                        .put("status", sr.displayed ? "displayed" : "failed")
+                        .put("renderedKind", RemoteCommunicationPolicy.KIND_FULLSCREEN)
+                        .put("renderSurface", "surface_control")
+                        .put("effectiveTimeoutSec", sr.effectiveTimeoutSec)
+                        .put("downgraded", false);
+                if (sr.reason != null && !sr.reason.isEmpty()) {
+                    response.put("reason", sr.reason);
+                }
+                HttpResponse.sendJson(out, sr.displayed ? 200 : 503, response.toString());
+                return;
+            }
+
+            boolean parked = VehicleCommunicationSafety.isParked();
+            String renderedKind =
+                    RemoteCommunicationPolicy.effectiveKind(requestedKind, parked);
+            if (RemoteCommunicationPolicy.KIND_FULLSCREEN.equals(renderedKind)) {
+                ScreenDeterrent.cancelRemoteMessageIfInitialized();
+                MessageOverlayController.DisplayResult result =
+                        MessageOverlayController.showFullscreenAcknowledged(
+                                request.optString("title", ""),
+                                message,
+                                severity,
+                                normTimeout);
+                JSONObject response = new JSONObject()
+                        .put("success", result.displayed)
+                        .put("status", result.displayed ? "displayed" : "failed")
+                        .put("renderedKind", RemoteCommunicationPolicy.KIND_FULLSCREEN)
+                        .put("renderSurface", "overlay")
+                        .put("effectiveTimeoutSec", normTimeout)
+                        .put("downgraded", false);
+                if (result.reason != null && !result.reason.isEmpty()) {
+                    response.put("reason", result.reason);
+                }
+                HttpResponse.sendJson(out, result.displayed ? 200 : 503, response.toString());
+                return;
+            }
+
+            MessageOverlayController.DisplayResult result =
+                    MessageOverlayController.showToastAcknowledged(
+                            message, duration, position, severity);
+            JSONObject response = new JSONObject()
+                    .put("success", result.displayed)
+                    .put("status", result.displayed ? "displayed" : "failed")
+                    .put("renderedKind", RemoteCommunicationPolicy.KIND_TOAST)
+                    .put("renderSurface", "overlay")
+                    .put("downgraded", true);
+            if (result.reason != null && !result.reason.isEmpty()) {
+                response.put("reason", result.reason);
+            }
+            HttpResponse.sendJson(out, result.displayed ? 200 : 503, response.toString());
+            return;
+        }
+
+        boolean parked = VehicleCommunicationSafety.isParked();
+        String renderedKind =
+                RemoteCommunicationPolicy.effectiveKind(requestedKind, parked);
 
         MessageOverlayController.DisplayResult result;
         if ("dialog".equals(renderedKind)) {

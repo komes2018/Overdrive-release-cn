@@ -76,6 +76,27 @@ public final class RemoteCommunicationAvailability {
         return ready();
     }
 
+    public static Result fullscreenMessage(
+            boolean carKnownOff,
+            RemoteCommunicationSettings.Snapshot settings,
+            Boolean overlayPermission) {
+        if (settings.emergencyDisabled) return emergencyDisabled();
+        if (!settings.messagesEnabled) {
+            return unavailable(
+                    "messages_disabled",
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.messages_disabled_reason",
+                            "Remote messages are disabled in the car settings"),
+                    inCar(com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.messages_disabled_action",
+                            "enable Remote messages.")));
+        }
+        if (!carKnownOff && Boolean.FALSE.equals(overlayPermission)) {
+            return overlayPermission();
+        }
+        return ready();
+    }
+
     public static Result listener(
             boolean carKnownOff,
             RemoteCommunicationSettings.Snapshot settings,

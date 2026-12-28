@@ -49,6 +49,8 @@ public class DeterrentActivity extends Activity {
     private static final long ABSOLUTE_MAX_MS = 60_000;
     private static final String EXTRA_INPUT_TOKEN = "deterrentInputToken";
     private static final String EXTRA_PREVIEW = "deterrentPreview";
+    private static final String EXTRA_MAX_DURATION_MS = "deterrentMaxDurationMs";
+    private static final long REMOTE_MESSAGE_MAX_MS = 630_000L;
     private static final int DAEMON_IPC_PORT = 19877;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -61,6 +63,7 @@ public class DeterrentActivity extends Activity {
      *  the next fire and self-finish seconds in, dropping touch capture while the daemon's
      *  layer stayed up. Separate from {@link #createdAtElapsedMs} on purpose. */
     private long deterrentStartedAtElapsedMs = 0;
+    private long activeMaxDurationMs = ABSOLUTE_MAX_MS;
     private boolean finishing = false;
     private boolean teardownFinishScheduled = false;
     private boolean previewLaunch = false;
@@ -88,7 +91,7 @@ public class DeterrentActivity extends Activity {
         @Override public void run() {
             if (finishing) return;
             if (SystemClock.elapsedRealtime() - deterrentStartedAtElapsedMs
-                    > ABSOLUTE_MAX_MS) {
+                    > activeMaxDurationMs) {
                 finishAfterTeardownGrace();
                 return;
             }
@@ -112,6 +115,7 @@ public class DeterrentActivity extends Activity {
         deterrentStartedAtElapsedMs = createdAtElapsedMs;
         inputCaptureToken = inputToken(getIntent());
         previewLaunch = isPreviewIntent(getIntent());
+        activeMaxDurationMs = maxDurationMs(getIntent());
 
         // Best-effort flags. Most of these are noise during ACC-off because
         // BYD's compositor ignores us anyway, but they cost nothing and help
@@ -168,6 +172,7 @@ public class DeterrentActivity extends Activity {
         setIntent(intent);
         inputCaptureToken = inputToken(intent);
         previewLaunch = isPreviewIntent(intent);
+        activeMaxDurationMs = maxDurationMs(intent);
         if (inputWindowFocused) restartInputCapture();
     }
 
@@ -264,6 +269,12 @@ public class DeterrentActivity extends Activity {
 
     private static boolean isPreviewIntent(android.content.Intent intent) {
         return intent != null && intent.getBooleanExtra(EXTRA_PREVIEW, false);
+    }
+
+    private static long maxDurationMs(android.content.Intent intent) {
+        if (intent == null) return ABSOLUTE_MAX_MS;
+        long requested = intent.getLongExtra(EXTRA_MAX_DURATION_MS, ABSOLUTE_MAX_MS);
+        return Math.max(ABSOLUTE_MAX_MS, Math.min(REMOTE_MESSAGE_MAX_MS, requested));
     }
 
     private void restartInputCapture() {

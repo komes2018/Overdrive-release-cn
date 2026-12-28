@@ -1,8 +1,10 @@
 package com.overdrive.app.byd;
 
+import com.overdrive.app.communication.VehicleCommunicationSafety;
 import com.overdrive.app.logging.DaemonLogger;
 
 import java.io.DataInputStream;
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -30,6 +32,14 @@ public final class MessageOverlayController {
     private static final String SERVICE = "com.overdrive.app/.overlay.MessageOverlayService";
     private static final String ACTION_DISMISS = "com.overdrive.app.action.DISMISS_MESSAGE";
     private static final int ACK_TIMEOUT_MS = 3000;
+    private static final int FULLSCREEN_ACK_TIMEOUT_MS = 4000;
+    private static final int FULLSCREEN_SAFETY_POLL_MS = 500;
+
+    private static final Object fullscreenSocketLock = new Object();
+    private static volatile boolean fullscreenActive = false;
+    private static volatile String activeFullscreenMessage = "";
+    private static volatile long fullscreenGeneration = 0L;
+    private static Socket fullscreenWatcherSocket;
 
     private MessageOverlayController() {}
 
@@ -105,10 +115,159 @@ public final class MessageOverlayController {
                 dialogCommand(title, message, button, severity, timeoutSec, ackArgs));
     }
 
-    /** Dismiss any showing toast/dialog. Idempotent (no-op if nothing is up). */
+    /** Display a persistent high-visibility fullscreen shout and watch driving safety. */
+    public static DisplayResult showFullscreenAcknowledged(
+            String title, String message, String severity, int timeoutSec) {
+        if (message == null || message.trim().isEmpty()) {
+            return DisplayResult.failed(com.overdrive.app.server.Messages.getOrDefault(
+                    "comm.overlay_msg_required", "Message is required"));
+        }
+        String trimmedMessage = message.trim();
+        int safeTimeoutSec = Math.max(0, timeoutSec);
+        try (ServerSocket server = new ServerSocket()) {
+            server.setReuseAddress(true);
+            server.bind(new InetSocketAddress(
+                    InetAddress.getByName("127.0.0.1"), 0), 1);
+            server.setSoTimeout(FULLSCREEN_ACK_TIMEOUT_MS);
+            String token = UUID.randomUUID().toString();
+            String ackArgs = " --es ackPort " + q(String.valueOf(server.getLocalPort()))
+                    + " --es ackToken " + q(token);
+            exec(fullscreenCommand(title, trimmedMessage, severity, safeTimeoutSec, ackArgs));
+
+            Socket client = null;
+            boolean handedToWatcher = false;
+            try {
+                client = server.accept();
+                client.setSoTimeout(1000);
+                DataInputStream input = new DataInputStream(client.getInputStream());
+                String receivedToken = input.readUTF();
+                String status = input.readUTF();
+                String reason = input.readUTF();
+                if (!token.equals(receivedToken)) {
+                    return DisplayResult.failed(
+                            com.overdrive.app.server.Messages.getOrDefault(
+                                    "comm.overlay_ack_rejected",
+                                    "Message acknowledgement was rejected"));
+                }
+                if (!"DISPLAYED".equals(status)) {
+                    return DisplayResult.failed(
+                            reason == null || reason.trim().isEmpty()
+                                    ? com.overdrive.app.server.Messages.getOrDefault(
+                                            "comm.overlay_display_failed",
+                                            "The car could not display the message")
+                                    : reason);
+                }
+
+                final long gen;
+                final Socket prevSocket;
+                synchronized (fullscreenSocketLock) {
+                    prevSocket = fullscreenWatcherSocket;
+                    fullscreenWatcherSocket = client;
+                    gen = ++fullscreenGeneration;
+                    fullscreenActive = true;
+                    activeFullscreenMessage = trimmedMessage;
+                }
+                if (prevSocket != null && prevSocket != client) {
+                    try { prevSocket.close(); } catch (Throwable ignored) {}
+                }
+                handedToWatcher = true;
+                startFullscreenSafetyWatcher(client, gen, safeTimeoutSec);
+                return DisplayResult.displayed();
+            } catch (SocketTimeoutException timeout) {
+                return DisplayResult.failed(
+                        com.overdrive.app.server.Messages.getOrDefault(
+                                "comm.overlay_no_ack",
+                                "The car did not acknowledge the message"));
+            } finally {
+                if (!handedToWatcher && client != null) {
+                    try { client.close(); } catch (Throwable ignored) {}
+                }
+            }
+        } catch (Throwable error) {
+            logger.warn("Fullscreen message acknowledgement failed: " + error.getMessage());
+            return DisplayResult.failed(
+                    com.overdrive.app.server.Messages.getOrDefault(
+                            "comm.overlay_unavailable",
+                            "The car message service is unavailable"));
+        }
+    }
+
+    public static boolean isFullscreenActive() {
+        return fullscreenActive;
+    }
+
+    public static String getActiveFullscreenMessage() {
+        return activeFullscreenMessage;
+    }
+
+    /** Dismiss any showing toast/dialog/fullscreen message. Idempotent (no-op if nothing is up). */
     public static void dismiss() {
+        clearFullscreenStateAndCloseWatcher();
         exec("am broadcast -a " + ACTION_DISMISS + " -p " + PKG);
         exec("am stopservice -n " + SERVICE);
+    }
+
+    private static void clearFullscreenStateAndCloseWatcher() {
+        Socket toClose;
+        synchronized (fullscreenSocketLock) {
+            fullscreenGeneration++;
+            fullscreenActive = false;
+            activeFullscreenMessage = "";
+            toClose = fullscreenWatcherSocket;
+            fullscreenWatcherSocket = null;
+        }
+        if (toClose != null) {
+            try { toClose.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void startFullscreenSafetyWatcher(
+            Socket client, long gen, int timeoutSec) {
+        final long startNanos = System.nanoTime();
+        final long maxNanos = timeoutSec > 0
+                ? (timeoutSec + 3L) * 1_000_000_000L
+                : 0L;
+        Thread watcher = new Thread(() -> {
+            try {
+                client.setSoTimeout(FULLSCREEN_SAFETY_POLL_MS);
+                while (gen == fullscreenGeneration) {
+                    try {
+                        int b = client.getInputStream().read();
+                        if (b == -1) {
+                            break;
+                        }
+                    } catch (SocketTimeoutException tick) {
+                        if (gen != fullscreenGeneration) break;
+                        boolean parked = VehicleCommunicationSafety.isParked();
+                        boolean carOff = VehicleCommunicationSafety.isCarKnownOff();
+                        if (!parked || carOff) {
+                            logger.info("Fullscreen overlay auto-dismissed (parked="
+                                    + parked + ", carOff=" + carOff + ")");
+                            dismiss();
+                            break;
+                        }
+                        if (maxNanos > 0L && (System.nanoTime() - startNanos) >= maxNanos) {
+                            break;
+                        }
+                    }
+                }
+            } catch (IOException closed) {
+                // Socket closed because overlay dismissed on head unit or remotely.
+            } finally {
+                synchronized (fullscreenSocketLock) {
+                    if (gen == fullscreenGeneration) {
+                        fullscreenActive = false;
+                        activeFullscreenMessage = "";
+                        if (fullscreenWatcherSocket == client) {
+                            fullscreenWatcherSocket = null;
+                        }
+                    }
+                }
+                try { client.close(); } catch (Throwable ignored) {}
+            }
+        }, "FullscreenMsgSafety");
+        watcher.setDaemon(true);
+        watcher.start();
     }
 
     private static String orDefault(String v, String def) {
@@ -187,6 +346,19 @@ public final class MessageOverlayController {
                 + " --es button " + q(orDefault(button, "OK"))
                 + " --es severity " + q(orDefault(severity, "info"))
                 + " --ei timeoutSec " + Math.max(0, timeoutSec)
+                + ackArgs;
+    }
+
+    private static String fullscreenCommand(
+            String title, String message, String severity, int timeoutSec,
+            String ackArgs) {
+        return "am start-foreground-service -n " + SERVICE
+                + " --es kind fullscreen"
+                + " --es title " + q(orDefault(title, ""))
+                + " --es message " + q(orDefault(message, ""))
+                + " --es severity " + q(orDefault(severity, "warning"))
+                + " --ei timeoutSec " + Math.max(0, timeoutSec)
+                + " --ez keepAlive true"
                 + ackArgs;
     }
 

@@ -37,6 +37,31 @@ public class RemoteCommunicationPolicyTest {
     }
 
     @Test
+    public void normalizesAndGatesFullscreenShoutKinds() {
+        assertEquals("fullscreen", RemoteCommunicationPolicy.normalizeKind("fullscreen"));
+        assertEquals("fullscreen", RemoteCommunicationPolicy.normalizeKind(" BANNER "));
+        assertEquals("fullscreen", RemoteCommunicationPolicy.normalizeKind("Shout"));
+        assertEquals("fullscreen", RemoteCommunicationPolicy.effectiveKind("fullscreen", true));
+        assertEquals("toast", RemoteCommunicationPolicy.effectiveKind("fullscreen", false));
+        assertEquals("toast", RemoteCommunicationPolicy.effectiveKind("banner", false));
+    }
+
+    @Test
+    public void clampsFullscreenAndAccOffTimeouts() {
+        assertEquals(0, RemoteCommunicationPolicy.normalizeFullscreenTimeoutSec(0, true, "short"));
+        assertEquals(0, RemoteCommunicationPolicy.normalizeFullscreenTimeoutSec(-5, true, "short"));
+        assertEquals(10, RemoteCommunicationPolicy.normalizeFullscreenTimeoutSec(5, true, "long"));
+        assertEquals(3600, RemoteCommunicationPolicy.normalizeFullscreenTimeoutSec(9999, true, "long"));
+        assertEquals(60, RemoteCommunicationPolicy.normalizeFullscreenTimeoutSec(0, false, "short"));
+        assertEquals(0, RemoteCommunicationPolicy.normalizeFullscreenTimeoutSec(0, false, "long"));
+        assertEquals(0, RemoteCommunicationPolicy.normalizeFullscreenTimeoutSec(0, false, ""));
+        assertEquals(600, RemoteCommunicationPolicy.effectiveAccOffTimeoutSec(0));
+        assertEquals(600, RemoteCommunicationPolicy.effectiveAccOffTimeoutSec(1800));
+        assertEquals(10, RemoteCommunicationPolicy.effectiveAccOffTimeoutSec(3));
+        assertEquals(180, RemoteCommunicationPolicy.effectiveAccOffTimeoutSec(180));
+    }
+
+    @Test
     public void normalizesMessageOptionsAndOutputLevel() {
         assertEquals("alert",
                 RemoteCommunicationPolicy.normalizeSeverity("danger"));

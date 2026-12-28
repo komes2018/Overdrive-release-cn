@@ -1839,6 +1839,9 @@
         "overlay_ack_rejected": "Message acknowledgement was rejected",
         "overlay_display_failed": "The car could not display the message",
         "overlay_no_ack": "The car did not acknowledge the message",
-        "overlay_unavailable": "The car message service is unavailable"
+        "overlay_unavailable": "The car message service is unavailable",
+        "acc_off_shout_unsafe": "Vehicle state is not safe for ACC-off fullscreen display",
+        "acc_off_shout_timeout": "Timed out waking the screen for fullscreen shout",
+        "acc_off_shout_surface_failed": "Failed to render fullscreen shout on the car screen"
     }
 }

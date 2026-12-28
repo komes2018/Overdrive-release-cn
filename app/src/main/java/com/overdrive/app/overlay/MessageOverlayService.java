@@ -1,5 +1,7 @@
 package com.overdrive.app.overlay;
 
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -8,12 +10,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.text.TextPaint;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -68,8 +72,13 @@ public final class MessageOverlayService extends Service {
 
     private WindowManager windowManager;
     private View overlayView;
+    private ObjectAnimator pulseAnimator;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable autoDismiss;
+    private Runnable countdownTick;
+    private final Object lifecycleSocketLock = new Object();
+    private volatile int overlayGeneration = 0;
+    private volatile Socket fullscreenLifecycleSocket;
     private boolean dismissReceiverRegistered;
 
     /** Tears down any showing message on the ACTION_DISMISS broadcast — the broadcast
@@ -107,7 +116,9 @@ public final class MessageOverlayService extends Service {
         try {
             String kind = orDefault(intent.getStringExtra("kind"), "toast");
             boolean displayed;
-            if ("dialog".equalsIgnoreCase(kind)) {
+            if ("fullscreen".equalsIgnoreCase(kind)) {
+                displayed = showFullscreen(intent);
+            } else if ("dialog".equalsIgnoreCase(kind)) {
                 displayed = showDialog(intent);
             } else {
                 displayed = showToast(intent);
@@ -232,6 +243,191 @@ public final class MessageOverlayService extends Service {
         return true;
     }
 
+    // ── Fullscreen high-visibility shout ─────────────────────────────────────
+
+    private boolean showFullscreen(Intent intent) {
+        String message = orDefault(intent.getStringExtra("message"), "").trim();
+        if (message.isEmpty()) { stopSelf(); return false; }
+        String severity = orDefault(intent.getStringExtra("severity"), "warning");
+        FullscreenMessageStyle.Palette palette =
+                FullscreenMessageStyle.Palette.forSeverity(severity);
+        String title = orDefault(intent.getStringExtra("title"), palette.defaultTitleZh).trim();
+        if (title.isEmpty()) title = palette.defaultTitleZh;
+        int timeoutSec = Math.max(0, intent.getIntExtra("timeoutSec", 0));
+
+        Context ctx = themedContext();
+
+        FrameLayout root = new FrameLayout(ctx);
+        root.setBackgroundColor(palette.bgColor);
+
+        LinearLayout frame = new LinearLayout(ctx);
+        frame.setOrientation(LinearLayout.VERTICAL);
+        frame.setGravity(Gravity.CENTER_HORIZONTAL);
+        GradientDrawable frameBg = new GradientDrawable();
+        frameBg.setColor(palette.bgColor);
+        frameBg.setCornerRadius(dp(ctx, 22));
+        frameBg.setStroke(dp(ctx, 8), palette.borderColor);
+        frame.setBackground(frameBg);
+        int padH = dp(ctx, 28);
+        int padV = dp(ctx, 22);
+        frame.setPadding(padH, padV, padH, padV);
+
+        FrameLayout.LayoutParams frameLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        int inset = dp(ctx, 14);
+        frameLp.setMargins(inset, inset, inset, inset);
+        root.addView(frame, frameLp);
+
+        // Top badge pill with pulsing dot.
+        LinearLayout pill = new LinearLayout(ctx);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setColor(palette.badgeBgColor);
+        pillBg.setCornerRadius(dp(ctx, 999));
+        pill.setBackground(pillBg);
+        pill.setPadding(dp(ctx, 24), dp(ctx, 10), dp(ctx, 24), dp(ctx, 10));
+
+        View dot = new View(ctx);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(palette.pulseDotColor);
+        dot.setBackground(dotBg);
+        int dotSize = dp(ctx, 14);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dotSize, dotSize);
+        dotLp.rightMargin = dp(ctx, 12);
+        pill.addView(dot, dotLp);
+
+        TextView tvTitle = new TextView(ctx);
+        tvTitle.setText(title);
+        tvTitle.setTextColor(palette.badgeTextColor);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tvTitle.setLetterSpacing(0.10f);
+        tvTitle.setMaxLines(1);
+        pill.addView(tvTitle);
+
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        frame.addView(pill, pillLp);
+
+        // Center massive auto-fitted message.
+        FrameLayout messageHost = new FrameLayout(ctx);
+        LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        hostLp.topMargin = dp(ctx, 16);
+        hostLp.bottomMargin = dp(ctx, 16);
+        frame.addView(messageHost, hostLp);
+
+        final TextView tvMessage = new TextView(ctx);
+        tvMessage.setText(message);
+        tvMessage.setTextColor(palette.textColor);
+        tvMessage.setTypeface(Typeface.DEFAULT_BOLD);
+        tvMessage.setGravity(Gravity.CENTER);
+        tvMessage.setIncludeFontPadding(false);
+        tvMessage.setLineSpacing(0f, FullscreenMessageStyle.LINE_SPACING_MULT);
+        tvMessage.setTextSize(TypedValue.COMPLEX_UNIT_SP, 48);
+        messageHost.addView(tvMessage, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final int[] lastBounds = new int[] {0, 0};
+        final String[] lastText = new String[] {""};
+        final int hostPadH = dp(ctx, 24);
+        final int hostPadV = dp(ctx, 16);
+        final String messageSnapshot = message;
+        messageHost.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                               oldLeft, oldTop, oldRight, oldBottom) -> {
+            int w = right - left;
+            int h = bottom - top;
+            if (w <= 0 || h <= 0) return;
+            if (w == lastBounds[0] && h == lastBounds[1]
+                    && messageSnapshot.equals(lastText[0])) {
+                return;
+            }
+            lastBounds[0] = w;
+            lastBounds[1] = h;
+            lastText[0] = messageSnapshot;
+            int availW = Math.max(1, w - hostPadH);
+            int availH = Math.max(1, h - hostPadV);
+            float minAxis = Math.min(availW, availH);
+            float minPx = Math.max(dp(ctx, 24), minAxis * 0.04f);
+            float maxPx = Math.min(dp(ctx, 220), minAxis * 0.42f);
+            TextPaint paintCopy = new TextPaint(tvMessage.getPaint());
+            float bestPx = FullscreenMessageStyle.computeBestTextSizePx(
+                    messageSnapshot, paintCopy, availW, availH, minPx, maxPx);
+            tvMessage.setTextSize(TypedValue.COMPLEX_UNIT_PX, bestPx);
+        });
+
+        // Bottom status/countdown + prominent close button.
+        LinearLayout footer = new LinearLayout(ctx);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+
+        final TextView tvFooter = new TextView(ctx);
+        tvFooter.setTextColor(palette.subTextColor);
+        tvFooter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        tvFooter.setTypeface(Typeface.DEFAULT_BOLD);
+        tvFooter.setText(timeoutSec > 0
+                ? formatRemainingText(timeoutSec)
+                : "持续醒目显示中");
+        footer.addView(tvFooter);
+
+        View spacer = new View(ctx);
+        footer.addView(spacer, new LinearLayout.LayoutParams(dp(ctx, 24), 1));
+
+        Button btnClose = new Button(ctx);
+        btnClose.setText("关闭显示");
+        btnClose.setAllCaps(false);
+        btnClose.setTextColor(palette.buttonTextColor);
+        btnClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        btnClose.setTypeface(Typeface.DEFAULT_BOLD);
+        btnClose.setMinHeight(dp(ctx, 52));
+        btnClose.setPadding(dp(ctx, 28), dp(ctx, 10), dp(ctx, 28), dp(ctx, 10));
+        GradientDrawable btnBg = new GradientDrawable();
+        btnBg.setColor(palette.buttonBgColor);
+        btnBg.setCornerRadius(dp(ctx, 14));
+        btnBg.setStroke(dp(ctx, 2), palette.borderColor);
+        btnClose.setBackground(btnBg);
+        btnClose.setOnClickListener(v -> dismissAndStop());
+        footer.addView(btnClose);
+
+        frame.addView(footer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (!replaceOverlay(root, fullscreenLayoutParams())) return false;
+
+        ObjectAnimator animator = ObjectAnimator.ofFloat(dot, "alpha", 1f, 0.2f);
+        animator.setDuration(750L);
+        animator.setRepeatCount(ValueAnimator.INFINITE);
+        animator.setRepeatMode(ValueAnimator.REVERSE);
+        pulseAnimator = animator;
+        animator.start();
+
+        cancelDismiss();
+        if (timeoutSec > 0) {
+            final long endAtUptimeMs = android.os.SystemClock.uptimeMillis() + timeoutSec * 1000L;
+            scheduleDismiss(timeoutSec * 1000L);
+            countdownTick = new Runnable() {
+                @Override public void run() {
+                    long remainMs = endAtUptimeMs - android.os.SystemClock.uptimeMillis();
+                    if (remainMs <= 0L) return;
+                    int remainSec = (int) Math.ceil(remainMs / 1000.0);
+                    tvFooter.setText(formatRemainingText(remainSec));
+                    handler.postDelayed(this, 1000L);
+                }
+            };
+            handler.postDelayed(countdownTick, 1000L);
+        }
+        return true;
+    }
+
+    private static String formatRemainingText(int remainSec) {
+        int safe = Math.max(0, remainSec);
+        int mins = safe / 60;
+        int secs = safe % 60;
+        return String.format(java.util.Locale.US, "剩余 %02d:%02d 后自动关闭", mins, secs);
+    }
+
     // ── Overlay plumbing ───────────────────────────────────────────────────────
 
     private boolean replaceOverlay(View view, WindowManager.LayoutParams lp) {
@@ -265,8 +461,16 @@ public final class MessageOverlayService extends Service {
         }
         if (port <= 0 || port > 65535) return;
 
+        final boolean keepAlive = displayed && intent.getBooleanExtra("keepAlive", false);
+        final int ackGen;
+        synchronized (lifecycleSocketLock) {
+            ackGen = overlayGeneration;
+        }
+
         Thread callback = new Thread(() -> {
-            try (Socket socket = new Socket()) {
+            Socket socket = new Socket();
+            boolean handedOff = false;
+            try {
                 socket.connect(new InetSocketAddress("127.0.0.1", port), 1000);
                 DataOutputStream output =
                         new DataOutputStream(socket.getOutputStream());
@@ -274,10 +478,26 @@ public final class MessageOverlayService extends Service {
                 output.writeUTF(displayed ? "DISPLAYED" : "FAILED");
                 output.writeUTF(reason == null ? "" : reason);
                 output.flush();
+                if (keepAlive) {
+                    synchronized (lifecycleSocketLock) {
+                        if (ackGen == overlayGeneration && overlayView != null) {
+                            Socket prev = fullscreenLifecycleSocket;
+                            fullscreenLifecycleSocket = socket;
+                            handedOff = true;
+                            if (prev != null && prev != socket) {
+                                try { prev.close(); } catch (Throwable ignored) {}
+                            }
+                        }
+                    }
+                }
             } catch (Throwable error) {
                 logger.warn(
                         "Acknowledgement callback failed: "
                                 + error.getMessage());
+            } finally {
+                if (!handedOff) {
+                    try { socket.close(); } catch (Throwable ignored) {}
+                }
             }
         }, "MessageOverlayAck");
         callback.setDaemon(true);
@@ -285,6 +505,19 @@ public final class MessageOverlayService extends Service {
     }
 
     private void removeOverlay() {
+        if (pulseAnimator != null) {
+            try { pulseAnimator.cancel(); } catch (Throwable ignored) {}
+            pulseAnimator = null;
+        }
+        Socket toClose;
+        synchronized (lifecycleSocketLock) {
+            overlayGeneration++;
+            toClose = fullscreenLifecycleSocket;
+            fullscreenLifecycleSocket = null;
+        }
+        if (toClose != null) {
+            try { toClose.close(); } catch (Throwable ignored) {}
+        }
         if (overlayView != null) {
             try { windowManager.removeView(overlayView); } catch (Throwable ignored) {}
             overlayView = null;
@@ -317,6 +550,21 @@ public final class MessageOverlayService extends Service {
                 PixelFormat.TRANSLUCENT);
     }
 
+    /** Fullscreen shout window: max brightness, keep screen on, non-focusable, touchable Close button. */
+    private WindowManager.LayoutParams fullscreenLayoutParams() {
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayWindowType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_FULLSCREEN
+                        | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                PixelFormat.TRANSLUCENT);
+        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL;
+        return lp;
+    }
+
     private static int overlayWindowType() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -331,6 +579,7 @@ public final class MessageOverlayService extends Service {
 
     private void cancelDismiss() {
         if (autoDismiss != null) { handler.removeCallbacks(autoDismiss); autoDismiss = null; }
+        if (countdownTick != null) { handler.removeCallbacks(countdownTick); countdownTick = null; }
     }
 
     private void dismissAndStop() {

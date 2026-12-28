@@ -12,14 +12,18 @@ import android.graphics.Typeface;
 import android.graphics.Point;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.text.StaticLayout;
+import android.text.TextPaint;
 import android.view.Display;
 import android.view.Surface;
 import android.view.WindowManager;
 
 import com.overdrive.app.byd.routing.DrivingSafetyGuard;
+import com.overdrive.app.communication.RemoteCommunicationPolicy;
 import com.overdrive.app.config.UnifiedConfigManager;
 import com.overdrive.app.daemon.DaemonBootstrap;
 import com.overdrive.app.logging.DaemonLogger;
+import com.overdrive.app.overlay.FullscreenMessageStyle;
 import com.overdrive.app.server.Messages;
 import com.overdrive.app.util.DaemonFonts;
 
@@ -28,10 +32,14 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileInputStream;
 import java.lang.reflect.Method;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Daemon-side coordinator for the Screen Deterrent feature.
@@ -194,6 +202,13 @@ public final class ScreenDeterrent {
     private boolean restorePanelAfterSession = false;
     private boolean panelWokenBySession = false;
     private boolean previewSession = false;
+    private volatile boolean remoteMessageSession = false;
+    private volatile long remoteMessageDeadlineElapsedMs = 0L;
+    private volatile String activeRemoteTitle = "";
+    private volatile String activeRemoteMessage = "";
+    private volatile String activeRemoteSeverity = "warning";
+    private final AtomicInteger remoteMessageRevision = new AtomicInteger(0);
+    private volatile Typeface cachedCjkTypeface = null;
 
     private ScreenDeterrent() {
         // Pure in-memory listener (runs inside UCM's OS file lock — zero I/O)
@@ -300,7 +315,8 @@ public final class ScreenDeterrent {
             }
             long now = SystemClock.elapsedRealtime();
             if (extendDeadlineElapsedMs.get() <= now
-                    && previewDeadlineElapsedMs <= now) {
+                    && previewDeadlineElapsedMs <= now
+                    && remoteMessageDeadlineElapsedMs <= now) {
                 return 0L;
             }
             activeInputCaptureId = ++inputCaptureSequence;
@@ -338,6 +354,7 @@ public final class ScreenDeterrent {
         terminalStopRequested.set(true);
         extendDeadlineElapsedMs.set(0);
         previewDeadlineElapsedMs = 0;
+        remoteMessageDeadlineElapsedMs = 0L;
         return true;
     }
 
@@ -440,9 +457,14 @@ public final class ScreenDeterrent {
         boolean restorePanel = restorePanelAfterSession;
         boolean wokePanel = panelWokenBySession;
         boolean wasPreview = previewSession;
+        boolean wasRemoteMessage = remoteMessageSession;
         restorePanelAfterSession = false;
         panelWokenBySession = false;
         previewSession = false;
+        remoteMessageSession = false;
+        remoteMessageDeadlineElapsedMs = 0L;
+        activeRemoteMessage = "";
+        activeRemoteTitle = "";
         if (!restorePanel && wokePanel && !wasPreview
                 && !com.overdrive.app.power.StealthPanel.isUserOverrideActive()) {
             restorePanel = true;
@@ -452,7 +474,7 @@ public final class ScreenDeterrent {
             turnBacklightOff(ctx);
         }
 
-        if (!wasPreview && wokePanel && hotCacheCooldownSec > 0) {
+        if (!wasPreview && !wasRemoteMessage && wokePanel && hotCacheCooldownSec > 0) {
             lastMotionSessionEndElapsedMs = SystemClock.elapsedRealtime();
         }
         activeMotionSessionStartElapsedMs = 0L;
@@ -969,9 +991,12 @@ public final class ScreenDeterrent {
         try {
             long remainingMs = Math.max(
                     0L, deadlineElapsedMs - SystemClock.elapsedRealtime());
+            // Keep published horizon comfortably inside AccSentryDaemon's 5-min safety ceiling
+            // while still refreshing at 1 Hz for longer ACC-OFF shout sessions.
+            long gatedRemainingMs = Math.min(remainingMs, 120_000L);
             java.util.Map<String, Object> gate = new java.util.HashMap<>();
             gate.put("screenDeterrentActiveUntilMs",
-                    System.currentTimeMillis() + remainingMs);
+                    System.currentTimeMillis() + gatedRemainingMs);
             gate.put("screenDeterrentPreviewActive", preview);
             if (resetSession) {
                 gate.put("screenDeterrentUserDismissed", false);
@@ -1384,6 +1409,10 @@ public final class ScreenDeterrent {
     }
 
     private static void launchActivity(String inputToken, boolean preview) {
+        launchActivity(inputToken, preview, 0L);
+    }
+
+    private static void launchActivity(String inputToken, boolean preview, long maxDurationMs) {
         try {
             // TWO fixes here, both the same class of bug:
             //
@@ -1421,6 +1450,11 @@ public final class ScreenDeterrent {
                 cmd.add("--ez");
                 cmd.add("deterrentPreview");
                 cmd.add("true");
+            }
+            if (maxDurationMs > 60_000L) {
+                cmd.add("--el");
+                cmd.add("deterrentMaxDurationMs");
+                cmd.add(String.valueOf(maxDurationMs));
             }
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
@@ -1595,5 +1629,495 @@ public final class ScreenDeterrent {
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    // ── Remote fullscreen shout (ACC OFF SurfaceControl path) ──────────────
+
+    public static final class RemoteMessageResult {
+        public final boolean displayed;
+        public final int effectiveTimeoutSec;
+        public final String reason;
+
+        private RemoteMessageResult(boolean displayed, int effectiveTimeoutSec, String reason) {
+            this.displayed = displayed;
+            this.effectiveTimeoutSec = effectiveTimeoutSec;
+            this.reason = reason == null ? "" : reason;
+        }
+
+        public static RemoteMessageResult displayed(int effectiveTimeoutSec) {
+            return new RemoteMessageResult(true, effectiveTimeoutSec, "");
+        }
+
+        public static RemoteMessageResult failed(String reason) {
+            return new RemoteMessageResult(false, 0, reason);
+        }
+    }
+
+    public static void cancelRemoteMessageIfInitialized() {
+        ScreenDeterrent current = instance;
+        if (current != null && current.remoteMessageSession) {
+            current.cancel();
+        }
+    }
+
+    public static boolean isRemoteMessageActiveIfInitialized() {
+        ScreenDeterrent current = instance;
+        return current != null
+                && current.remoteMessageSession
+                && current.inFlight.get()
+                && current.remoteMessageDeadlineElapsedMs > SystemClock.elapsedRealtime();
+    }
+
+    public static String getActiveRemoteMessageIfInitialized() {
+        ScreenDeterrent current = instance;
+        return isRemoteMessageActiveIfInitialized() ? current.activeRemoteMessage : "";
+    }
+
+    /**
+     * Render a full-screen high-visibility shout directly onto a SurfaceControl
+     * layer above BYD's ACC-off animation layer. Supports live hot-update when
+     * another shout is already active.
+     */
+    public RemoteMessageResult showRemoteMessage(
+            String title, String message, String severity, int timeoutSec) {
+        String trimmedMessage = message == null ? "" : message.trim();
+        if (trimmedMessage.isEmpty()) {
+            return RemoteMessageResult.failed(Messages.getOrDefault(
+                    "comm.overlay_msg_required", "Message is required"));
+        }
+        if (isAccUnsafe() || DrivingSafetyGuard.isMovementBlocked()) {
+            return RemoteMessageResult.failed(Messages.getOrDefault(
+                    "comm.acc_off_shout_unsafe",
+                    "Vehicle state is not safe for ACC-off fullscreen display"));
+        }
+        Context ctx = resolveContext();
+        if (ctx == null) {
+            return RemoteMessageResult.failed(
+                    Messages.get("errors.screen_deterrent_daemon_not_ready"));
+        }
+
+        String normSeverity = (severity == null || severity.trim().isEmpty())
+                ? "warning" : severity.trim().toLowerCase();
+        FullscreenMessageStyle.Palette palette =
+                FullscreenMessageStyle.Palette.forSeverity(normSeverity);
+        String resolvedTitle = (title == null || title.trim().isEmpty())
+                ? palette.defaultTitleZh : title.trim();
+        int effectiveSec = RemoteCommunicationPolicy.effectiveAccOffTimeoutSec(timeoutSec);
+        long newDeadline = SystemClock.elapsedRealtime() + effectiveSec * 1000L;
+
+        // Hot-update an active ACC-off shout in place to avoid flicker.
+        synchronized (inputCaptureLock) {
+            if (remoteMessageSession
+                    && inFlight.get()
+                    && !cancelled.get()
+                    && !terminalStopRequested.get()
+                    && !expectedInputCaptureToken.isEmpty()
+                    && remoteMessageDeadlineElapsedMs > SystemClock.elapsedRealtime()) {
+                activeRemoteTitle = resolvedTitle;
+                activeRemoteMessage = trimmedMessage;
+                activeRemoteSeverity = normSeverity;
+                remoteMessageDeadlineElapsedMs = newDeadline;
+                remoteMessageRevision.incrementAndGet();
+                launchActivity(expectedInputCaptureToken, false, effectiveSec * 1000L + 15_000L);
+                return RemoteMessageResult.displayed(effectiveSec);
+            }
+        }
+
+        // Preempt an active motion deterrent or manual preview cleanly.
+        if (inFlight.get() && !remoteMessageSession) {
+            cancel();
+            long waitDeadline = SystemClock.elapsedRealtime() + 1_500L;
+            while (inFlight.get() && SystemClock.elapsedRealtime() < waitDeadline) {
+                SystemClock.sleep(50L);
+            }
+        }
+
+        if (!inFlight.compareAndSet(false, true)) {
+            return RemoteMessageResult.failed(
+                    Messages.get("errors.screen_deterrent_already_active"));
+        }
+
+        restorePanelAfterSession = false;
+        panelWokenBySession = false;
+        previewSession = false;
+        remoteMessageSession = true;
+        cancelled.set(false);
+        terminalStopRequested.set(false);
+        activeRemoteTitle = resolvedTitle;
+        activeRemoteMessage = trimmedMessage;
+        activeRemoteSeverity = normSeverity;
+        remoteMessageDeadlineElapsedMs = newDeadline;
+        remoteMessageRevision.incrementAndGet();
+
+        final String inputToken = prepareInputCapture();
+        if (!publishGate(remoteMessageDeadlineElapsedMs, false, true)) {
+            terminateCurrentSession();
+            clearSessionGate();
+            remoteMessageSession = false;
+            activeRemoteMessage = "";
+            activeRemoteTitle = "";
+            inFlight.set(false);
+            terminalStopRequested.set(false);
+            return RemoteMessageResult.failed(
+                    Messages.get("errors.screen_deterrent_gate_publish_failed"));
+        }
+
+        CountDownLatch readyLatch = new CountDownLatch(1);
+        AtomicReference<String> failureRef = new AtomicReference<>("");
+        try {
+            executor.execute(() -> {
+                renderThread = Thread.currentThread();
+                try {
+                    fireRemoteMessage(ctx, inputToken, effectiveSec, readyLatch, failureRef);
+                } catch (Throwable t) {
+                    logger.warn("Remote fullscreen shout failed: " + t.getMessage());
+                    failureRef.compareAndSet("", Messages.getOrDefault(
+                            "comm.acc_off_shout_surface_failed",
+                            "Failed to render fullscreen message on screen"));
+                    terminateCurrentSession();
+                } finally {
+                    readyLatch.countDown();
+                    cleanup();
+                }
+            });
+        } catch (RuntimeException unavailable) {
+            clearSessionGate();
+            remoteMessageSession = false;
+            activeRemoteMessage = "";
+            activeRemoteTitle = "";
+            inFlight.set(false);
+            terminalStopRequested.set(false);
+            return RemoteMessageResult.failed(
+                    Messages.get("errors.screen_deterrent_worker_unavailable"));
+        }
+
+        try {
+            boolean signaled = readyLatch.await(9L, TimeUnit.SECONDS);
+            if (!signaled) {
+                cancel();
+                return RemoteMessageResult.failed(Messages.getOrDefault(
+                        "comm.acc_off_shout_timeout",
+                        "Timed out waking screen for fullscreen shout"));
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            cancel();
+            return RemoteMessageResult.failed(Messages.getOrDefault(
+                    "comm.acc_off_shout_timeout",
+                    "Timed out waking screen for fullscreen shout"));
+        }
+
+        String failure = failureRef.get();
+        if (failure != null && !failure.isEmpty()) {
+            return RemoteMessageResult.failed(failure);
+        }
+        return RemoteMessageResult.displayed(effectiveSec);
+    }
+
+    private void fireRemoteMessage(
+            Context ctx,
+            String inputToken,
+            int effectiveSec,
+            CountDownLatch readyLatch,
+            AtomicReference<String> failureRef) {
+        if (cancelled.get()
+                || terminalStopRequested.get()
+                || isAccUnsafe()
+                || DrivingSafetyGuard.isMovementBlocked()
+                || SystemClock.elapsedRealtime() >= remoteMessageDeadlineElapsedMs) {
+            failureRef.compareAndSet("", Messages.getOrDefault(
+                    "comm.acc_off_shout_unsafe",
+                    "Vehicle state is not safe for ACC-off fullscreen display"));
+            return;
+        }
+
+        restorePanelAfterSession = panelIsAlreadyDark(ctx);
+        launchActivity(inputToken, false, effectiveSec * 1000L + 15_000L);
+        wakePanel(ctx);
+        panelWokenBySession = true;
+
+        if (!waitForRemoteMessageInputCapture()) {
+            failureRef.compareAndSet("", Messages.getOrDefault(
+                    "comm.acc_off_shout_timeout",
+                    "Timed out waking screen for fullscreen shout"));
+            terminateCurrentSession();
+            return;
+        }
+
+        Point size = resolveDisplaySize(ctx);
+        int dispW = size.x;
+        int dispH = size.y;
+        Object surface = null;
+        Bitmap frame = null;
+        try {
+            surface = createBufferLayer("RemoteShout", dispW, dispH);
+            if (surface == null) {
+                failureRef.compareAndSet("", Messages.getOrDefault(
+                        "comm.acc_off_shout_surface_failed",
+                        "Failed to render fullscreen message on screen"));
+                terminateCurrentSession();
+                return;
+            }
+            if (!applyTransaction(surface, Integer.MAX_VALUE, true)) {
+                failureRef.compareAndSet("", Messages.getOrDefault(
+                        "comm.acc_off_shout_surface_failed",
+                        "Failed to render fullscreen message on screen"));
+                terminateCurrentSession();
+                return;
+            }
+
+            int renderedRev = remoteMessageRevision.get();
+            frame = buildRemoteMessageFrame(
+                    activeRemoteTitle, activeRemoteMessage, activeRemoteSeverity, dispW, dispH);
+            if (!drawBitmapToSurface(surface, frame)) {
+                failureRef.compareAndSet("", Messages.getOrDefault(
+                        "comm.acc_off_shout_surface_failed",
+                        "Failed to render fullscreen message on screen"));
+                terminateCurrentSession();
+                return;
+            }
+            readyLatch.countDown();
+
+            while (!shouldStopRemoteMessage()) {
+                int currentRev = remoteMessageRevision.get();
+                if (currentRev != renderedRev) {
+                    Bitmap updated = buildRemoteMessageFrame(
+                            activeRemoteTitle,
+                            activeRemoteMessage,
+                            activeRemoteSeverity,
+                            dispW,
+                            dispH);
+                    if (drawBitmapToSurface(surface, updated)) {
+                        if (frame != null && !frame.isRecycled()) {
+                            frame.recycle();
+                        }
+                        frame = updated;
+                        renderedRev = currentRev;
+                    } else {
+                        updated.recycle();
+                        terminateCurrentSession();
+                        return;
+                    }
+                }
+                maybeReassertWake();
+                try {
+                    Thread.sleep(STATIC_FRAME_TICK_MS);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    if (cancelled.get()) return;
+                    Thread.interrupted();
+                }
+            }
+        } finally {
+            if (frame != null) {
+                try { frame.recycle(); } catch (Throwable ignored) {}
+            }
+            if (surface != null) releaseSurface(surface);
+        }
+    }
+
+    private boolean waitForRemoteMessageInputCapture() {
+        long waitUntil = SystemClock.elapsedRealtime() + INPUT_READY_TIMEOUT_MS;
+        while (SystemClock.elapsedRealtime() < waitUntil) {
+            long now = SystemClock.elapsedRealtime();
+            if (cancelled.get()
+                    || terminalStopRequested.get()
+                    || now >= remoteMessageDeadlineElapsedMs
+                    || isAccUnsafe()
+                    || DrivingSafetyGuard.isMovementBlocked()) {
+                return false;
+            }
+            try {
+                JSONObject s = UnifiedConfigManager.forceReload().optJSONObject("surveillance");
+                if (s != null) {
+                    if (s.optBoolean("screenDeterrentForceStop", false)
+                            || s.optBoolean("screenDeterrentUserDismissed", false)) {
+                        return false;
+                    }
+                }
+                if (isInputCaptureReady()) return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+            try {
+                Thread.sleep(INPUT_READY_POLL_MS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        logger.warn("Remote fullscreen shout touch-capture readiness timed out");
+        return false;
+    }
+
+    private boolean shouldStopRemoteMessage() {
+        if (cancelled.get() || terminalStopRequested.get()) return true;
+        if (isAccUnsafe() || DrivingSafetyGuard.isMovementBlocked()) {
+            return terminateCurrentSession();
+        }
+        long now = SystemClock.elapsedRealtime();
+        long deadline = remoteMessageDeadlineElapsedMs;
+        if (now >= deadline) return true;
+
+        if ((now - lastGateWriteElapsedMs) >= GATE_REFRESH_INTERVAL_MS) {
+            if (!publishGate(deadline, false, false)) {
+                return terminateCurrentSession();
+            }
+        }
+        try {
+            JSONObject s = UnifiedConfigManager.forceReload().optJSONObject("surveillance");
+            if (s == null) return terminateCurrentSession();
+            if (s.optBoolean("screenDeterrentForceStop", false)
+                    || s.optBoolean("screenDeterrentUserDismissed", false)) {
+                return terminateCurrentSession();
+            }
+            if (!isInputCaptureReady()) return terminateCurrentSession();
+        } catch (Throwable ignored) {
+            return terminateCurrentSession();
+        }
+        return false;
+    }
+
+    private Bitmap buildRemoteMessageFrame(
+            String title, String message, String severity, int dispW, int dispH) {
+        FullscreenMessageStyle.Palette palette =
+                FullscreenMessageStyle.Palette.forSeverity(severity);
+        String resolvedTitle = (title == null || title.trim().isEmpty())
+                ? palette.defaultTitleZh : title.trim();
+        String resolvedMessage = message == null ? "" : message.trim();
+
+        Bitmap bitmap = Bitmap.createBitmap(dispW, dispH, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bitmap);
+        c.drawColor(palette.bgColor);
+
+        float minAxis = Math.min(dispW, dispH);
+        float inset = Math.max(12f, minAxis * 0.025f);
+        float corner = Math.max(18f, minAxis * 0.036f);
+        float strokeW = Math.max(6f, minAxis * 0.012f);
+
+        Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        borderPaint.setColor(palette.borderColor);
+        borderPaint.setStyle(Paint.Style.STROKE);
+        borderPaint.setStrokeWidth(strokeW);
+        android.graphics.RectF frameRect = new android.graphics.RectF(
+                inset, inset, dispW - inset, dispH - inset);
+        c.drawRoundRect(frameRect, corner, corner, borderPaint);
+
+        if (!DaemonFonts.canDrawText()) {
+            logger.warn("buildRemoteMessageFrame: font system unusable, rendering high-vis border only");
+            return bitmap;
+        }
+
+        // Top pill badge
+        Paint badgeTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        badgeTextPaint.setColor(palette.badgeTextColor);
+        applyRemoteMessageTypeface(badgeTextPaint, true);
+        float badgeTextSize = Math.max(24f, minAxis * 0.044f);
+        badgeTextPaint.setTextSize(badgeTextSize);
+        badgeTextPaint.setLetterSpacing(0.08f);
+
+        float titleW = badgeTextPaint.measureText(resolvedTitle);
+        Paint.FontMetrics bfm = badgeTextPaint.getFontMetrics();
+        float dotRadius = Math.max(8f, badgeTextSize * 0.28f);
+        float dotGap = dotRadius * 1.6f;
+        float pillPadH = badgeTextSize * 0.9f;
+        float pillPadV = badgeTextSize * 0.42f;
+        float pillH = (bfm.descent - bfm.ascent) + pillPadV * 2f;
+        float pillW = pillPadH * 2f + dotRadius * 2f + dotGap + titleW;
+        float pillTop = inset + minAxis * 0.045f;
+        float pillLeft = (dispW - pillW) * 0.5f;
+
+        Paint pillBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        pillBg.setColor(palette.badgeBgColor);
+        pillBg.setStyle(Paint.Style.FILL);
+        c.drawRoundRect(
+                new android.graphics.RectF(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH),
+                pillH * 0.5f, pillH * 0.5f, pillBg);
+
+        Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        dotPaint.setColor(palette.pulseDotColor);
+        dotPaint.setStyle(Paint.Style.FILL);
+        float dotCx = pillLeft + pillPadH + dotRadius;
+        float pillCy = pillTop + pillH * 0.5f;
+        c.drawCircle(dotCx, pillCy, dotRadius, dotPaint);
+
+        float titleX = dotCx + dotRadius + dotGap;
+        float titleBaseline = pillCy - (bfm.ascent + bfm.descent) * 0.5f;
+        c.drawText(resolvedTitle, titleX, titleBaseline, badgeTextPaint);
+
+        // Bottom dismissal hint
+        String footerText = "轻触屏幕可关闭 · OverDrive";
+        Paint footerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        footerPaint.setColor(palette.subTextColor);
+        footerPaint.setTextAlign(Paint.Align.CENTER);
+        applyRemoteMessageTypeface(footerPaint, true);
+        float footerSize = Math.max(20f, minAxis * 0.032f);
+        footerPaint.setTextSize(footerSize);
+        Paint.FontMetrics ffm = footerPaint.getFontMetrics();
+        float footerBottom = dispH - inset - minAxis * 0.045f;
+        float footerBaseline = footerBottom - ffm.descent;
+        c.drawText(footerText, dispW * 0.5f, footerBaseline, footerPaint);
+
+        // Center massive auto-fitted body text
+        float bodyTop = pillTop + pillH + minAxis * 0.04f;
+        float bodyBottom = footerBaseline + ffm.ascent - minAxis * 0.04f;
+        int availW = Math.max(1, (int) (dispW - (inset + minAxis * 0.055f) * 2f));
+        int availH = Math.max(1, (int) (bodyBottom - bodyTop));
+
+        TextPaint bodyPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        bodyPaint.setColor(palette.textColor);
+        applyRemoteMessageTypeface(bodyPaint, true);
+        float minPx = Math.max(28f, minAxis * 0.045f);
+        float maxPx = Math.min(260f, minAxis * 0.44f);
+        float bestPx = FullscreenMessageStyle.computeBestTextSizePx(
+                resolvedMessage, bodyPaint, availW, availH, minPx, maxPx);
+        bodyPaint.setTextSize(bestPx);
+
+        StaticLayout layout = FullscreenMessageStyle.buildCenteredLayout(
+                resolvedMessage, bodyPaint, availW);
+        float drawX = (dispW - availW) * 0.5f;
+        float drawY = bodyTop + (availH - layout.getHeight()) * 0.5f;
+        c.save();
+        c.translate(drawX, drawY);
+        layout.draw(c);
+        c.restore();
+
+        return bitmap;
+    }
+
+    private void applyRemoteMessageTypeface(Paint paint, boolean bold) {
+        DaemonFonts.apply(paint, bold ? Typeface.BOLD : Typeface.NORMAL);
+        try {
+            if (!paint.hasGlyph("中")) {
+                Typeface cjk = loadCjkFallbackTypeface();
+                if (cjk != null) {
+                    paint.setTypeface(cjk);
+                    if (bold) paint.setFakeBoldText(true);
+                }
+            }
+        } catch (Throwable ignored) {
+            // Keep DaemonFonts choice if glyph probing is unsupported.
+        }
+    }
+
+    private Typeface loadCjkFallbackTypeface() {
+        Typeface cached = cachedCjkTypeface;
+        if (cached != null) return cached;
+        String[] cjkPaths = {
+            "/system/fonts/NotoSansCJK-Regular.ttc",
+            "/system/fonts/DroidSansFallback.ttf",
+        };
+        for (String path : cjkPaths) {
+            try {
+                File f = new File(path);
+                if (!f.exists() || !f.canRead()) continue;
+                Typeface tf = Typeface.createFromFile(f);
+                if (tf != null) {
+                    cachedCjkTypeface = tf;
+                    return tf;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return null;
     }
 }
