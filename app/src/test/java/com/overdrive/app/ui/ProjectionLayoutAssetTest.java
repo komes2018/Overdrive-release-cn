@@ -17,7 +17,8 @@ public class ProjectionLayoutAssetTest {
     private static final String LAND = "app/src/main/res/layout-land/fragment_projection.xml";
 
     private static final String[] WIRED_IDS = {
-            "projectionAppSpinner", "projectionCastButton", "projectionStopButton",
+            "projectionAppSpinner", "projectionClusterSizeSpinner",
+            "projectionCastButton", "projectionStopButton", "projectionRestoreButton",
             "projectionStatus", "projectionStatusDot", "projectionStage", "projectionTexture",
             "projectionBounds", "projectionProgress", "projectionScaleGroup", "projectionScaleFit",
             "projectionScaleFill", "projectionScaleZoom", "projectionPresetGroup",

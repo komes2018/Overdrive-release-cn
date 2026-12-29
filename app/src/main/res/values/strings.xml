@@ -1935,6 +1935,21 @@
     <string name="projection_autostart_conflict_body">RoadSense is set to auto-project the map to the driver cluster when the car powers on. The cluster can only show one thing at a time. Turn that off and auto-start this app instead?</string>
     <string name="projection_autostart_conflict_confirm">Use this app</string>
     <string name="projection_app_uninstalled">That app is no longer installed.</string>
+    <string name="projection_cluster_size_title">Cluster size (verify before casting)</string>
+    <string name="projection_cluster_size_desc">Keep OEM default unless the projection looks stretched or cropped. Shift to Park (P) to change.</string>
+    <string name="projection_cluster_size_oem">Keep OEM default (Recommended)</string>
+    <string name="projection_cluster_size_88">8.8\" cluster (Yuan UP / Atto 3 / Dolphin)</string>
+    <string name="projection_cluster_size_1025">10.25\" cluster (Seal)</string>
+    <string name="projection_cluster_size_123">12.3\" cluster (Han / Tang / Sealion)</string>
+    <string name="projection_cluster_size_saved">Cluster size saved</string>
+    <string name="projection_cluster_size_save_failed">Couldn\'t save cluster size — shift to Park (P) and try again.</string>
+    <string name="projection_restore_oem">Restore OEM cluster</string>
+    <string name="projection_restore_ok">Restored OEM instrument cluster</string>
+    <string name="projection_restore_failed">Couldn\'t restore cluster — retry or long-press the volume wheel to restart the head unit.</string>
+    <string name="projection_driving_blocked">Shift to Park (P) before starting or adjusting cluster projection.</string>
+    <string name="projection_high_conflict_title">High-risk cast app warning</string>
+    <string name="projection_high_conflict_body">%1$s heavily uses video or mirror overlays and may freeze or shrink the OEM instrument cluster on some DiLink 3.0 / 8.8\" models (such as Yuan UP). If the cluster freezes, tap Restore OEM cluster or long-press the steering-wheel scroll wheel to reboot the head unit. Continue anyway?</string>
+    <string name="projection_high_conflict_confirm">Cast anyway</string>
 
     <!-- ============================================================
          Network & Hotspot — share the built-in SIM's internet

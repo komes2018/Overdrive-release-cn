@@ -68,12 +68,15 @@ public class NavMapApiHandler {
         return false;
     }
 
-    /** Current cluster-projection state. */
+    /** Current cluster-projection state and active/detected cluster size (#2817). */
     private static void sendClusterStatus(OutputStream out) throws Exception {
         JSONObject response = new JSONObject();
         try {
             response.put("success", true);
             response.put("projecting", com.overdrive.app.navmap.ClusterMapProjector.isActive());
+            response.put("clusterSize",
+                    com.overdrive.app.surveillance.ClusterProjectionController
+                            .configuredOrDetectedSizeProfile());
         } catch (Exception e) {
             response.put("success", false);
             response.put("error", e.getMessage());

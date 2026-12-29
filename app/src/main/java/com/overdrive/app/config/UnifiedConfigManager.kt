@@ -753,6 +753,12 @@ object UnifiedConfigManager {
         // returns on pct<=0 BEFORE the cutoff compare, so a 0 cutoff can never
         // arm. Default 10 matches SocCutoffMonitor.DEFAULT_CUTOFF_PERCENT.
         if (!power.has("lowSocCutoffPercent")) power.put("lowSocCutoffPercent", 10)
+        // Independent 12 V battery protection (DiLink 3 & 4) + blind-flight max parked duration cap.
+        // Decoupled from lowSocCutoffPercent so turning HV SoC cutoff to 0 never silently disables 12 V safety.
+        if (!power.has("low12vEnabled")) power.put("low12vEnabled", true)
+        if (!power.has("low12vBatteryType")) power.put("low12vBatteryType", "auto")
+        if (!power.has("low12vCutoffVolts")) power.put("low12vCutoffVolts", 0.0)
+        if (!power.has("maxParkedKeepAliveHours")) power.put("maxParkedKeepAliveHours", 0)
 
         // Recording defaults. The canonical key is `recordingQuality` (ECONOMY..MAX).
         // `quality` is the legacy mirror; `bitrate` (LOW/MEDIUM/HIGH) is no longer
@@ -4425,6 +4431,28 @@ object UnifiedConfigManager {
         (try { getSurveillance().optString("operatingMode", "onAndOff") == "onOnly" }
         catch (t: Throwable) { false }) ||
             com.overdrive.app.ui.model.ParkedShutdown.isSocCutoffLatched()
+
+    /** True when parked sentry holds should be suppressed (Vehicle ON only or latched cutoff). */
+    @JvmStatic
+    fun isParkedSentryHoldSuppressed(): Boolean = isVehicleOnOnlyMode()
+
+    /** Live 12 V battery protection & max-parked-duration config from the power section. */
+    @JvmStatic
+    fun getLow12vConfig(): com.overdrive.app.power.Low12vGuard.Config {
+        return try {
+            val power = loadConfig().optJSONObject("power")
+                ?: return com.overdrive.app.power.Low12vGuard.Config.DEFAULT
+            val enabled = power.optBoolean("low12vEnabled", true)
+            val batteryType = com.overdrive.app.power.Low12vGuard.BatteryType.parse(
+                power.optString("low12vBatteryType", "auto")
+            )
+            val manualVolts = power.optDouble("low12vCutoffVolts", 0.0)
+            val maxHours = power.optInt("maxParkedKeepAliveHours", 0)
+            com.overdrive.app.power.Low12vGuard.Config(enabled, batteryType, manualVolts, maxHours)
+        } catch (t: Throwable) {
+            com.overdrive.app.power.Low12vGuard.Config.DEFAULT
+        }
+    }
 
     /**
      * Lock-free, fail-open snapshot for lifecycle entry points that run on the

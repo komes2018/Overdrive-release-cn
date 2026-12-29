@@ -349,8 +349,14 @@ public final class SocCutoffMonitor {
         }
     }
 
-    private static void latchForThisPark() {
-        latchForThisPark(new java.io.File(
+    /** True when the user explicitly disabled HV SoC cutoff (0%). */
+    public static boolean isOff() {
+        return cutoffPercent() == 0;
+    }
+
+    /** Makes the rest of this park run as "Vehicle ON only"; acc_sentry lifts it at the next switch-on. */
+    public static boolean latchForThisPark() {
+        return latchForThisPark(new java.io.File(
                 com.overdrive.app.ui.model.ParkedShutdown.SOC_CUTOFF_PATH),
                 System.currentTimeMillis());
     }

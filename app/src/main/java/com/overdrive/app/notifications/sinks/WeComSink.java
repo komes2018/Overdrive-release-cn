@@ -171,36 +171,40 @@ public final class WeComSink implements NotificationBus.Sink {
             }
         }
 
+        // 12V 小电瓶 / 动力电池低电 / 最长驻车保护停机通知（始终走持久化离线重试队列）
+        boolean isPowerCutoff = event.category != null && event.category.startsWith("vehicle.power.");
+
         // 等级门控
         boolean userAuthored = "automation.action".equals(event.category);
         if (event.severity == NotificationEvent.Severity.CRITICAL) {
-            if (!safeCfg.optBoolean("tierCritical", true)) {
+            if (!isPowerCutoff && !safeCfg.optBoolean("tierCritical", true)) {
                 return new RouteDecision(false, false, "", "", "tier_critical_disabled");
             }
         } else if (event.severity == NotificationEvent.Severity.WARN) {
-            if (!safeCfg.optBoolean("tierAlerts", true)) {
+            if (!isPowerCutoff && !safeCfg.optBoolean("tierAlerts", true)) {
                 return new RouteDecision(false, false, "", "", "tier_alerts_disabled");
             }
         } else if (event.severity == NotificationEvent.Severity.INFO) {
-            if (!userAuthored && !isTrip && !isParkingDrain && !isCharging
+            if (!userAuthored && !isTrip && !isParkingDrain && !isCharging && !isPowerCutoff
                     && !safeCfg.optBoolean("tierNotices", false)) {
                 return new RouteDecision(false, false, "", "", "tier_notices_disabled");
             }
         }
 
         // 组装消息文本
-        String icon = isParkingDrain ? "🅿️"
+        String icon = isPowerCutoff ? "🔋"
+                : (isParkingDrain ? "🅿️"
                 : (isTrip ? "🚗"
                 : (isCharging ? "⚡"
                 : (event.severity == NotificationEvent.Severity.CRITICAL ? "🚨"
-                : (event.severity == NotificationEvent.Severity.INFO ? "🔔" : "⚠️"))));
+                : (event.severity == NotificationEvent.Severity.INFO ? "🔔" : "⚠️")))));
         StringBuilder msg = new StringBuilder();
         msg.append(icon).append("【").append(safe(event.title)).append("】");
         if (event.body != null && !event.body.isEmpty()) {
             msg.append("\n").append(safe(event.body));
         }
 
-        boolean isDurable = isTrip || isParkingDrain || isCharging
+        boolean isDurable = isPowerCutoff || isTrip || isParkingDrain || isCharging
                 || event.severity == NotificationEvent.Severity.CRITICAL;
         return new RouteDecision(true, isDurable, icon, msg.toString(), null);
     }

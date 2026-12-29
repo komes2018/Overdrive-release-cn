@@ -165,6 +165,43 @@
                             android:enabled="false"
                             android:text="@string/projection_stop" />
                     </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="@dimen/dashboard_modern_card_padding"
+                        android:background="?attr/colorOutlineVariant" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/dashboard_modern_gap"
+                        android:text="@string/projection_cluster_size_title"
+                        android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/projection_cluster_size_desc"
+                        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <Spinner
+                        android:id="@+id/projectionClusterSizeSpinner"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:minHeight="@dimen/dashboard_modern_touch_target" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/projectionRestoreButton"
+                        style="@style/Widget.Overdrive.M3.Button.Outlined"
+                        android:layout_width="match_parent"
+                        android:layout_height="@dimen/dashboard_modern_touch_target"
+                        android:layout_marginTop="@dimen/dashboard_modern_gap"
+                        android:text="@string/projection_restore_oem" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

@@ -401,6 +401,10 @@
                             </div>
                         </div>
                         <div class="setting-hint" id="survKeepUsbPowerCapabilityNote" style="display:none;" data-i18n="surveillance.usb_power_hardware_note">该模式可保持 Android 系统持续唤醒，但驻车状态下的 USB 及 SD 卡物理供电由车辆底层固件控制，供电保持视车型固件支持情况而定。</div>
+                        <div class="info-box-note" id="usbInternalPowerWarn" style="display:none;margin-bottom:8px;">
+                            <svg class="info-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                            <div class="info-note" data-i18n="surveillance.usb_internal_power_warn">检测到哨兵录像存在车机内置存储，但「停车时保持 USB 供电」处于开启状态。如未外接随身 Wi-Fi 或外置存储，建议关闭此项以降低夜间 12V 小电瓶耗电。</div>
+                        </div>
 
                         <!-- Parked cellular keep-alive. Default OFF (opt-in): on some
                              models the data module sleeps a while after the car is
@@ -551,6 +555,75 @@
                             </div>
                         </div>
                         <div class="setting-hint" id="lowSocCutoffHint" data-i18n="surveillance.low_soc_cutoff_hint">数值越高对电池保护越好，但监控结束得越早。关闭后将持续监控，直到电池电量降至极低。</div>
+
+                        <!-- Independent 12 V battery dual-track protection (DiLink 3/4) + blind-flight max parked duration -->
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="surveillance.low_12v_enabled">12V 小电瓶低电自动停机</div>
+                                <div class="setting-desc" data-i18n="surveillance.low_12v_enabled_desc">独立于动力电池低电量停止。在 12V 小电瓶亏电前主动停止哨兵并允许车机休眠，确保车辆正常启动；下次上电后自动恢复。</div>
+                            </div>
+                            <div class="setting-control">
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="low12vEnabled" checked onchange="SurvSettings.updateLow12vEnabled(this.checked)">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="setting-row" id="low12vBatteryTypeRow">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="surveillance.low_12v_battery_type">12V 小电瓶类型</div>
+                                <div class="setting-desc" data-i18n="surveillance.low_12v_battery_type_desc">如改装过副厂磷酸铁锂小电瓶（如力爽、弘毅等），请务必选择「磷酸铁锂 (LFP)」。</div>
+                            </div>
+                            <div class="setting-control">
+                                <select class="select-input" id="low12vBatteryType" onchange="SurvSettings.updateLow12vBatteryType(this.value)">
+                                    <option value="auto" data-i18n="surveillance.low_12v_type_auto">自动识别（推荐）</option>
+                                    <option value="lead_acid" data-i18n="surveillance.low_12v_type_lead">铅酸蓄电池（默认 11.8V）</option>
+                                    <option value="lfp" data-i18n="surveillance.low_12v_type_lfp">磷酸铁锂 LFP（力爽/弘毅等，默认 12.6V）</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="setting-row" id="low12vCutoffVoltsRow">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="surveillance.low_12v_cutoff_volts">12V 截止电压</div>
+                                <div class="setting-desc" data-i18n="surveillance.low_12v_cutoff_volts_desc">默认档位铅酸 11.8V / 铁锂 12.6V（3 分钟防抖），叠加 45 秒陡崖快轨防止副厂 LFP 保护板瞬间断电。</div>
+                            </div>
+                            <div class="setting-control">
+                                <select class="select-input" id="low12vCutoffVolts" onchange="SurvSettings.updateLow12vCutoffVolts(this.value)">
+                                    <option value="0" data-i18n="surveillance.low_12v_cutoff_auto">跟随电池类型默认</option>
+                                    <option value="11.5">11.5 V</option>
+                                    <option value="11.6">11.6 V</option>
+                                    <option value="11.7">11.7 V</option>
+                                    <option value="11.8">11.8 V</option>
+                                    <option value="11.9">11.9 V</option>
+                                    <option value="12.0">12.0 V</option>
+                                    <option value="12.1">12.1 V</option>
+                                    <option value="12.2">12.2 V</option>
+                                    <option value="12.3">12.3 V</option>
+                                    <option value="12.4">12.4 V</option>
+                                    <option value="12.5">12.5 V</option>
+                                    <option value="12.6">12.6 V</option>
+                                    <option value="12.7">12.7 V</option>
+                                    <option value="12.8">12.8 V</option>
+                                    <option value="12.9">12.9 V</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="setting-row" id="maxParkedKeepAliveHoursRow">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="surveillance.max_parked_hours">最长驻车保活时长</div>
+                                <div class="setting-desc" data-i18n="surveillance.max_parked_hours_desc">防止车辆 CAN 休眠导致 12V 电压读数冻结“盲飞”的硬兜底：到达时长后主动结束本次驻车哨兵，下次上电恢复。</div>
+                            </div>
+                            <div class="setting-control">
+                                <select class="select-input" id="maxParkedKeepAliveHours" onchange="SurvSettings.updateMaxParkedKeepAliveHours(this.value)">
+                                    <option value="0" data-i18n="surveillance.max_parked_hours_unlimited">不限（默认）</option>
+                                    <option value="8" data-i18n="surveillance.max_parked_hours_8">8 小时</option>
+                                    <option value="12" data-i18n="surveillance.max_parked_hours_12">12 小时</option>
+                                    <option value="24" data-i18n="surveillance.max_parked_hours_24">24 小时</option>
+                                    <option value="48" data-i18n="surveillance.max_parked_hours_48">48 小时</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="setting-hint" id="low12vHint" data-i18n="surveillance.low_12v_hint">提示：副厂磷酸铁锂（力爽/弘毅等）放电平台接近 13.0V 且尾段断崖极快，建议选「磷酸铁锂 LFP」、截止设 12.6V 及以上，并配合 12~24 小时最长驻车时长；超 2 天停放建议切「仅行车时」。</div>
 
                         <div class="info-box-note" id="byd100fParkedSentryNotice" style="display:none;margin-bottom:8px;">
                             <svg class="info-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>

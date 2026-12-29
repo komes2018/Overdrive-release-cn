@@ -127,13 +127,15 @@ public final class ClusterCast {
      *  surveillance.clusterFreeformResize, default {@link #FREEFORM_RESIZE_DEFAULT} = ON). Read
      *  live + fully guarded so a missing/garbled config falls back to the default. */
     private static boolean freeformResizeEnabled() {
+        boolean def = com.overdrive.app.surveillance.ClusterProjectionSafetyPolicy
+                .defaultFreeformResizeEnabled(android.os.Build.VERSION.SDK_INT);
         try {
             org.json.JSONObject s = com.overdrive.app.config.UnifiedConfigManager.getSurveillance();
             return s != null
-                    ? s.optBoolean(FLAG_FREEFORM_RESIZE, FREEFORM_RESIZE_DEFAULT)
-                    : FREEFORM_RESIZE_DEFAULT;
+                    ? s.optBoolean(FLAG_FREEFORM_RESIZE, def)
+                    : def;
         } catch (Throwable t) {
-            return FREEFORM_RESIZE_DEFAULT;
+            return def;
         }
     }
 
@@ -527,8 +529,7 @@ public final class ClusterCast {
      * Once a launch thread has been started (castPkg set + acquired) the projection is
      * held for us; the only time it wouldn't be is exactly this torn-down case.
      */
-    /** The package currently (being) cast onto the cluster, or null if none. Read by the
-     *  package-removed watcher to tear down a live cast whose app was just uninstalled. */
+    /** The package currently (being) cast onto the cluster, or null if none. */
     public static synchronized String getCastPackage() {
         return com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected()
                 ? DiLink5ClusterCast.getCastPackage() : castPkg;
@@ -675,10 +676,41 @@ public final class ClusterCast {
         // there is no window where the app is being placed on the cluster without the flag set.
         persistStrandedCastPkg(pkg);
         final String castComponent = component;
+        final String watchPkg = pkg;
+        final long watchGeneration = castSessionGeneration;
         launchThread = new Thread(() -> waitAndLaunch(castComponent), "ClusterCastLaunch");
         launchThread.setDaemon(true);
         launchThread.start();
+        startActiveCastPackageWatch(watchPkg, watchGeneration);
         return true;
+    }
+
+    private static final long ACTIVE_CAST_PKG_POLL_MS = 10_000L;
+
+    /** Scoped package-uninstall watcher active only while a cast session is live (#2803). */
+    private static void startActiveCastPackageWatch(String pkg, long generation) {
+        Thread watcher = new Thread(() -> {
+            while (true) {
+                try {
+                    Thread.sleep(ACTIVE_CAST_PKG_POLL_MS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                synchronized (ClusterCast.class) {
+                    if (!pkg.equals(castPkg) || castSessionGeneration != generation || castStopInProgress) {
+                        return;
+                    }
+                }
+                if (Boolean.FALSE.equals(CastPackageRecovery.isInstalled(pkg))) {
+                    CastPackageRecovery.onMissing(pkg);
+                    logger.warn("cluster cast: app package " + pkg + " was removed — ending cast");
+                    stopForPackageRemoval(generation);
+                    return;
+                }
+            }
+        }, "ClusterCastPkgWatch");
+        watcher.setDaemon(true);
+        watcher.start();
     }
 
     /**
@@ -714,9 +746,10 @@ public final class ClusterCast {
     public static boolean stop() { return stop(CLEAR_AFFINITY, 0L); }
 
     // stop() rehome modes.
-    private static final int NO_REHOME     = 0;  // ACC-off / forceClose: touch nothing extra
-    private static final int CLEAR_AFFINITY = 1; // background reparent to display 0 (no focus steal)
-    private static final int FOREGROUND    = 2;  // explicit "move back to head unit" (brings to front)
+    private static final int NO_REHOME       = 0;  // ACC-off / forceClose: touch nothing extra
+    private static final int CLEAR_AFFINITY  = 1; // background reparent to display 0 (no focus steal)
+    private static final int FOREGROUND      = 2;  // explicit "move back to head unit" (brings to front)
+    private static final int PACKAGE_REMOVED = 3; // detach mirrors, then release without rehoming
 
     /**
      * Stop casting the ACC-OFF / teardown way: release the hold only, do NO shell/AMS work.
@@ -728,6 +761,11 @@ public final class ClusterCast {
      * {@link #stop()} on the Projection screen clears it explicitly anyway.
      */
     public static boolean stopForAccOff() { return stop(NO_REHOME, 0L); }
+
+    /** Stop a removed app's cast after detaching mirrors, without rehoming its task (#2803). */
+    public static boolean stopForPackageRemoval(long expectedGeneration) {
+        return expectedGeneration <= 0L || stop(PACKAGE_REMOVED, expectedGeneration);
+    }
 
     /**
      * Stop only the cast identified by {@code expectedGeneration}. Used when a Projection UI
@@ -749,7 +787,9 @@ public final class ClusterCast {
 
     private static boolean stop(int rehomeMode, long expectedGeneration) {
         if (com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected()) {
-            if (expectedGeneration > 0L) {
+            if (rehomeMode == PACKAGE_REMOVED && expectedGeneration > 0L) {
+                return DiLink5ClusterCast.stopForPackageRemoval(expectedGeneration);
+            } else if (expectedGeneration > 0L) {
                 return DiLink5ClusterCast.stopIfSession(expectedGeneration);
             } else if (rehomeMode == NO_REHOME) {
                 return DiLink5ClusterCast.stopForAccOff();
@@ -760,7 +800,7 @@ public final class ClusterCast {
         // Capture + clear state UNDER the lock, but do the slow shell reparent OUTSIDE it:
         // reparentToDisplay0 / launchOnDisplay spawn dumpsys + am (up to several seconds), and
         // holding the ClusterCast monitor that long would block isActive()/getCastPackage()/
-        // a concurrent start() — including the CastPackageWatcher teardown path.
+        // a concurrent start() — including the package-removal recovery path.
         final String pkg;
         final long stoppingGeneration;
         synchronized (ClusterCast.class) {
@@ -786,14 +826,13 @@ public final class ClusterCast {
         // NO_REHOME (ACC-off): that path must do NO AMS work in the SurfaceFlinger teardown
         // window, and the app is intentionally left in place — its residue dies with the
         // projection close + the next boot's stranded-cast reparent. Best-effort; guarded.
-        if (rehomeMode != NO_REHOME && freeformResizeEnabled()) {
+        if (rehomeMode != NO_REHOME && rehomeMode != PACKAGE_REMOVED && freeformResizeEnabled()) {
             try { ClusterFreeformWindow.restoreFullscreen(pkg, castDisplayId); }
             catch (Throwable t) { logger.warn("cluster cast: freeform restore failed: " + t.getMessage()); }
         } else {
-            // NO_REHOME (ACC-off) skips the restore above — no AMS work is allowed inside that
-            // SurfaceFlinger teardown window. Still drop the cached task id: it must never survive
-            // into the next cast, where AMS may have recycled it onto a different app's task.
-            // Cache-only, no binder/AMS call, so it is safe on the teardown path.
+            // NO_REHOME and PACKAGE_REMOVED skip the restore above. Still drop the cached task id:
+            // it must never survive into the next cast, where AMS may have recycled it onto a
+            // different app's task. Cache-only, no binder/AMS call, so it is safe on teardown.
             try { ClusterFreeformWindow.invalidateTaskCache(); } catch (Throwable ignored) {}
         }
         // Reparent BEFORE releaseSustained so the fission display is still live — reparenting
@@ -825,13 +864,23 @@ public final class ClusterCast {
         }
         boolean projectionReleased = true;
         try {
+            if (rehomeMode == PACKAGE_REMOVED) {
+                try {
+                    com.overdrive.app.surveillance.ClusterViewMirrorService
+                            .forceDetachIfActive("cast-app-uninstalled");
+                } catch (Throwable ignored) {}
+                try {
+                    com.overdrive.app.surveillance.ClusterMirrorController
+                            .forceCloseIfActive("cast-app-uninstalled");
+                } catch (Throwable ignored) {}
+            }
             try {
                 ClusterProjectionController.getInstance().releaseSustained(TOKEN);
             } catch (Throwable t) {
                 projectionReleased = false;
                 logger.warn("cluster cast: releaseSustained failed: " + t.getMessage());
             }
-            // After a USER-INITIATED stop (not ACC-off), if the user has the RoadSense map set to
+            // After a USER-INITIATED stop (not ACC-off or package removal), if the user has the RoadSense map set to
             // auto-project the cluster, restore it so the cluster returns to the map instead of
             // sitting on restored gauges. Runs AFTER releaseSustained (cast's own hold is gone)
             // but BEFORE castStopInProgress is cleared below, so a cluster-cast POST that races in
@@ -840,7 +889,7 @@ public final class ClusterCast {
             // projection (reusing it if a blind-spot signal is keeping it open, else re-opening)
             // and is itself non-blocking + idempotent. NO_REHOME (ACC-off) intentionally skips
             // this — the car is powering down and the ACC-off teardown ordering must not be disturbed.
-            if (rehomeMode != NO_REHOME) {
+            if (rehomeMode != NO_REHOME && rehomeMode != PACKAGE_REMOVED) {
                 try {
                     org.json.JSONObject cfg = com.overdrive.app.config.UnifiedConfigManager.forceReload();
                     org.json.JSONObject nav = cfg != null ? cfg.optJSONObject("navMap") : null;

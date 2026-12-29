@@ -15,8 +15,18 @@ public final class ScreenDeterrentCooldownPolicy {
     public static final int MAX_COOLDOWN_SECONDS = 300;
     public static final long MIN_CONTINUOUS_CAP_MS = 30_000L;
     public static final long MAX_CONTINUOUS_CAP_MS = 60_000L;
+    /** A running warning asks for the screen this often, whatever the screen reads. */
+    public static final long WAKE_EVERY_MS = 5_000L;
 
     private ScreenDeterrentCooldownPolicy() {}
+
+    /**
+     * Whether to light the screen now: every {@link #WAKE_EVERY_MS}, and at once when it went
+     * dark after being lit. A screen the last wake did not light waits for the next periodic wake.
+     */
+    public static boolean wakeDue(long nowMs, long lastWakeMs, boolean dark, boolean litSinceWake) {
+        return nowMs - lastWakeMs > WAKE_EVERY_MS || (dark && litSinceWake);
+    }
 
     public static int clampCooldownSeconds(int rawSeconds) {
         if (rawSeconds < MIN_COOLDOWN_SECONDS) return MIN_COOLDOWN_SECONDS;

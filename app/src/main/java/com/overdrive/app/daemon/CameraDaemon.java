@@ -1527,16 +1527,6 @@ public class CameraDaemon {
         com.overdrive.app.server.StreamingApiHandler.startBsSelfHealTicker();
         com.overdrive.app.server.StreamingApiHandler.resolveBlindSpotLifecycle();
 
-        // Recover gracefully if the app cast onto the cluster (or the persisted ACC-on
-        // auto-start app) is uninstalled: tear down a live cast + mirror in the SF-safe
-        // order and clear a stale auto-start package. Runtime-registered (manifest
-        // PACKAGE_REMOVED receivers don't fire on API 26+); no-op if no app context.
-        try {
-            com.overdrive.app.receiver.CastPackageWatcher.register(getAppContext());
-        } catch (Throwable t) {
-            log("CastPackageWatcher register failed: " + t.getMessage());
-        }
-
         // Register the cluster-view mirror Binder service so the Projection screen can hand
         // its TextureView Surface across the process boundary for SurfaceFlinger to composite
         // the cluster into (the resize-correct mirror path — HTTP can't carry a Surface).
@@ -3177,7 +3167,6 @@ public class CameraDaemon {
             log("Screen deterrent shutdown error: " + t.getMessage());
         }
         try {
-            com.overdrive.app.receiver.CastPackageWatcher.unregister(getAppContext());
             com.overdrive.app.surveillance.ClusterViewMirrorService
                 .forceDetachIfActive("daemon-shutdown");
             com.overdrive.app.surveillance.ClusterMirrorController.shutdownIfActive();
@@ -3742,11 +3731,6 @@ public class CameraDaemon {
                 //     close) while our VD is still bound faults SurfaceFlinger natively.
                 //     shutdownIfActive is SYNCHRONOUS (unbind+destroy the VD, bounded await)
                 //     so it completes before the projection close. No-op if never started.
-                try {
-                    com.overdrive.app.receiver.CastPackageWatcher.unregister(getAppContext());
-                } catch (Exception e) {
-                    log("Shutdown hook: CastPackageWatcher unregister error: " + e.getMessage());
-                }
                 try {
                     com.overdrive.app.surveillance.ClusterViewMirrorService.forceDetachIfActive("daemon-shutdown");
                     com.overdrive.app.surveillance.ClusterMirrorController.shutdownIfActive();
@@ -7152,6 +7136,37 @@ public class CameraDaemon {
         log("ACC latest-state compensation requested after " + reason);
         invalidateLatestAccCompletionForCompensation();
         requestAccTransitionReconciliation(true);
+    }
+
+    private static final long PARK_LATCH_WAIT_MS = 20_000L;
+    private static final AtomicBoolean latchedParkEndInFlight = new AtomicBoolean(false);
+
+    /**
+     * A 12 V or max-parked-duration notice came in from AccSentryDaemon. Once the latch
+     * lands a few seconds later, shut down gracefully as "Vehicle ON only" does so open
+     * recordings are finalized cleanly before AccSentryDaemon lets the head unit sleep.
+     */
+    public static void endParkOnceLatched() {
+        if (!latchedParkEndInFlight.compareAndSet(false, true)) return;
+        Thread end = new Thread(() -> {
+            try {
+                long until = android.os.SystemClock.elapsedRealtime() + PARK_LATCH_WAIT_MS;
+                while (android.os.SystemClock.elapsedRealtime() < until) {
+                    android.os.SystemClock.sleep(500L);
+                    if (!com.overdrive.app.ui.model.ParkedShutdown.isSocCutoffLatched()) continue;
+                    reconcileOperatingModeForCurrentAccState();
+                    return;
+                }
+            } finally {
+                latchedParkEndInFlight.set(false);
+            }
+        }, "LatchedParkEnd");
+        end.setDaemon(true);
+        try {
+            end.start();
+        } catch (Throwable t) {
+            latchedParkEndInFlight.set(false);
+        }
     }
 
     /** Apply an automation operating-mode change to the current parked cycle. */

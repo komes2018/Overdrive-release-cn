@@ -17,7 +17,9 @@
  * (we use fetch(), which this WebView handles for POST bodies).
  */
 window.ClusterProjection = (function () {
-  var VALID = [29, 30, 31];
+  var VALID = [0, 29, 30, 31];
+  var loadSeq = {};
+  var loadOk = {};
 
   // Render the shared selector into the container with id `containerId`. `selectId` is
   // the <select> element id (unique per page). Safe to call before or after i18n applies
@@ -37,6 +39,7 @@ window.ClusterProjection = (function () {
       '</div>' +
       '<div class="setting-control">' +
         '<select id="' + selectId + '" class="select-control">' +
+          '<option value="0" data-i18n="road_sense.bs_layout_oem">Keep OEM default (Recommended)</option>' +
           '<option value="31" data-i18n="road_sense.bs_layout_1025">10.25&quot; cluster</option>' +
           '<option value="30" data-i18n="road_sense.bs_layout_123">12.3&quot; cluster</option>' +
           '<option value="29" data-i18n="road_sense.bs_layout_88">8.8&quot; cluster</option>' +
@@ -55,17 +58,31 @@ window.ClusterProjection = (function () {
   }
 
   // Read the current shared size from unified config → blindspot.clusterSizeProfile.
+  // Nothing saved: ask /api/navmap/cluster/status for the car's effective profile (0 = keep OEM).
   function load(selectId) {
+    var seq = loadSeq[selectId] = (loadSeq[selectId] || 0) + 1;
     fetch('/api/settings/unified', { cache: 'no-store' }).then(function (r) {
       return r.json();
     }).then(function (data) {
+      if (seq < (loadOk[selectId] || 0)) return;
+      loadOk[selectId] = seq;
       // Same shape road-sense.js reads: data.config.blindspot.clusterSizeProfile.
       var bs = data && data.config && data.config.blindspot;
-      var n = bs ? parseInt(bs.clusterSizeProfile, 10) : NaN;
-      if (VALID.indexOf(n) === -1) n = 31; // default 10.25" (matches daemon seed default)
-      var sel = document.getElementById(selectId);
-      if (sel) sel.value = String(n);
+      var n = bs && bs.clusterSizeProfile !== undefined ? parseInt(bs.clusterSizeProfile, 10) : NaN;
+      if (VALID.indexOf(n) !== -1) { show(selectId, n); return; }
+      return fetch('/api/navmap/cluster/status', { cache: 'no-store' }).then(function (r) {
+        return r.json();
+      }).catch(function () { return null; }).then(function (status) {
+        if (seq < (loadOk[selectId] || 0)) return;
+        var used = status && status.success ? parseInt(status.clusterSize, 10) : NaN;
+        show(selectId, VALID.indexOf(used) !== -1 ? used : 0);
+      });
     }).catch(function () { /* leave the default selected */ });
+  }
+
+  function show(selectId, n) {
+    var sel = document.getElementById(selectId);
+    if (sel) sel.value = String(n);
   }
 
   // Persist to the SHARED key. The daemon relayouts a live cluster projection on this
@@ -81,12 +98,24 @@ window.ClusterProjection = (function () {
       return r.json();
     }).then(function (data) {
       var ok = data && data.success;
-      // Reuse the road_sense.* toast keys (present in every locale; this selector is
-      // the same setting the RoadSense page saves) so no new strings are needed.
-      toast(ok ? 'road_sense.saved' : 'road_sense.save_failed', ok ? 'success' : 'error');
+      if (!ok && sel && sel.id) load(sel.id);
+      if (!ok && data && data.error) {
+        toastRaw(data.error, 'error');
+      } else {
+        toast(ok ? 'road_sense.saved' : 'road_sense.save_failed', ok ? 'success' : 'error');
+      }
     }).catch(function () {
+      if (sel && sel.id) load(sel.id);
       toast('road_sense.save_failed', 'error');
     });
+  }
+
+  function toastRaw(msg, kind) {
+    try {
+      if (window.BYD && BYD.utils && BYD.utils.toast) {
+        BYD.utils.toast(msg, kind);
+      }
+    } catch (e) { /* toast is best-effort */ }
   }
 
   function toast(key, kind) {

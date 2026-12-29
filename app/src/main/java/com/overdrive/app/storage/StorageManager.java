@@ -5597,7 +5597,9 @@ public class StorageManager {
         if (type == StorageType.INTERNAL) return getEffectiveMaxLimitMb(StorageType.INTERNAL);
         boolean mounted = (type == StorageType.SD_CARD) ? sdCardAvailable
                         : (type == StorageType.USB) ? usbAvailable : false;
-        return mounted ? getEffectiveMaxLimitMb(type) : UNMOUNTED_EXTERNAL_CEILING_MB;
+        // A mounted card can read as 0 bytes for a moment: its size is unknown then, too (#2839).
+        long totalBytes = mounted ? liveVolumeTotalBytes(type) : 0;
+        return totalBytes > 0 ? volumeCeilingMb(totalBytes) : UNMOUNTED_EXTERNAL_CEILING_MB;
     }
 
     /**

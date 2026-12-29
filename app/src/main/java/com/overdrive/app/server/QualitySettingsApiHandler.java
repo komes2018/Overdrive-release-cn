@@ -731,6 +731,23 @@ public class QualitySettingsApiHandler {
             // TOCTOU — two concurrent single-key POSTs ({min:90} and {max:30}) would each
             // validate against the stored 0 and together commit an inverted window. The
             // lock is per-thread reentrant, so updateSection's own acquire just nests.
+            // Cluster size profile safety gate: only allow known profiles (0/29/30/31)
+            // and refuse changes while the vehicle is moving (Yuan UP / DiLink 3.0 safety).
+            if ("blindspot".equals(section) && data.has("clusterSizeProfile")) {
+                String drivingBlock = com.overdrive.app.byd.routing.DrivingSafetyGuard.getClusterSafetyBlockReason();
+                if (drivingBlock != null) {
+                    HttpResponse.sendJsonError(out, Messages.getOrDefault(
+                            "errors.cluster_cast_parked_only",
+                            "Shift to Park (P) before changing cluster projection size"));
+                    return;
+                }
+                int requestedSize = data.optInt("clusterSizeProfile", -1);
+                if (!com.overdrive.app.surveillance.ClusterProjectionSafetyPolicy.isKnownSizeProfile(requestedSize)) {
+                    HttpResponse.sendJsonError(out, "Invalid clusterSizeProfile: " + requestedSize);
+                    return;
+                }
+            }
+
             boolean ok;
             if ("roadSense".equals(section)
                     && (data.has("warnAudioVolume")
@@ -882,6 +899,11 @@ public class QualitySettingsApiHandler {
                     if (p != null) p.relayoutCluster();
                 } catch (Exception e) {
                     CameraDaemon.log("blindspot relayout dispatch failed: " + e.getMessage());
+                }
+                try {
+                    com.overdrive.app.surveillance.ClusterProjectionController.onSizeSaved();
+                } catch (Exception e) {
+                    CameraDaemon.log("cluster onSizeSaved dispatch failed: " + e.getMessage());
                 }
             }
             // A blind-spot FISHEYE (lens-dewarp) change must take effect live. Separate

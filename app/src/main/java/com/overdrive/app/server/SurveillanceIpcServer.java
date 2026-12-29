@@ -542,6 +542,62 @@ public class SurveillanceIpcServer implements Runnable {
                     break;
                 }
                     
+                case "POWER_NOTICE": {
+                    // A battery or parked-duration protection acted in AccSentryDaemon; publish it
+                    // here where WeCom / Telegram / WebPush / notification history live.
+                    String kind = request.optString("kind", "");
+                    String detail = request.optString("detail", "");
+                    String title;
+                    String body;
+                    com.overdrive.app.notifications.NotificationEvent.Severity severity =
+                            com.overdrive.app.notifications.NotificationEvent.Severity.WARN;
+                    if (com.overdrive.app.power.PowerNotice.KIND_EMPTY_12V_PARK_END.equals(kind)) {
+                        title = Messages.get("notifications.power_notice_empty_12v_title");
+                        body = Messages.get("notifications.power_notice_empty_12v_body");
+                        severity = com.overdrive.app.notifications.NotificationEvent.Severity.CRITICAL;
+                    } else if (com.overdrive.app.power.PowerNotice.KIND_MAX_PARKED_END.equals(kind)) {
+                        title = Messages.get("notifications.power_notice_max_parked_title");
+                        body = Messages.get("notifications.power_notice_max_parked_body");
+                    } else if (com.overdrive.app.power.PowerNotice.KIND_LOW_12V_STOP.equals(kind)) {
+                        title = Messages.get("notifications.power_notice_low_12v_title");
+                        body = Messages.get("notifications.power_notice_low_12v_body");
+                    } else if (com.overdrive.app.power.PowerNotice.KIND_SOC_CUTOFF.equals(kind)) {
+                        title = Messages.get("notifications.power_notice_soc_title");
+                        body = Messages.get("notifications.power_notice_soc_body");
+                        severity = com.overdrive.app.notifications.NotificationEvent.Severity.CRITICAL;
+                    } else {
+                        response.put("success", false);
+                        response.put("error", "unknown power notice kind");
+                        break;
+                    }
+                    if (!detail.isEmpty()) {
+                        body = body + " (" + detail + ")";
+                    }
+                    try {
+                        JSONObject data = new JSONObject();
+                        data.put("kind", kind);
+                        data.put("detail", detail);
+                        com.overdrive.app.notifications.NotificationBus.get().publish(
+                                new com.overdrive.app.notifications.NotificationEvent(
+                                        "vehicle.power.cutoff",
+                                        severity,
+                                        title,
+                                        body,
+                                        "power-" + kind,
+                                        "/surveillance.html",
+                                        data));
+                        if (com.overdrive.app.power.PowerNotice.KIND_EMPTY_12V_PARK_END.equals(kind)
+                                || com.overdrive.app.power.PowerNotice.KIND_MAX_PARKED_END.equals(kind)) {
+                            CameraDaemon.endParkOnceLatched();
+                        }
+                        response.put("success", true);
+                    } catch (Throwable t) {
+                        response.put("success", false);
+                        response.put("error", t.getMessage());
+                    }
+                    break;
+                }
+
                 case "STATUS": {
                     // Get surveillance status (from Telegram /status command)
                     // Read from persisted config (not in-memory flag which can get stale)

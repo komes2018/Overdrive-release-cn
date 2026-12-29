@@ -365,6 +365,11 @@ public class VehicleControlApiHandler {
             handleClusterStop(out);
             return true;
         }
+        // POST /api/vehicle/cluster-restore — emergency one-tap rescue to restore OEM gauges
+        if (cleanPath.equals("/api/vehicle/cluster-restore") && method.equals("POST")) {
+            handleClusterRestore(out);
+            return true;
+        }
         // POST /api/vehicle/cluster-resize — { l,t,r,b } in CLUSTER px. Resize the LIVE cast
         // app ON the cluster to those bounds (freeform). No-op unless the feature flag is on
         // and a cast is active (then the app stays fullscreen). Distinct from cluster-mirror,
@@ -444,6 +449,17 @@ public class VehicleControlApiHandler {
     private static void handleClusterCast(OutputStream out, String body) throws Exception {
         JSONObject response = new JSONObject();
         try {
+            String drivingBlock = DrivingSafetyGuard.getClusterSafetyBlockReason();
+            if (drivingBlock != null) {
+                logger.info("cluster-cast blocked while not parked: " + drivingBlock);
+                response.put("success", false);
+                response.put("reason", "driving_blocked");
+                response.put("error", Messages.getOrDefault(
+                        "errors.cluster_cast_parked_only",
+                        "Shift to Park (P) before starting or switching cluster projection"));
+                HttpResponse.sendJson(out, response.toString());
+                return;
+            }
             JSONObject req = (body == null || body.isEmpty()) ? new JSONObject() : new JSONObject(body);
             String pkg = req.optString("package", "");
             // Distinguish "app no longer installed" (so the UI can say so + refresh the
@@ -514,6 +530,31 @@ public class VehicleControlApiHandler {
         HttpResponse.sendJson(out, response.toString());
     }
 
+    /** Emergency one-tap rescue: stop cast/map/mirror and restore BYD's native cluster gauges.
+     *  Never blocked by the driving guard so the driver can always escape a wedged cluster. */
+    private static void handleClusterRestore(OutputStream out) throws Exception {
+        JSONObject response = new JSONObject();
+        try {
+            try { com.overdrive.app.surveillance.ClusterMirrorController.getInstance().stop(); } catch (Throwable ignored) {}
+            try { com.overdrive.app.launcher.ClusterCast.stopForAccOff(); } catch (Throwable ignored) {}
+            try { com.overdrive.app.navmap.ClusterMapProjector.stop(); } catch (Throwable ignored) {}
+            boolean restored = com.overdrive.app.surveillance.ClusterProjectionController
+                    .getInstance().emergencyRestoreCluster();
+            response.put("success", restored);
+            response.put("restored", restored);
+            if (!restored) {
+                response.put("error", Messages.getOrDefault(
+                        "errors.cluster_restore_failed",
+                        "Could not confirm cluster restore — hold volume knob 5s to reboot if stuck"));
+            }
+        } catch (Exception e) {
+            logger.warn("cluster-restore failed: " + e.getMessage());
+            response.put("success", false);
+            response.put("error", e.getMessage());
+        }
+        HttpResponse.sendJson(out, response.toString());
+    }
+
     /** Resize the LIVE cast app ON the cluster to the given CLUSTER-px bounds (freeform).
      *  Returns {@code applied=false} (not an error) when the feature is off or no cast is
      *  active — the caller treats that as "app stays fullscreen".
@@ -525,6 +566,16 @@ public class VehicleControlApiHandler {
     private static void handleClusterResize(OutputStream out, String body) throws Exception {
         JSONObject response = new JSONObject();
         try {
+            String drivingBlock = DrivingSafetyGuard.getClusterSafetyBlockReason();
+            if (drivingBlock != null) {
+                response.put("success", false);
+                response.put("reason", "driving_blocked");
+                response.put("error", Messages.getOrDefault(
+                        "errors.cluster_cast_parked_only",
+                        "Shift to Park (P) before starting or switching cluster projection"));
+                HttpResponse.sendJson(out, response.toString());
+                return;
+            }
             JSONObject req = (body == null || body.isEmpty()) ? new JSONObject() : new JSONObject(body);
             int l = req.optInt("l", 0), t = req.optInt("t", 0);
             int r = req.optInt("r", 0), b = req.optInt("b", 0);
@@ -617,6 +668,9 @@ public class VehicleControlApiHandler {
         try {
             response.put("success", true);
             response.put("casting", com.overdrive.app.launcher.ClusterCast.isActive());
+            response.put("clusterSizeProfile",
+                    com.overdrive.app.surveillance.ClusterProjectionController
+                            .configuredOrDetectedSizeProfile());
             response.put("vehicleMode",
                     com.overdrive.app.camera.dilink5.DiLink5Platform
                             .currentActiveMode());

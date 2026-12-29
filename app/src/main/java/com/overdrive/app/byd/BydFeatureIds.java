@@ -263,6 +263,17 @@ public final class BydFeatureIds {
     public static final int INSTRUMENT_CHARGING_CHARGE_REST_MINUTE_DD = resolveOrFallback("Instrument.CHARGING_CHARGE_REST_MINUTE_DD", 842006576);
 
     // ==================== CHARGING ====================
+    public static final int CHARGING_PREHEAT_STATUS =
+            resolveOrFallback("Charging.CHARGING_PREHEAT_STATUS", UNRESOLVED_ID);
+    public static final int CHARGING_PREHEAT_FUNCTION_CONFIG =
+            resolveOrFallback("Charging.CHARGING_PREHEAT_FUNCTION_CONFIG", UNRESOLVED_ID);
+    // The stock Charging preheat switch writes SET (1 on, 2 off) and offers it only while PERMIT is 0 (#2632).
+    public static final int CHARGING_PREHEAT_SET =
+            resolveOrFallback("Charging.CHARGING_PREHEAT_SET", UNRESOLVED_ID);
+    public static final int CHARGING_PREHEAT_PERMIT =
+            resolveOrFallback("Charging.CHARGING_PREHEAT_PERMIT", UNRESOLVED_ID);
+    public static final int BODYWORK_PREHEAT_REPORT_ONLINE =
+            resolveOrFallback("Bodywork.BODYWORK_ONLINE_HAS_0x034700", UNRESOLVED_ID);
     public static final int CHARGING_WIRELESS_STATE = resolveOrFallback("Charging.WIRELESS_CHARGING_STATE", 1105199113);
     public static final int CHARGING_WIRELESS_LEFT_SWITCH_DIRECT = resolveOrFallback("Charging.WIRELESS_CHARGING_LEFT_SWITCH_DIRECT", 1276182564);
     public static final int CHARGING_WIRELESS_RIGHT_SWITCH_DIRECT = resolveOrFallback("Charging.WIRELESS_CHARGING_RIGHT_SWITCH_DIRECT", 1276182566);

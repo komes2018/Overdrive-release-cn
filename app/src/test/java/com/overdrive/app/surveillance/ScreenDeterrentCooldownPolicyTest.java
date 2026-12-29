@@ -44,4 +44,15 @@ public class ScreenDeterrentCooldownPolicyTest {
         assertEquals(158_000L,
                 ScreenDeterrentCooldownPolicy.boundedDeadline(150_000L, 8_000L, start, 0));
     }
+
+    @Test
+    public void aScreenSwitchedOffUnderTheWarningIsLitAgainAtOnce() {
+        long woke = 100_000L;
+        assertTrue(ScreenDeterrentCooldownPolicy.wakeDue(woke + 100, woke, true, true));
+        assertFalse("still lit", ScreenDeterrentCooldownPolicy.wakeDue(woke + 100, woke, false, true));
+        assertFalse("the last wake did not light it: no storm of wakes",
+                ScreenDeterrentCooldownPolicy.wakeDue(woke + 100, woke, true, false));
+        assertTrue("every 5 s in any case", ScreenDeterrentCooldownPolicy.wakeDue(woke + 5_001, woke, true, false));
+        assertTrue(ScreenDeterrentCooldownPolicy.wakeDue(woke + 5_001, woke, false, true));
+    }
 }

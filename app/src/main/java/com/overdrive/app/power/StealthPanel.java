@@ -582,6 +582,11 @@ public final class StealthPanel {
         return status == SCREEN_STATUS_OFF;
     }
 
+    /** True only when the firmware actively reports the panel is off right now. */
+    public static boolean isPanelOff(Context ctx) {
+        return ctx != null && screenStatus(ctx) == SCREEN_STATUS_OFF;
+    }
+
     private static void logStateChange(boolean want, int status) {
         if (status == lastLoggedStatus && want == lastLoggedWant) return;
         lastLoggedStatus = status;
@@ -656,16 +661,6 @@ public final class StealthPanel {
     private static final String SECTION_SURVEILLANCE = "surveillance";
     private static final String KEY_USER_OVERRIDE_UNTIL = "panelUserOverrideUntilMs";
     private static final long USER_OVERRIDE_GRACE_MS = 60_000L;
-
-    /**
-     * True when the panel is currently off. Used by callers that need to decide
-     * whether to wake it (e.g. the motion deterrent, which must not render onto
-     * a dark screen). {@code SCREEN_STATUS_UNKNOWN} reports false — when we
-     * can't tell, assume the panel is usable rather than force a wake.
-     */
-    public static boolean isPanelOff(Context ctx) {
-        return ctx != null && screenStatus(ctx) == SCREEN_STATUS_OFF;
-    }
 
     // ── Tier 1: PowerManager.TurnBacklightOn/Off(long) ─────────────────────
 

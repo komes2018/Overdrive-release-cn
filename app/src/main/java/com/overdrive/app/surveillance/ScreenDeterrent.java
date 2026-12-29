@@ -112,6 +112,8 @@ public final class ScreenDeterrent {
 
     private static final long HOT_CACHE_TTL_MS = 10_000;
     private static final long GATE_REFRESH_INTERVAL_MS = 1_000;
+    /** How often a running warning checks whether the screen is still lit (#2832). */
+    private static final long PANEL_CHECK_MS = 100;
     private static final long INPUT_READY_TIMEOUT_MS = 7_000;
     private static final long INPUT_READY_POLL_MS = 50;
 
@@ -199,6 +201,10 @@ public final class ScreenDeterrent {
     }
     private long lastGateWriteElapsedMs = 0;
     private long lastWakeReassertElapsedMs = 0;
+    private long lastPanelCheckElapsedMs = 0;
+    private boolean litSinceWake = false;
+    private long firstFrameElapsedMs = 0;
+    private int relights = 0;
     private boolean restorePanelAfterSession = false;
     private boolean panelWokenBySession = false;
     private boolean previewSession = false;
@@ -493,6 +499,7 @@ public final class ScreenDeterrent {
             lastMotionSessionEndElapsedMs = SystemClock.elapsedRealtime();
         }
         activeMotionSessionStartElapsedMs = 0L;
+        logSessionRelights();
 
         // Race fix (audit #8): a GL-thread motion bump can land between any
         // two of the next three lines. Clearing extendDeadlineElapsedMs first then
@@ -618,6 +625,7 @@ public final class ScreenDeterrent {
         restorePanelAfterSession = panelIsAlreadyDark(ctx);
         launchActivity(inputToken, true);
         wakePanel(ctx);
+        lastWakeReassertElapsedMs = SystemClock.elapsedRealtime();
         panelWokenBySession = true;
         if (!waitForInputCapture(true)) {
             terminateCurrentSession();
@@ -651,6 +659,7 @@ public final class ScreenDeterrent {
             extendDeadlineElapsedMs.set(0);
             previewDeadlineElapsedMs = 0;
             clearInputCapture();
+            logSessionRelights();
         }
         cancelled.set(false);
         lastMotionSessionEndElapsedMs = 0L;
@@ -711,6 +720,7 @@ public final class ScreenDeterrent {
         restorePanelAfterSession = panelIsAlreadyDark(ctx);
         launchActivity(inputToken, false);  // touch-capture in app process
         wakePanel(ctx);
+        lastWakeReassertElapsedMs = SystemClock.elapsedRealtime();
         panelWokenBySession = true;
         if (!waitForInputCapture(false)) {
             logger.warn("Screen deterrent aborted — touch capture did not become ready");
@@ -850,13 +860,35 @@ public final class ScreenDeterrent {
         }
     }
 
+    private void logSessionRelights() {
+        long since = firstFrameElapsedMs;
+        int again = relights;
+        firstFrameElapsedMs = 0;
+        relights = 0;
+        lastWakeReassertElapsedMs = 0;
+        lastPanelCheckElapsedMs = 0;
+        litSinceWake = false;
+        if (since != 0 && again > 0) {
+            logger.info("Screen deterrent shown for " + (SystemClock.elapsedRealtime() - since) / 1000
+                    + " s; something else switched the screen off " + again + " times, lit again each time");
+        }
+    }
+
     private void maybeReassertWake() {
         long now = SystemClock.elapsedRealtime();
-        if (now - lastWakeReassertElapsedMs > 5_000) {
-            Context ctx = resolveContext();
-            if (ctx != null) wakePanel(ctx);
-            lastWakeReassertElapsedMs = now;
+        if (firstFrameElapsedMs == 0) firstFrameElapsedMs = now;
+        if (now - lastPanelCheckElapsedMs < PANEL_CHECK_MS) return;
+        lastPanelCheckElapsedMs = now;
+        Context ctx = resolveContext();
+        boolean dark = com.overdrive.app.power.StealthPanel.isPanelOff(ctx);
+        if (!dark) litSinceWake = true;
+        if (!ScreenDeterrentCooldownPolicy.wakeDue(now, lastWakeReassertElapsedMs, dark, litSinceWake)) {
+            return;
         }
+        if (dark && litSinceWake && firstFrameElapsedMs != 0) relights++;
+        litSinceWake = false;
+        if (ctx != null) wakePanel(ctx);
+        lastWakeReassertElapsedMs = now;
     }
 
     private static boolean panelIsAlreadyDark(Context ctx) {

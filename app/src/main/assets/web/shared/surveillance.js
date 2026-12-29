@@ -142,7 +142,11 @@ BYD.surveillance = {
         // 0 = Off. Immediate-save on drag end (like screenDeterrentDuration),
         // so it stays OUT of the Apply-button tab field map. Default 10 here so
         // the dirty-diff baseline is a real number before loadConfig() lands.
-        lowSocCutoffPercent: 10
+        lowSocCutoffPercent: 10,
+        low12vEnabled: true,
+        low12vBatteryType: 'auto',
+        low12vCutoffVolts: 0,
+        maxParkedKeepAliveHours: 0
     },
     storageInfo: {
         sdCardAvailable: false,
@@ -958,6 +962,7 @@ BYD.surveillance = {
                 }
             }
         }
+        this.updateUsbInternalPowerWarn();
     },
     
     formatSize(bytes) {
@@ -990,6 +995,7 @@ BYD.surveillance = {
         }
 
         this.config.surveillanceStorageType = type;
+        this.updateUsbInternalPowerWarn();
         document.querySelectorAll('#survStorageTypeBtns .btn-toggle').forEach(btn =>
             btn.classList.toggle('active', btn.dataset.value === type));
 
@@ -2048,9 +2054,12 @@ BYD.surveillance = {
             if (h) { h.style.opacity = inert ? '0.45' : ''; }
         };
         // Post-OFF surveillance controls (all inert when onOnly).
-        ['survEnabled', 'survKeepUsbPower', 'survMobileDataKeepAlive', 'survDi5CloudKeepAlive', 'survDi5ParkedKeepAlive', 'survByd100fParkedSentry', 'survLowPowerMode', 'lowSocCutoffSlider']
+        ['survEnabled', 'survKeepUsbPower', 'survMobileDataKeepAlive', 'survDi5CloudKeepAlive', 'survDi5ParkedKeepAlive', 'survByd100fParkedSentry', 'survLowPowerMode', 'lowSocCutoffSlider', 'low12vEnabled', 'low12vBatteryType', 'low12vCutoffVolts', 'maxParkedKeepAliveHours']
             .forEach(dimRow);
         dimHint('lowSocCutoffHint');
+        dimHint('low12vHint');
+        if (this.renderLow12vProtectionUI) this.renderLow12vProtectionUI();
+        if (this.updateUsbInternalPowerWarn) this.updateUsbInternalPowerWarn();
         // Arm-mode + ACC-off-mode are btn-groups (no single input id) — dim by their
         // container's row + hint, and disable the buttons so it's not merely visual.
         ['armModeBtns', 'accOffModeBtns'].forEach(function (grpId) {
@@ -2181,6 +2190,7 @@ BYD.surveillance = {
                 // the notice/button-state refresh inside persist reflects USB-off.
                 self.config.keepUsbPowerOnAccOff = false;
                 const prevStorageType = self._applyInternalStorageForUsbOff();
+                self.updateUsbInternalPowerWarn();
                 self._persistKeepUsbPower(
                     false, el, /*alsoStorage*/ true, prevStorageType, previousOn);
             }).catch(function () {
@@ -2198,6 +2208,7 @@ BYD.surveillance = {
 
         // Direct persist (ON, or OFF-while-Internal — no consequence to warn about).
         this.config.keepUsbPowerOnAccOff = on;
+        this.updateUsbInternalPowerWarn();
         this._persistKeepUsbPower(on, el, /*alsoStorage*/ false, null, previousOn);
     },
 
@@ -3659,6 +3670,9 @@ BYD.surveillance = {
             ? (BYD.i18n.t('surveillance.low_soc_cutoff_off') || 'Off')
             : socVal + '%';
 
+        this.renderLow12vProtectionUI();
+        this.updateUsbInternalPowerWarn();
+
         // Environment preset — check if current values match the saved preset
         // If user customized sliders after selecting a preset, don't highlight any preset
         const savedPreset = this.config.environmentPreset;
@@ -4598,6 +4612,137 @@ BYD.surveillance = {
                     BYD.utils.toast(
                         (e && e.message) || 'Could not save low-battery cutoff',
                         'error');
+                }
+            });
+    },
+
+    renderLow12vProtectionUI: function() {
+        var inert = this.config.operatingMode === 'onOnly';
+        var enabled = this.config.low12vEnabled !== false;
+        var elEn = document.getElementById('low12vEnabled');
+        if (elEn) elEn.checked = enabled;
+        var bType = this.config.low12vBatteryType || 'auto';
+        var elType = document.getElementById('low12vBatteryType');
+        if (elType) {
+            elType.value = bType;
+            elType.disabled = !enabled || inert;
+        }
+        var volts = parseFloat(this.config.low12vCutoffVolts);
+        if (!isFinite(volts) || volts <= 0) volts = 0;
+        var elVolts = document.getElementById('low12vCutoffVolts');
+        if (elVolts) {
+            elVolts.value = volts === 0 ? '0' : volts.toFixed(1);
+            elVolts.disabled = !enabled || inert;
+        }
+        var maxH = parseInt(this.config.maxParkedKeepAliveHours, 10);
+        if (!isFinite(maxH) || maxH < 0) maxH = 0;
+        var elHours = document.getElementById('maxParkedKeepAliveHours');
+        if (elHours) {
+            var valStr = String(maxH);
+            var hasOpt = false;
+            for (var i = 0; i < elHours.options.length; i++) {
+                if (elHours.options[i].value === valStr) { hasOpt = true; break; }
+            }
+            if (!hasOpt) {
+                var opt = document.createElement('option');
+                opt.value = valStr;
+                opt.textContent = valStr + ' h';
+                elHours.appendChild(opt);
+            }
+            elHours.value = valStr;
+            elHours.disabled = inert;
+        }
+        var typeRow = document.getElementById('low12vBatteryTypeRow');
+        var voltsRow = document.getElementById('low12vCutoffVoltsRow');
+        if (typeRow) typeRow.style.opacity = (!inert && enabled) ? '' : '0.45';
+        if (voltsRow) voltsRow.style.opacity = (!inert && enabled) ? '' : '0.45';
+    },
+
+    updateUsbInternalPowerWarn: function() {
+        var banner = document.getElementById('usbInternalPowerWarn');
+        if (!banner) return;
+        var storageType = (this.config.surveillanceStorageType || 'INTERNAL').toUpperCase();
+        var usbOn = this.config.keepUsbPowerOnAccOff !== false;
+        var onOnly = this.config.operatingMode === 'onOnly';
+        banner.style.display = (!onOnly && usbOn && storageType === 'INTERNAL') ? 'flex' : 'none';
+    },
+
+    updateLow12vEnabled: function(checked) {
+        var self = this;
+        var next = !!checked;
+        if (!next) {
+            var msg = (BYD.i18n && BYD.i18n.t && BYD.i18n.t('surveillance.low_12v_disable_confirm'))
+                || 'Disabling 12 V protection increases the risk of a dead 12 V battery while parked. Disable anyway?';
+            var proceed = function(confirmed) {
+                if (!confirmed) {
+                    var el = document.getElementById('low12vEnabled');
+                    if (el) el.checked = true;
+                    return;
+                }
+                self._persistLow12vField('low12vEnabled', false);
+            };
+            if (BYD.utils && BYD.utils.confirmDialog) {
+                BYD.utils.confirmDialog({
+                    title: (BYD.i18n && BYD.i18n.t && BYD.i18n.t('surveillance.low_12v_enabled')) || '12 V Protection',
+                    body: msg,
+                    danger: true
+                }).then(proceed);
+            } else {
+                proceed(window.confirm(msg));
+            }
+            return;
+        }
+        this._persistLow12vField('low12vEnabled', true);
+    },
+
+    updateLow12vBatteryType: function(value) {
+        var norm = (value === 'lead_acid' || value === 'lfp') ? value : 'auto';
+        this._persistLow12vField('low12vBatteryType', norm);
+    },
+
+    updateLow12vCutoffVolts: function(value) {
+        var v = parseFloat(value);
+        if (!isFinite(v) || v <= 0) {
+            v = 0;
+        } else {
+            if (v < 11.5) v = 11.5;
+            if (v > 12.9) v = 12.9;
+            v = Math.round(v * 10) / 10;
+        }
+        this._persistLow12vField('low12vCutoffVolts', v);
+    },
+
+    updateMaxParkedKeepAliveHours: function(value) {
+        var h = parseInt(value, 10);
+        if (!isFinite(h) || h < 0) h = 0;
+        if (h > 168) h = 168;
+        this._persistLow12vField('maxParkedKeepAliveHours', h);
+    },
+
+    _persistLow12vField: function(key, val) {
+        var previous = this.config[key];
+        var writeVersion = this._nextImmediateWrite(key);
+        this.config[key] = val;
+        this.renderLow12vProtectionUI();
+        var payload = {};
+        payload[key] = val;
+        var self = this;
+        this._writeJson('/api/surveillance/config', payload)
+            .then(function() {
+                if (self.savedConfig) self.savedConfig[key] = val;
+                if (!self._isLatestImmediateWrite(key, writeVersion)) return;
+                self.config[key] = val;
+                self.renderLow12vProtectionUI();
+                if (self.markChanged) self.markChanged();
+            }).catch(function(e) {
+                if (!self._isLatestImmediateWrite(key, writeVersion)) return;
+                var persisted = self.savedConfig && typeof self.savedConfig[key] !== 'undefined'
+                    ? self.savedConfig[key] : previous;
+                self.config[key] = persisted;
+                self.renderLow12vProtectionUI();
+                if (self.markChanged) self.markChanged();
+                if (BYD.utils && BYD.utils.toast) {
+                    BYD.utils.toast((e && e.message) || 'Could not save 12 V protection setting', 'error');
                 }
             });
     },

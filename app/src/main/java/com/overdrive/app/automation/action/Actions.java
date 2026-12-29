@@ -77,6 +77,13 @@ public class Actions {
         addAction(new ApiAction(
                 new Label("findCar", "automation.find_car"), "automation.find_car_description",
                 "POST", "/api/vehicle/find-car", ""));
+        // The Vehicle control page's battery preheating (#2633).
+        addAction(new ApiAction(
+                new Label("batteryPreheat", "automation.battery_preheat"), "automation.battery_preheat_description",
+                "POST", "/api/vehicle/battery-heat", "{\"enabled\":true}"));
+        addAction(new ApiAction(
+                new Label("batteryPreheatStop", "automation.battery_preheat_stop"), "automation.battery_preheat_stop_description",
+                "POST", "/api/vehicle/battery-heat", "{\"enabled\":false}"));
         addAction(new VehicleControlAction(
                 new Label("adas_slw", "automation.set_slw"), "automation.set_slw_description",
                 new EnumType(new Label("payload", "automation.action"), new Label("off", "automation.off"), new Label("on", "automation.on"))));

@@ -66,8 +66,10 @@ class ProjectionFragment : Fragment() {
     private val mirrorSessionId = ClusterViewMirrorClient.newSessionId()
 
     private var spinnerApps: Spinner? = null
+    private var spinnerClusterSize: Spinner? = null
     private var btnCast: Button? = null
     private var btnStop: Button? = null
+    private var btnRestore: Button? = null
     private var btnAdjust: Button? = null
     private var statusText: TextView? = null
     private var statusDot: View? = null
@@ -134,6 +136,10 @@ class ProjectionFragment : Fragment() {
     // Swallow the next onItemSelected echo from a programmatic spinner change (adapter set
     // or setSelection). -1 = no echo pending (pass through normally).
     private var pendingSpinnerEcho = -1
+    private var pendingClusterSizeEcho = -1
+    private var currentClusterSizeProfile = 0
+    @Volatile private var clusterSizeSaveInFlight = false
+    @Volatile private var restoreInFlight = false
 
     // The box rect (view px) the mirror is projected into — the daemon's projection dest.
     // Written on the main thread (wireBounds/armMirror); read off-main by postTap/postSwipe on
@@ -186,8 +192,10 @@ class ProjectionFragment : Fragment() {
         try {
             alive = true
             spinnerApps = view.findViewById(R.id.projectionAppSpinner)
+            spinnerClusterSize = view.findViewById(R.id.projectionClusterSizeSpinner)
             btnCast = view.findViewById(R.id.projectionCastButton)
             btnStop = view.findViewById(R.id.projectionStopButton)
+            btnRestore = view.findViewById(R.id.projectionRestoreButton)
             btnAdjust = view.findViewById(R.id.projectionAdjustButton)
             statusText = view.findViewById(R.id.projectionStatus)
             statusDot = view.findViewById(R.id.projectionStatusDot)
@@ -203,8 +211,10 @@ class ProjectionFragment : Fragment() {
 
             btnCast?.setOnClickListener { onCastClicked() }
             btnStop?.setOnClickListener { onStopClicked() }
+            btnRestore?.setOnClickListener { onRestoreClusterClicked() }
             btnAdjust?.setOnClickListener { toggleAdjust() }
             wireAppSpinner()
+            wireClusterSizeSpinner()
             wireBounds()
             wireTexture()
             wireStageLayout()
@@ -301,7 +311,10 @@ class ProjectionFragment : Fragment() {
         detachAndReleaseMirrorSurface()
         stageLayoutListener?.let { listener -> stage?.removeOnLayoutChangeListener(listener) }
         stageLayoutListener = null
-        spinnerApps = null; btnCast = null; btnStop = null; btnAdjust = null
+        spinnerApps = null; spinnerClusterSize = null
+        btnCast = null; btnStop = null; btnRestore = null; btnAdjust = null
+        pendingSpinnerEcho = -1; pendingClusterSizeEcho = -1
+        currentClusterSizeProfile = 0; clusterSizeSaveInFlight = false; restoreInFlight = false
         appToast?.cancel()
         appToast = null
         lastStickyError = null
@@ -351,6 +364,96 @@ class ProjectionFragment : Fragment() {
                 }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) { /* keep last pick */ }
+        }
+    }
+
+    private fun wireClusterSizeSpinner() {
+        val sp = spinnerClusterSize ?: return
+        val ctx = context ?: return
+        val labels = listOf(
+            getString(R.string.projection_cluster_size_oem),
+            getString(R.string.projection_cluster_size_88),
+            getString(R.string.projection_cluster_size_1025),
+            getString(R.string.projection_cluster_size_123)
+        )
+        val adapter = ArrayAdapter(ctx, R.layout.item_projection_spinner, labels)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        pendingClusterSizeEcho = 0
+        sp.adapter = adapter
+        sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                val expected = pendingClusterSizeEcho
+                if (expected != -1) {
+                    pendingClusterSizeEcho = -1
+                    if (pos == expected) return
+                }
+                if (pos !in CLUSTER_SIZE_VALUES.indices) return
+                val chosen = CLUSTER_SIZE_VALUES[pos]
+                if (chosen == currentClusterSizeProfile) return
+                val previous = currentClusterSizeProfile
+                currentClusterSizeProfile = chosen
+                clusterSizeSaveInFlight = true
+                submitIo {
+                    val ok = postUnified("blindspot", JSONObject().put("clusterSizeProfile", chosen))
+                    postMain {
+                        clusterSizeSaveInFlight = false
+                        if (ok) {
+                            applyClusterSizeToSpinner(chosen)
+                            notifyToast(
+                                getString(R.string.projection_cluster_size_saved),
+                                AppToast.Kind.SUCCESS
+                            )
+                        } else {
+                            currentClusterSizeProfile = previous
+                            applyClusterSizeToSpinner(previous)
+                            notifyToast(
+                                getString(R.string.projection_cluster_size_save_failed),
+                                AppToast.Kind.ERROR
+                            )
+                        }
+                    }
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+    }
+
+    private fun applyClusterSizeToSpinner(profile: Int) {
+        val idx = CLUSTER_SIZE_VALUES.indexOf(profile)
+        if (idx < 0) return
+        currentClusterSizeProfile = profile
+        val sp = spinnerClusterSize ?: return
+        if (sp.selectedItemPosition == idx) return
+        pendingClusterSizeEcho = idx
+        sp.setSelection(idx)
+    }
+
+    private fun onRestoreClusterClicked() {
+        if (restoreInFlight) return
+        restoreInFlight = true
+        btnRestore?.isEnabled = false
+        setBusy(true)
+        adjusting = false
+        casting = false
+        castPackage = ""
+        cancelPendingMirrorRestart()
+        detachMirror()
+        submitIo {
+            val ok = httpPostSuccess("/api/vehicle/cluster-restore", JSONObject(), 12_000)
+            mirrorMode = MODE_STOPPED
+            postMain {
+                restoreInFlight = false
+                btnRestore?.isEnabled = true
+                setBusy(false)
+                updateButtons()
+                applyBoundsMode()
+                setStatus(getString(R.string.projection_status_idle))
+                if (ok) {
+                    notifyToast(getString(R.string.projection_restore_ok), AppToast.Kind.SUCCESS)
+                } else {
+                    notifyToast(getString(R.string.projection_restore_failed), AppToast.Kind.ERROR)
+                }
+            }
         }
     }
 
@@ -921,6 +1024,24 @@ class ProjectionFragment : Fragment() {
         val idx = spinnerApps?.selectedItemPosition ?: -1
         if (idx < 0 || idx >= appPackages.size) return
         val pkg = appPackages[idx]
+        if (com.overdrive.app.surveillance.ClusterProjectionSafetyPolicy
+                .isHighConflictCastPackage(pkg)) {
+            val ctx = context ?: return
+            val label = spinnerApps?.selectedItem?.toString()?.ifEmpty { pkg } ?: pkg
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle(R.string.projection_high_conflict_title)
+                .setMessage(getString(R.string.projection_high_conflict_body, label))
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.projection_high_conflict_confirm) { _, _ ->
+                    performCast(pkg)
+                }
+                .show()
+            return
+        }
+        performCast(pkg)
+    }
+
+    private fun performCast(pkg: String) {
         setBusy(true)
         submitIo {
             val result = postCast(pkg)
@@ -949,6 +1070,14 @@ class ProjectionFragment : Fragment() {
                             notifyToast(
                                 getString(R.string.projection_dilink5_mode_required),
                                 AppToast.Kind.ERROR
+                            )
+                        }
+                        "driving_blocked" -> {
+                            notifyToast(
+                                result.error.ifEmpty {
+                                    getString(R.string.projection_driving_blocked)
+                                },
+                                AppToast.Kind.WARNING
                             )
                         }
                         else -> {
@@ -1032,6 +1161,9 @@ class ProjectionFragment : Fragment() {
         casting = st.casting
         diLink5ModeRequired = st.diLink5ModeRequired
         castPackage = st.castPackage
+        if (!clusterSizeSaveInFlight && st.clusterSizeProfile >= 0) {
+            applyClusterSizeToSpinner(st.clusterSizeProfile)
+        }
         // The cast target changed under us (a new cast started, or one ended) — rebind the box to
         // whatever is on the cluster now so it never shows/persists another app's geometry.
         if (st.casting && st.castPackage.isNotEmpty() && st.castPackage != previousCastPackage) {
@@ -1399,7 +1531,8 @@ class ProjectionFragment : Fragment() {
         val panelW: Int,
         val panelH: Int,
         val castPackage: String,
-        val diLink5ModeRequired: Boolean
+        val diLink5ModeRequired: Boolean,
+        val clusterSizeProfile: Int
     )
 
     private fun fetchStatus(): Status? {
@@ -1416,7 +1549,8 @@ class ProjectionFragment : Fragment() {
                 j.optInt("panelW", 0),
                 j.optInt("panelH", 0),
                 j.optString("castPackage", ""),
-                modeRequired
+                modeRequired,
+                j.optInt("clusterSizeProfile", -1)
             )
         } catch (_: Throwable) { null }
     }
@@ -1497,10 +1631,10 @@ class ProjectionFragment : Fragment() {
         } catch (_: Throwable) { null } finally { conn?.disconnect() }
     }
 
-    private fun httpPostSuccess(path: String, body: JSONObject): Boolean {
+    private fun httpPostSuccess(path: String, body: JSONObject, readTimeoutMs: Int = 4000): Boolean {
         var conn: java.net.HttpURLConnection? = null
         return try {
-            conn = DaemonHttpClient.open(path, "POST", 2000, 4000)
+            conn = DaemonHttpClient.open(path, "POST", 2000, readTimeoutMs)
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             val os: OutputStream = conn.outputStream
@@ -1533,5 +1667,6 @@ class ProjectionFragment : Fragment() {
         private const val K_MODE = "scale_mode"
         private const val K_ASPECT_LOCK = "aspect_lock"
         private const val K_PICKED_PKG = "picked_pkg"
+        private val CLUSTER_SIZE_VALUES = intArrayOf(0, 29, 31, 30)
     }
 }

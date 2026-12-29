@@ -20,7 +20,7 @@ public class WebSettingsToggleReliabilityContractTest {
         assertPageLock("road-sense.html", "road-sense.js?v=native360_2");
         assertPageLock("trips.html", "trips.js?v=socline2");
         assertPageLock("abrp.html", "abrp.js?v=toggle1");
-        assertPageLock("surveillance.html", "surveillance.js?v=survtoggle13");
+        assertPageLock("surveillance.html", "surveillance.js?v=survtoggle14");
         assertPageLock("byd-cloud.html", "surveillance.js?v=survtoggle13");
         assertTrue(read("app/src/main/assets/web/local/live-view.html").contains(
                 "surveillance.js?v=survtoggle13"));

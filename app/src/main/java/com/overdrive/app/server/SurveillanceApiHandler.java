@@ -792,6 +792,13 @@ public class SurveillanceApiHandler {
         org.json.JSONObject powerConfig = ucmRoot.optJSONObject("power");
         config.put("lowSocCutoffPercent",
                 powerConfig != null ? powerConfig.optInt("lowSocCutoffPercent", 10) : 10);
+        // Independent 12 V battery protection & max parked keep-alive hours (also in "power").
+        com.overdrive.app.power.Low12vGuard.Config low12vCfg =
+                com.overdrive.app.config.UnifiedConfigManager.getLow12vConfig();
+        config.put("low12vEnabled", low12vCfg.enabled);
+        config.put("low12vBatteryType", low12vCfg.batteryType.key);
+        config.put("low12vCutoffVolts", low12vCfg.manualCutoffVolts);
+        config.put("maxParkedKeepAliveHours", low12vCfg.maxParkedKeepAliveHours);
         // Verify the file actually exists before claiming hasImage=true.
         // Without this check, a stale UCM pointer (file deleted out-of-band)
         // makes the UI show a broken preview spinner forever.
@@ -1951,6 +1958,41 @@ public class SurveillanceApiHandler {
                 CameraDaemon.log("Low-battery surveillance cutoff set to: "
                         + (pct == 0 ? "Off" : pct + "%")
                         + " (SocCutoffMonitor reads live on next SoC tick)");
+            }
+
+            // Independent 12 V battery protection + blind-flight max parked duration cap.
+            if (configJson.has("low12vEnabled")
+                    || configJson.has("low12vBatteryType")
+                    || configJson.has("low12vCutoffVolts")
+                    || configJson.has("maxParkedKeepAliveHours")) {
+                java.util.Map<String, Object> powerUpdates = new java.util.LinkedHashMap<>();
+                if (configJson.has("low12vEnabled")) {
+                    powerUpdates.put("low12vEnabled", configJson.optBoolean("low12vEnabled", true));
+                }
+                if (configJson.has("low12vBatteryType")) {
+                    com.overdrive.app.power.Low12vGuard.BatteryType bt =
+                            com.overdrive.app.power.Low12vGuard.BatteryType.parse(
+                                    configJson.optString("low12vBatteryType", "auto"));
+                    powerUpdates.put("low12vBatteryType", bt.key);
+                }
+                if (configJson.has("low12vCutoffVolts")) {
+                    double v = com.overdrive.app.power.Low12vGuard.Config.clampManualCutoffVolts(
+                            configJson.optDouble("low12vCutoffVolts", 0.0));
+                    powerUpdates.put("low12vCutoffVolts", v);
+                }
+                if (configJson.has("maxParkedKeepAliveHours")) {
+                    int h = com.overdrive.app.power.Low12vGuard.Config.clampMaxParkedHours(
+                            configJson.optInt("maxParkedKeepAliveHours", 0));
+                    powerUpdates.put("maxParkedKeepAliveHours", h);
+                }
+                boolean persisted = com.overdrive.app.config.UnifiedConfigManager.updateValues(
+                        "power", powerUpdates);
+                if (!persisted) {
+                    CameraDaemon.log("Failed to persist 12 V protection config: " + powerUpdates);
+                    HttpResponse.sendJsonError(out, "Failed to save 12 V battery protection");
+                    return;
+                }
+                CameraDaemon.log("12 V protection config updated: " + powerUpdates);
             }
 
             if (configJson.has("clearScreenDeterrentImage") && configJson.optBoolean("clearScreenDeterrentImage", false)) {

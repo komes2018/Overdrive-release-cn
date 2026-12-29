@@ -227,6 +227,14 @@ TESTS=(
   --tests "com.overdrive.app.updater.UpdateDownloadMetricsTest"
   --tests "com.overdrive.app.communication.RemoteCommunicationAvailabilityTest"
   --tests "com.overdrive.app.communication.RemoteCommunicationPolicyTest"
+  --tests "com.overdrive.app.power.Low12vGuardTest"
+  --tests "com.overdrive.app.power.ParkedVoltageProbeTest"
+  --tests "com.overdrive.app.power.NearlyEmpty12vStopContractTest"
+  --tests "com.overdrive.app.surveillance.ClusterProjectionSafetyPolicyTest"
+  --tests "com.overdrive.app.launcher.PackageMissingTrackerTest"
+  --tests "com.overdrive.app.remoteaccess.BluetoothEncryptedLinkTest"
+  --tests "com.overdrive.app.automation.action.BatteryPreheatActionTest"
+  --tests "com.overdrive.app.byd.RemoteKeyFlashWakeTest"
 )
 
 if [ "$#" -eq 0 ]; then

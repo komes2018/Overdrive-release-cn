@@ -3540,6 +3540,7 @@ public class AccSentryDaemon {
     private static long batteryVoltageMonitorOwnerGeneration = -1L;
     private static long vehicleDataMonitorOwnerGeneration = -1L;
     private static long socMonitorOwnerGeneration = -1L;
+    private static long voltageProbeOwnerGeneration = -1L;
     private static final java.util.concurrent.ScheduledExecutorService
             sentryReconcilerRetryScheduler =
             java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
@@ -4063,6 +4064,136 @@ public class AccSentryDaemon {
         di5KeepAliveReconciler.request(state.generation, keepAwake);
         telegramReconciler.request(state.generation, keepAwake);
         panelReconciler.request(state.generation, !state.sentryMode);
+    }
+
+    /**
+     * True once CameraDaemon has finished shutting down for this park AND parked holds
+     * are suppressed (e.g. 12 V cutoff, HV SoC cutoff, max parked duration, or automation
+     * switched to "Vehicle ON only" after switch-off).
+     */
+    private static boolean isParkEndedAfterSwitchOff() {
+        return new java.io.File(com.overdrive.app.ui.model.ParkedShutdown.MARKER_PATH).isFile()
+                && com.overdrive.app.config.UnifiedConfigManager.isParkedSentryHoldSuppressed();
+    }
+
+    /**
+     * Releases all parked holds taken at switch-off so the head unit can sleep cleanly
+     * without killing active writers. Keep-alive thread only.
+     */
+    private static boolean releaseHoldsOfEndedPark(long generation) {
+        final SentryTransitionState ended;
+        synchronized (sentryTransitionLock) {
+            SentryTransitionState latest = latestSentryTransition;
+            if (latest.generation != generation || !latest.keepAwakeEnabled()) return false;
+            long next = sentryTransitionGeneration.incrementAndGet();
+            resetLowBatteryWakeEpisode();
+            lowBatteryStopReconciler.request(next, false);
+            lowBatteryWakeReconciler.request(next, false);
+            ended = new SentryTransitionState(next, true, true);
+            latestSentryTransition = ended;
+        }
+        log("Park ended after switch-off (" + parkedHoldReason() + "): releasing holds, letting head unit sleep");
+        try {
+            com.overdrive.app.power.Di5ParkedPowerHold hold =
+                    com.overdrive.app.power.Di5ParkedPowerHold.installedInstance();
+            if (hold != null) hold.release("park ended");
+        } catch (Throwable t) {
+            log("Di5 keep-alive release failed: " + t.getMessage());
+        }
+        standDownAppProcess();
+        requestTransitionReconciliation(ended);
+        releaseWakeLock();
+        SentryTransitionState now = latestSentryTransition;
+        if (!now.sentryMode || now.keepAwakeEnabled()) acquireWakeLock();
+        return true;
+    }
+
+    private static final long LOW_12V_NOTICE_MS = 3_000L;
+    private static final long SOC_CUTOFF_MARKER_GRACE_MS = 45_000L;
+    private static volatile long lastLow12vNoticeGeneration = -1L;
+    private static volatile long lastMaxParkedNoticeGeneration = -1L;
+
+    /**
+     * Dual-track 12 V protection tripped (DiLink 3/4): notify first, wait briefly for
+     * WeCom/Telegram delivery, then latch SOC_CUTOFF_PATH so CameraDaemon closes open
+     * recordings and {@link #isParkEndedAfterSwitchOff()} releases all parked holds.
+     */
+    private static boolean endParkForNearlyEmpty12v(long generation, String why) {
+        SentryTransitionState cur = latestSentryTransition;
+        if (cur.generation != generation || !cur.keepAwakeEnabled()) return true;
+        if (!com.overdrive.app.config.UnifiedConfigManager.getLow12vConfig().enabled) {
+            log("12 V battery low (" + why + "), but 12 V protection is disabled: carrying on");
+            return true;
+        }
+        boolean told = true;
+        if (lastLow12vNoticeGeneration != generation) {
+            told = com.overdrive.app.power.PowerNotice.send(
+                    com.overdrive.app.power.PowerNotice.KIND_EMPTY_12V_PARK_END, why);
+            if (told) lastLow12vNoticeGeneration = generation;
+        }
+        if (!com.overdrive.app.ui.model.ParkedShutdown.isSocCutoffLatched()) {
+            if (told) {
+                try {
+                    Thread.sleep(LOW_12V_NOTICE_MS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return true;
+                }
+            }
+            cur = latestSentryTransition;
+            if (cur.generation != generation || !cur.keepAwakeEnabled()) return true;
+            if (!com.overdrive.app.power.SocCutoffMonitor.latchForThisPark()) return false;
+            log("12 V battery nearly empty (" + why + "): ending this park");
+        }
+        return told;
+    }
+
+    /**
+     * Max parked keep-alive duration reached (blind-flight backstop against CAN-frozen
+     * 12 V readings): gracefully ends this park using the exact same latch path.
+     */
+    private static boolean endParkForMaxParkedDuration(long generation, String why) {
+        SentryTransitionState cur = latestSentryTransition;
+        if (cur.generation != generation || !cur.keepAwakeEnabled()) return true;
+        if (com.overdrive.app.config.UnifiedConfigManager.getLow12vConfig().maxParkedKeepAliveHours <= 0) {
+            return true;
+        }
+        boolean told = true;
+        if (lastMaxParkedNoticeGeneration != generation) {
+            told = com.overdrive.app.power.PowerNotice.send(
+                    com.overdrive.app.power.PowerNotice.KIND_MAX_PARKED_END, why);
+            if (told) lastMaxParkedNoticeGeneration = generation;
+        }
+        if (!com.overdrive.app.ui.model.ParkedShutdown.isSocCutoffLatched()) {
+            if (told) {
+                try {
+                    Thread.sleep(LOW_12V_NOTICE_MS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return true;
+                }
+            }
+            cur = latestSentryTransition;
+            if (cur.generation != generation || !cur.keepAwakeEnabled()) return true;
+            if (!com.overdrive.app.power.SocCutoffMonitor.latchForThisPark()) return false;
+            log("Max parked keep-alive reached (" + why + "): ending this park");
+        }
+        return told;
+    }
+
+    /** A running app's keep-alive service sees the marker when started and stands down. */
+    private static void standDownAppProcess() {
+        try {
+            String app = com.overdrive.app.BuildConfig.APPLICATION_ID;
+            ShellResult result = execShellResult(
+                    "pidof " + app + " >/dev/null || exit 0; am start-foreground-service "
+                            + "--user 0 -n " + app
+                            + "/.services.DaemonKeepaliveService",
+                    DEFAULT_SHELL_TIMEOUT_MS, null);
+            if (!result.success) log("App stand-down failed: " + result.describeFailure());
+        } catch (Throwable t) {
+            log("App stand-down failed: " + t.getMessage());
+        }
     }
 
     private static void requestPanelForLatestTransition() {
@@ -5690,6 +5821,10 @@ public class AccSentryDaemon {
                     + (wifiAtStart == WifiKeepAliveGate.STATE_UNREADABLE
                     ? ", fail-open" : ", blind every 90 ticks"));
             long tick = 0;
+            int endedParkTicks = 0;
+            long socCutoffFirstSeenAtMs = -1L;
+            final long parkedKeepAliveStartedAtMs = android.os.SystemClock.elapsedRealtime();
+            boolean maxParkedHandled = false;
             lastMobileDataAssertElapsedMs = 0L;
 
             while (running && isKeepAliveCommitCurrent(transitionGeneration)) {
@@ -5720,6 +5855,44 @@ public class AccSentryDaemon {
                     // firmware OTA service to keep the vehicle network awake.
                     // Inert unless surveillance.di5QnxNetworkKeepAlive is on.
                     di5QnxNetworkTick(transitionGeneration);
+                    // Blind-flight max parked duration cap (applies uniformly on DiLink 3/4/5).
+                    if (!maxParkedHandled && tick > 0 && tick % 6 == 0) {
+                        int maxH = com.overdrive.app.config.UnifiedConfigManager
+                                .getLow12vConfig().maxParkedKeepAliveHours;
+                        if (maxH > 0) {
+                            long parkedMs = android.os.SystemClock.elapsedRealtime() - parkedKeepAliveStartedAtMs;
+                            if (parkedMs >= maxH * 3_600_000L) {
+                                String why = String.format(java.util.Locale.US,
+                                        "parked %.1f h >= max %d h", parkedMs / 3_600_000.0, maxH);
+                                if (endParkForMaxParkedDuration(transitionGeneration, why)) {
+                                    maxParkedHandled = true;
+                                }
+                            }
+                        }
+                    }
+                    // Two consecutive ticks after CameraDaemon writes PARKED_SHUTDOWN so open
+                    // recordings are flushed and closed before releasing parked holds (#2821).
+                    // Safety backstop: if SOC_CUTOFF_PATH is latched but CameraDaemon is dead or
+                    // stalled and never writes MARKER_PATH within 45 s, release holds directly
+                    // so AccSentryDaemon cannot drain the 12 V battery indefinitely.
+                    endedParkTicks = isParkEndedAfterSwitchOff() ? endedParkTicks + 1 : 0;
+                    boolean cutoffGraceExceeded = false;
+                    if (com.overdrive.app.ui.model.ParkedShutdown.isSocCutoffLatched()) {
+                        long nowElapsed = android.os.SystemClock.elapsedRealtime();
+                        if (socCutoffFirstSeenAtMs < 0L) {
+                            socCutoffFirstSeenAtMs = nowElapsed;
+                        } else if (nowElapsed - socCutoffFirstSeenAtMs >= SOC_CUTOFF_MARKER_GRACE_MS) {
+                            cutoffGraceExceeded = true;
+                            log("SOC/12V cutoff latched for >= " + (SOC_CUTOFF_MARKER_GRACE_MS / 1000L)
+                                    + "s without CameraDaemon marker; forcing hold release");
+                        }
+                    } else {
+                        socCutoffFirstSeenAtMs = -1L;
+                    }
+                    if ((endedParkTicks >= 2 || cutoffGraceExceeded)
+                            && releaseHoldsOfEndedPark(transitionGeneration)) {
+                        break;
+                    }
                     // 1. Maintain Network Interface Stability
                     if (!isKeepAliveCommitCurrent(transitionGeneration)) break;
                     ensureWifiEnabled(transitionGeneration, tick);
@@ -5971,7 +6144,22 @@ public class AccSentryDaemon {
                         sdRecoveryBackoffTicks = Math.min(
                             sdRecoveryBackoffTicks * 2, MCU_REWAKE_EVERY_TICKS);
                     }
-                    if ((sdRecoveryTick || (tick > 0 && tick % MCU_REWAKE_EVERY_TICKS == 0))
+                    String survStorageType = "INTERNAL";
+                    try {
+                        org.json.JSONObject cfgRoot =
+                                com.overdrive.app.config.UnifiedConfigManager.loadConfig();
+                        org.json.JSONObject storageSec = cfgRoot != null
+                                ? cfgRoot.optJSONObject("storage") : null;
+                        if (storageSec != null) {
+                            survStorageType = storageSec.optString(
+                                    "surveillanceStorageType", "INTERNAL");
+                        }
+                    } catch (Throwable ignored) {}
+                    boolean suppressIdleRewake = !sdRecoveryTick
+                            && com.overdrive.app.power.ParkedPowerPolicy.shouldSuppressIdleMcuRewake(
+                                    com.overdrive.app.config.UnifiedConfigManager.isSurveillanceEnabled(),
+                                    survStorageType);
+                    if ((sdRecoveryTick || (tick > 0 && tick % MCU_REWAKE_EVERY_TICKS == 0 && !suppressIdleRewake))
                             && isKeepUsbPowerOnAccOff()
                             && isKeepAliveCommitCurrent(transitionGeneration)) {
                         try {
@@ -7739,6 +7927,22 @@ public class AccSentryDaemon {
                     return true;
                 }
 
+                // Dual-track 12 V battery watch (DiLink 3/4): read-only, failure never blocks other monitors.
+                // maxParkedKeepAliveHours is enforced uniformly in the keep-alive loop across DiLink 3/4/5.
+                try {
+                    if (voltageProbeOwnerGeneration < 0L) {
+                        final long probeGen = generation;
+                        com.overdrive.app.power.ParkedVoltageProbe.start(
+                                new PermissionBypassContext(appContext),
+                                com.overdrive.app.config.UnifiedConfigManager::getLow12vConfig,
+                                why -> endParkForNearlyEmpty12v(probeGen, why),
+                                null);
+                    }
+                    voltageProbeOwnerGeneration = generation;
+                } catch (Throwable t) {
+                    log("ParkedVoltageProbe start failed: " + t.getMessage());
+                }
+
                 if (isDilink5CameraMode()) {
                     cancelBatteryVoltageFutureUpTo(generation);
                     if (batteryVoltageMonitorOwnerGeneration >= 0L) {
@@ -7800,6 +8004,15 @@ public class AccSentryDaemon {
                     log("SocCutoffMonitor stop failed: " + t.getMessage());
                     success = false;
                 }
+            }
+            if (voltageProbeOwnerGeneration >= 0L
+                    && voltageProbeOwnerGeneration <= generation) {
+                try {
+                    com.overdrive.app.power.ParkedVoltageProbe.stop();
+                } catch (Throwable t) {
+                    log("ParkedVoltageProbe stop failed: " + t.getMessage());
+                }
+                voltageProbeOwnerGeneration = -1L;
             }
             if (!isMonitorRequestCurrent(generation, false)) {
                 return true;

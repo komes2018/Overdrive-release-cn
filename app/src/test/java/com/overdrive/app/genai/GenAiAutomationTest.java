@@ -128,7 +128,7 @@ public class GenAiAutomationTest {
         assertTrue("automation catalog length=" + length
                         + ", events=" + events.toString().length()
                         + ", actions=" + actions.toString().length(),
-                length <= 48_000);
+                length <= 52_000);
     }
 
     @Test

@@ -1028,10 +1028,6 @@ public final class ClusterProjectionController {
     private void doCloseSequence(int epoch) {
         try {
             if (!isCurrentCloseEpoch(epoch)) return;
-            final int restoreProfile =
-                    restoreProfileOpcode != 0
-                            ? restoreProfileOpcode
-                            : sizeProfileOpcode;
             logger.info("projection close: " + OP_CLOSE + "→" + OP_REFRESH);
             LegacyCommandResult closeResult =
                     sendInfoResult(OP_CLOSE);
@@ -1055,8 +1051,10 @@ public final class ClusterProjectionController {
                     return;
                 }
                 // Re-assert the car's native size profile before consuming the
-                // durable recovery marker. A crash between refresh and this
-                // persistent profile restore must remain boot-recoverable.
+                // durable recovery marker. Reload tuning now so a size picked
+                // immediately before or during close takes effect at once (#2818).
+                loadTuning();
+                final int restoreProfile = nativeProfile();
                 if (restoreProfile != 0) {
                     projHandler.postDelayed(() -> {
                         if (!isCurrentCloseEpoch(epoch)) return;
@@ -1084,6 +1082,112 @@ public final class ClusterProjectionController {
             completeCloseSequence(
                     epoch, false, "close exception: " + t.getMessage());
         }
+    }
+
+    /** The size profile BYD's own view goes back to; 0 = leave OEM untouched. */
+    private int nativeProfile() {
+        return restoreProfileOpcode != 0 ? restoreProfileOpcode : sizeProfileOpcode;
+    }
+
+    /** Current saved or detected cluster size opcode (0/29/30/31) for UI status endpoints (#2817). */
+    public static int configuredOrDetectedSizeProfile() {
+        ClusterProjectionController c = getInstance();
+        c.loadTuning();
+        return c.sizeProfileOpcode;
+    }
+
+    /**
+     * A cluster size was saved. With nothing projected, apply a non-zero explicit size to BYD's
+     * own view immediately (#2818). Skips size=0 ("Keep OEM"). Acquires durable ownership around
+     * the Binder call so {@link #markLegacyCommandInFlight()} accepts it cleanly and clears the
+     * gate afterward.
+     */
+    public static void onSizeSaved() {
+        if (com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected()) return;
+        ClusterProjectionController c = getInstance();
+        c.projHandler.post(() -> {
+            c.loadTuning();
+            if (c.shuttingDown || c.projState != ST_CLOSED || isLegacyProjectionAdmissionBlocked()) return;
+            int size = c.nativeProfile();
+            if (size == 0) return;
+            if (!c.writeGateFlags(System.currentTimeMillis() + 30_000L)) {
+                logger.warn("cluster size " + size + " skipped: failed to persist ownership marker");
+                return;
+            }
+            try {
+                logger.info("cluster size " + size + " for BYD's own view: " + c.sendInfoResult(size));
+            } finally {
+                clearGateFlagsStatic();
+            }
+        });
+    }
+
+    /**
+     * Emergency one-tap rescue to restore BYD's native cluster gauges (DashCast-inspired
+     * OP_CLOSE(18) -> OP_REFRESH(0) -> optional explicit nativeProfile). Safe to invoke even
+     * if projState is wedged or the cluster fell into OEM Simple Mode.
+     */
+    public boolean emergencyRestoreCluster() {
+        if (com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected()) {
+            return true;
+        }
+        final int restoreEpoch;
+        synchronized (this) {
+            sustainedHolders.clear();
+            restoreEpoch = ++seqEpoch;
+            projState = ST_CLOSING;
+            ready = false;
+        }
+        watchdogHandler.removeCallbacks(maxCapTask);
+        watchdogHandler.removeCallbacks(lingerTask);
+        try { ClusterSpeedOverlay.stopIfActive(); } catch (Throwable ignored) {}
+        try { ClusterViewMirrorService.forceDetachIfActive("emergency-restore"); } catch (Throwable ignored) {}
+        try { ClusterMirrorController.forceCloseIfActive("emergency-restore"); } catch (Throwable ignored) {}
+        final CountDownLatch latch = new CountDownLatch(1);
+        final boolean[] ok = new boolean[] { false };
+        projHandler.post(() -> {
+            boolean restored = false;
+            try {
+                loadTuning();
+                if (!writeGateFlags(System.currentTimeMillis() + 60_000L)) {
+                    logger.warn("emergencyRestoreCluster: failed to persist ownership marker");
+                } else {
+                    int restoreProfile = nativeProfile();
+                    boolean closeSent = sendInfoResult(OP_CLOSE) == LegacyCommandResult.ACCEPTED;
+                    boolean refreshSent = closeSent
+                            && sleepForLegacyRestore(CLOSE_STEP_DELAY_MS)
+                            && sendInfoResult(OP_REFRESH) == LegacyCommandResult.ACCEPTED;
+                    boolean profileSent = restoreProfile == 0
+                            || (refreshSent
+                                    && sleepForLegacyRestore(CLOSE_STEP_DELAY_MS)
+                                    && sendInfoResult(restoreProfile) == LegacyCommandResult.ACCEPTED);
+                    restored = closeSent && refreshSent && profileSent && clearGateFlagsStatic();
+                    logger.info("emergencyRestoreCluster: close=" + closeSent
+                            + " refresh=" + refreshSent + " profile=" + restoreProfile
+                            + " ok=" + restored);
+                }
+            } catch (Throwable failure) {
+                logger.warn("emergencyRestoreCluster failed: " + failure.getMessage());
+            } finally {
+                synchronized (ClusterProjectionController.this) {
+                    if (restoreEpoch == seqEpoch) {
+                        projState = ST_CLOSED;
+                        ready = false;
+                    }
+                }
+                if (restored) {
+                    sLegacyBootRestoreBlocksAdmission = false;
+                }
+                ok[0] = restored;
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(4_500L, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        return ok[0];
     }
 
     private boolean isCurrentCloseEpoch(int epoch) {
@@ -1438,10 +1542,7 @@ public final class ClusterProjectionController {
         projHandler.post(() -> {
             boolean restored = false;
             try {
-                int restoreProfile =
-                        restoreProfileOpcode != 0
-                                ? restoreProfileOpcode
-                                : sizeProfileOpcode;
+                int restoreProfile = nativeProfile();
                 boolean closeSent =
                         sendInfoResult(OP_CLOSE)
                                 == LegacyCommandResult.ACCEPTED;
@@ -1867,7 +1968,7 @@ public final class ClusterProjectionController {
         }
     }
 
-    private void loadTuning() {
+    private synchronized void loadTuning() {
         try {
             org.json.JSONObject s = UnifiedConfigManager.getSurveillance();
             if (s != null) {
@@ -1974,19 +2075,17 @@ public final class ClusterProjectionController {
      * fission panel). Unknown → OP_SIZE_PROFILE (31, the verified-good Seal default).
      */
     private static int fingerprintSizeProfile() {
-        String m;
+        String confirmedModel = null;
         try {
-            m = (String) Class.forName("android.os.SystemProperties")
+            confirmedModel = UnifiedConfigManager.getSelectedVehicleModelId();
+        } catch (Throwable ignored) {}
+        String roModel;
+        try {
+            roModel = (String) Class.forName("android.os.SystemProperties")
                     .getMethod("get", String.class, String.class)
                     .invoke(null, "ro.product.model", "");
-        } catch (Throwable t) { m = ""; }
-        if (m == null) m = "";
-        String lo = m.toLowerCase(java.util.Locale.US);
-        if (lo.contains("atto") || lo.contains("yuan")) return 29;       // 8.8"
-        if (lo.contains("han") || lo.contains("tang") || lo.contains("song")
-                || lo.contains("seal-u") || lo.contains("seal u") || lo.contains("dm-i")
-                || lo.contains("dmi")) return 30;                         // 12.3"
-        return OP_SIZE_PROFILE;                                          // 31 (10.25" Seal native)
+        } catch (Throwable t) { roModel = ""; }
+        return ClusterProjectionSafetyPolicy.resolveClusterSizeProfile(confirmedModel, roModel);
     }
 
     // ── Cluster display presence ────────────────────────────────────────────────

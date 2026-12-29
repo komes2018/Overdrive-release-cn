@@ -114,9 +114,9 @@ BYD.roadSense = {
         bsCornerCluster: 'tr',
         bsCornerLeftCluster: 'tr',
         bsCornerRightCluster: 'tr',
-        // Cluster projection layout = OEM size profile (29=8.8", 30=12.3", 31=10.25").
-        // 31 is the confirmed-correct default for this cluster.
-        bsClusterLayout: 31,
+        // Cluster projection layout = OEM size profile (0=keep OEM, 29=8.8", 30=12.3", 31=10.25").
+        // Until one is saved the daemon goes by the car; loadClusterStatus() puts that one here.
+        bsClusterLayout: 0,
         // Map → cluster projection. autoProjectCluster lives in the UCM `navMap`
         // section (read by the daemon on ACC-on); the live projecting state is NOT
         // a config value — it comes from GET /api/navmap/cluster/status.
@@ -363,8 +363,9 @@ BYD.roadSense = {
                 }
                 // Display target ('head_unit' default | 'cluster').
                 if (bs.target === 'cluster' || bs.target === 'head_unit') c.bsTarget = bs.target;
-                // Cluster layout (size profile opcode 29/30/31).
-                if (bs.clusterSizeProfile === 29 || bs.clusterSizeProfile === 30 || bs.clusterSizeProfile === 31) {
+                // Cluster layout (size profile opcode 0/29/30/31).
+                if (bs.clusterSizeProfile === 0 || bs.clusterSizeProfile === 29
+                        || bs.clusterSizeProfile === 30 || bs.clusterSizeProfile === 31) {
                     c.bsClusterLayout = bs.clusterSizeProfile;
                 }
                 // On-screen size/position preset (orientation-safe — daemon
@@ -1321,12 +1322,13 @@ BYD.roadSense = {
         // Reflect the SHARED cluster size profile (blindspot.clusterSizeProfile,
         // mirrored into config.bsClusterLayout on load) into the map-tab selector.
         var layoutSel = document.getElementById('rsClusterLayout');
-        if (layoutSel) layoutSel.value = String(this.config.bsClusterLayout || 31);
+        if (layoutSel) layoutSel.value = String(this.config.bsClusterLayout != null ? this.config.bsClusterLayout : 0);
         if (this._clusterProjectPending) return;
         const writeVersion = this._clusterProjectVersion;
         try {
             const resp = await fetch('/api/navmap/cluster/status');
             const data = await resp.json();
+            if (data && data.success) this._showClusterSize(data.clusterSize);
             if (this._clusterProjectPending
                     || writeVersion !== this._clusterProjectVersion) return;
             const projecting = !!(data && data.success && data.projecting);
@@ -1342,6 +1344,18 @@ BYD.roadSense = {
         }
     },
 
+    /** The size the daemon uses, saved or the car's own, in both pickers; not over one that waits for Apply. */
+    _showClusterSize: function (n) {
+        if (n !== 0 && n !== 29 && n !== 30 && n !== 31) return;
+        if (this._bsDisplaySaved && this.config.bsClusterLayout !== this._bsDisplaySaved.bsClusterLayout) return;
+        this.config.bsClusterLayout = n;
+        if (this._bsDisplaySaved) this._bsDisplaySaved.bsClusterLayout = n;
+        ['rsClusterLayout', 'bsClusterLayout'].forEach(function (id) {
+            var sel = document.getElementById(id);
+            if (sel && !sel.disabled) sel.value = String(n);
+        });
+    },
+
     // Set the SHARED cluster size profile from the Map tab. Writes
     // blindspot.clusterSizeProfile (the single key the OEM projection reads,
     // shared by map + blind-spot) so changing it here updates the blind-spot tab
@@ -1349,7 +1363,7 @@ BYD.roadSense = {
     // projection re-lays-out immediately. Saved immediately (no staged Apply here).
     async mapSetClusterLayout(v) {
         var n = parseInt(v, 10);
-        if (!this._hydrated || (n !== 29 && n !== 30 && n !== 31)) return;
+        if (!this._hydrated || (n !== 0 && n !== 29 && n !== 30 && n !== 31)) return;
         var mapSel = document.getElementById('rsClusterLayout');
         var previous = this.config.bsClusterLayout;
         this.config.bsClusterLayout = n;
@@ -1360,6 +1374,8 @@ BYD.roadSense = {
         try {
             const ok = await this._bsSave({ clusterSizeProfile: n });
             if (ok) {
+                if (this._bsDisplaySaved) this._bsDisplaySaved.bsClusterLayout = n;
+                this._bsMarkDirty();
                 this._toastSaved();
             } else {
                 this.config.bsClusterLayout = previous;
@@ -2141,7 +2157,7 @@ BYD.roadSense = {
         var row = document.getElementById('bsClusterLayoutRow');
         if (row) row.style.display = cluster ? '' : 'none';
         var sel = document.getElementById('bsClusterLayout');
-        if (sel) sel.value = String(this.config.bsClusterLayout || 31);
+        if (sel) sel.value = String(this.config.bsClusterLayout != null ? this.config.bsClusterLayout : 0);
     },
 
     // ── Display & placement group: STAGED edits + Apply (mirrors recording/
@@ -2150,10 +2166,10 @@ BYD.roadSense = {
     //    This fixes the ordering bug where selecting 'cluster' saved immediately,
     //    before the layout dropdown was even visible. ──────────────────────────────
 
-    /** STAGE the cluster projection layout (size profile 29/30/31). */
+    /** STAGE the cluster projection layout (size profile 0/29/30/31). */
     bsSetClusterLayout(v) {
         var n = parseInt(v, 10);
-        if (n !== 29 && n !== 30 && n !== 31) return;
+        if (n !== 0 && n !== 29 && n !== 30 && n !== 31) return;
         this.config.bsClusterLayout = n;
         this._bsMarkDirty();
     },
@@ -2233,7 +2249,6 @@ BYD.roadSense = {
         // older daemon (or a fallback read) still gets a sensible value.
         var delta = {
             target: c.bsTarget,
-            clusterSizeProfile: c.bsClusterLayout,
             geometry: {
                 sizePct: c.bsSizePct,
                 corner: c.bsCornerLeft,
@@ -2247,6 +2262,10 @@ BYD.roadSense = {
                 cornerRight: c.bsCornerRightCluster
             }
         };
+        // Only persist a cluster size explicitly chosen by the user (#2817).
+        if (c.bsClusterLayout !== (this._bsDisplaySaved || {}).bsClusterLayout) {
+            delta.clusterSizeProfile = c.bsClusterLayout;
+        }
         var ok = await this._bsSave(delta);
         if (ok) {
             this._bsSyncNative();

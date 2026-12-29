@@ -397,6 +397,12 @@ object DiLink5ClusterCast {
         )
 
     @JvmStatic
+    fun stopForPackageRemoval(expectedGeneration: Long): Boolean =
+        stopInternal(
+            expectedGeneration, rehome = false, foreground = false, expectedKind = SessionKind.APP
+        )
+
+    @JvmStatic
     fun stopIfSession(expectedGeneration: Long): Boolean =
         if (expectedGeneration > 0L) {
             stopInternal(

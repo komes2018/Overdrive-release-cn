@@ -54,7 +54,7 @@ public final class GenAiRuntime implements Closeable {
     private static final int MAX_STREAM_BYTES = 8 * 1024 * 1024;
     private static final int MAX_STREAM_LINE_BYTES = 1024 * 1024;
     private static final int MAX_STREAM_TEXT_CHARS = 128_000;
-    private static final int MAX_CONTEXT_CHARS = 48_000;
+    private static final int MAX_CONTEXT_CHARS = 52_000;
 
     private static final String BASE_INSTRUCTIONS =
             "You are the AI assistant embedded in the OverDrive vehicle-management app. "

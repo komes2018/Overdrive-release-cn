@@ -176,6 +176,30 @@ public final class DrivingSafetyGuard {
     }
 
     /**
+     * Cluster projection safety gate (starting cast, freeform resize, changing size profile).
+     * Blocks whenever the vehicle is moving or not in Park, while avoiding false blocks on
+     * parked cars right after power-on whose speed still reads {@code NaN} ({@code speed_unknown})
+     * or on DiLink 5 HTTP requests outside a {@link VehicleActuatorBridge} scope where the
+     * 15 s ACC freshness window elapsed while Park gear is already confirmed.
+     */
+    public static String getClusterSafetyBlockReason() {
+        String reason = getMovementBlockReason();
+        if (reason == null || "speed_unknown".equals(reason)) {
+            return null;
+        }
+        if ("state_unknown".equals(reason)
+                && com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected()) {
+            GearReading gear = resolveGear();
+            double speed = resolveSpeedKmh();
+            if (gear == GearReading.PARK
+                    && (Double.isNaN(speed) || speed <= PARKED_SPEED_THRESHOLD_KMH)) {
+                return null;
+            }
+        }
+        return reason;
+    }
+
+    /**
      * App-process final-boundary check against the daemon's authoritative vehicle state.
      * Network/config failures fail closed.
      */

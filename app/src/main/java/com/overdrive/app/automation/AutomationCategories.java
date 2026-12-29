@@ -59,7 +59,7 @@ public final class AutomationCategories {
     private static final Set<String> HYBRID_ONLY = new HashSet<>();
     static {
         // ── Vehicle composite (remote-ish) ──
-        put(VEHICLE, "lock", "unlock", "flash", "findCar", "find_car");
+        put(VEHICLE, "lock", "unlock", "flash", "findCar", "find_car", "batteryPreheat", "batteryPreheatStop");
         // ── Climate ──
         put(CLIMATE, "setAc", "setAcTemp", "stepAcTemp", "setAcFan", "ac", "temperature", "outsideTemp",
                 "seat", "seatClimate", "seat_heat_driver", "seat_heat_passenger",
