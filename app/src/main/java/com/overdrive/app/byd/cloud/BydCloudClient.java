@@ -1474,11 +1474,20 @@ public final class BydCloudClient {
 
     /** 0=pending/unknown, 1=success, 2=failure. Supports both BYD result shapes and CN nesting. */
     static int remoteControlTerminalState(JSONObject result) {
-        if (result == null) return 0;
+        return remoteControlTerminalState(result, 0);
+    }
+
+    private static int remoteControlTerminalState(JSONObject result, int depth) {
+        if (result == null || depth > 3) return 0;
         if (!result.has("controlState") && !result.has("res")) {
-            // The China result can nest the state one level down.
+            // The China result can nest the state under respondData or data.
             JSONObject nested = result.optJSONObject("respondData");
-            return nested != null ? remoteControlTerminalState(nested) : 0;
+            if (nested != null) {
+                int state = remoteControlTerminalState(nested, depth + 1);
+                if (state != 0) return state;
+            }
+            JSONObject data = result.optJSONObject("data");
+            return data != null ? remoteControlTerminalState(data, depth + 1) : 0;
         }
         if (result.has("controlState")) {
             int controlState = result.optInt("controlState", 0);
@@ -1492,6 +1501,29 @@ public final class BydCloudClient {
             return (res == 2 || res == 4) ? 1 : 2;
         }
         return 0;
+    }
+
+    /**
+     * Populate the remoteControlResult inner payload. Both China and overseas stacks send
+     * {@code commandType} — on China shared/authorized accounts ({@code identifierType=1}),
+     * omitting {@code commandType} causes BYD's gateway to reject every poll with {@code code=242}.
+     */
+    static JSONObject populateRemoteControlResultInner(JSONObject inner, boolean isChinaRegion,
+                                                       String vin, String requestSerial,
+                                                       String commandType, String commandPwd)
+            throws Exception {
+        inner.put("vin", vin);
+        inner.put("requestSerial", requestSerial);
+        if (commandType != null && !commandType.isEmpty()) {
+            inner.put("commandType", commandType);
+        }
+        if (isChinaRegion) {
+            inner.put("source", "app");
+            inner.put("tboxVersion", "3");
+        } else {
+            inner.put("commandPwd", commandPwd);
+        }
+        return inner;
     }
 
     private boolean pollRemoteControlResult(String vin, String requestSerial, boolean ownSerial,
@@ -1513,15 +1545,9 @@ public final class BydCloudClient {
             long nowMs = System.currentTimeMillis();
             JSONObject inner = buildInner(nowMs);
             try {
-                inner.put("vin", vin);
-                inner.put("requestSerial", requestSerial);
-                if (config.isChinaRegion()) {
-                    inner.put("source", "app");
-                    inner.put("tboxVersion", "3");
-                } else {
-                    inner.put("commandPwd", config.commandPwd);
-                    inner.put("commandType", commandType);
-                }
+                populateRemoteControlResultInner(
+                        inner, config.isChinaRegion(), vin, requestSerial,
+                        commandType, config.commandPwd);
             } catch (Exception e) {
                 continue;
             }

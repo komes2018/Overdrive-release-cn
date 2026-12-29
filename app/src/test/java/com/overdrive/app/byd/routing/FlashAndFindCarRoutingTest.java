@@ -64,6 +64,52 @@ public class FlashAndFindCarRoutingTest {
     }
 
     @Test
+    public void doorLockDefaultPreferenceUsesSdkFirstOnDiLink5AndCloudFirstOnLegacy()
+            throws Exception {
+        assertEquals(RoutePreference.SDK_FIRST,
+                VehicleCommandRouter.doorLockDefaultPreference(true));
+        assertEquals(RoutePreference.CLOUD_FIRST,
+                VehicleCommandRouter.doorLockDefaultPreference(false));
+
+        String source = readRouterSource();
+        int lockStart = source.indexOf("public static final class LockCommand");
+        int unlockStart = source.indexOf("public static final class UnlockCommand", lockStart);
+        int findCarStart = source.indexOf("public static final class FindCarCommand", unlockStart);
+        assertTrue(lockStart >= 0);
+        assertTrue(unlockStart > lockStart);
+        assertTrue(findCarStart > unlockStart);
+
+        String lockSlice = source.substring(lockStart, unlockStart);
+        assertTrue(lockSlice.contains("doorLockDefaultPreference("));
+        assertTrue(lockSlice.contains("DiLink5Platform.isSelected()"));
+
+        String unlockSlice = source.substring(unlockStart, findCarStart);
+        assertTrue(unlockSlice.contains("doorLockDefaultPreference("));
+        assertTrue(unlockSlice.contains("DiLink5Platform.isSelected()"));
+
+        VehicleCommand[] samples = new VehicleCommand[] {
+                new LockCommand(),
+                new LockCommand(false),
+                new UnlockCommand(),
+                new UnlockCommand(false)
+        };
+        for (VehicleCommand original : samples) {
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            try (java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(bytes)) {
+                out.writeObject(original);
+            }
+            VehicleCommand decoded;
+            try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(
+                    new java.io.ByteArrayInputStream(bytes.toByteArray()))) {
+                decoded = (VehicleCommand) in.readObject();
+            }
+            assertEquals(original.getClass(), decoded.getClass());
+            assertEquals(original.name(), decoded.name());
+            assertEquals(original.defaultPreference(), decoded.defaultPreference());
+        }
+    }
+
+    @Test
     public void cloudFirstExecutorChecksAwakeBypassAndRetainsSdkFallbacks()
             throws IOException {
         String source = readRouterSource();

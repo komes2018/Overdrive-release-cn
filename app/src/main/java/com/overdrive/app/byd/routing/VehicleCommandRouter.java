@@ -436,6 +436,19 @@ public final class VehicleCommandRouter {
     // router never special-cases a command (except TrunkOpenCommand, which is
     // a composite). To add a new control: extend, declare, override legs.
 
+    /**
+     * Door lock/unlock default routing split by platform:
+     * DiLink 5 exposes typed {@code BYDAutoDoorLockDevice.setAllDoorsLock} with hardware
+     * readback, so {@link RoutePreference#SDK_FIRST} keeps local actuation instant while still
+     * falling back to BYD Cloud when asleep or unavailable. DiLink 3/4 uses
+     * {@code RemoteKeyControl}, where some BCM/CANFD firmwares silently ignore the 26-byte fixed
+     * frame with {@code rc=0}, so {@link RoutePreference#CLOUD_FIRST} avoids silent no-ops while
+     * retaining local fallback.
+     */
+    static RoutePreference doorLockDefaultPreference(boolean diLink5Selected) {
+        return diLink5Selected ? RoutePreference.SDK_FIRST : RoutePreference.CLOUD_FIRST;
+    }
+
     public static final class LockCommand extends VehicleCommand {
         private final boolean confirmLanded;
         public LockCommand() { this(true); }
@@ -444,9 +457,13 @@ public final class VehicleCommandRouter {
         public String name() { return "lock"; }
         public Capability cloudCapability() { return Capability.AVAILABLE; }
         public Capability sdkCapability() { return Capability.AVAILABLE; }
-        public RoutePreference defaultPreference() { return RoutePreference.CLOUD_FIRST; }
-        // RemoteKeyControl has no hardware readback and HAL returns rc=0 even when the BCM
-        // ignores the fixed 26-byte frame, so awake vehicles must not bypass BYD cloud.
+        public RoutePreference defaultPreference() {
+            return doorLockDefaultPreference(
+                    com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected());
+        }
+        // DiLink 5 routes SDK_FIRST directly; on DiLink 3/4 (CLOUD_FIRST), isLatencySensitive()
+        // stays false so awake vehicles do not short-circuit past BYD Cloud into a silent
+        // RemoteKeyControl no-op.
         public boolean isLatencySensitive() { return false; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
             return remoteCommand(client, vin, "LOCKDOOR", null);
@@ -468,9 +485,13 @@ public final class VehicleCommandRouter {
         public String name() { return "unlock"; }
         public Capability cloudCapability() { return Capability.AVAILABLE; }
         public Capability sdkCapability() { return Capability.AVAILABLE; }
-        public RoutePreference defaultPreference() { return RoutePreference.CLOUD_FIRST; }
-        // RemoteKeyControl has no hardware readback and HAL returns rc=0 even when the BCM
-        // ignores the fixed 26-byte frame, so awake vehicles must not bypass BYD cloud.
+        public RoutePreference defaultPreference() {
+            return doorLockDefaultPreference(
+                    com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected());
+        }
+        // DiLink 5 routes SDK_FIRST directly; on DiLink 3/4 (CLOUD_FIRST), isLatencySensitive()
+        // stays false so awake vehicles do not short-circuit past BYD Cloud into a silent
+        // RemoteKeyControl no-op.
         public boolean isLatencySensitive() { return false; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
             return remoteCommand(client, vin, "OPENDOOR", null);

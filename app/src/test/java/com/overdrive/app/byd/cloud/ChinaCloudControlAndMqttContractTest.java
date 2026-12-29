@@ -83,6 +83,37 @@ public class ChinaCloudControlAndMqttContractTest {
         JSONObject nestedFailure = new JSONObject()
                 .put("respondData", new JSONObject().put("controlState", 2));
         assertEquals(2, BydCloudClient.remoteControlTerminalState(nestedFailure));
+
+        JSONObject nestedDataSuccess = new JSONObject()
+                .put("data", new JSONObject().put("controlState", 1));
+        assertEquals(1, BydCloudClient.remoteControlTerminalState(nestedDataSuccess));
+
+        JSONObject nestedDataFailure = new JSONObject()
+                .put("data", new JSONObject().put("res", 3));
+        assertEquals(2, BydCloudClient.remoteControlTerminalState(nestedDataFailure));
+    }
+
+    @Test
+    public void remoteControlResultInnerIncludesCommandTypeForChinaAndOverseas() throws Exception {
+        JSONObject cnInner = BydCloudClient.populateRemoteControlResultInner(
+                new JSONObject(), true, "TEST_VIN_CN", "12345678",
+                "OPENDOOR", "PIN_HASH_PLACEHOLDER");
+        assertEquals("TEST_VIN_CN", cnInner.getString("vin"));
+        assertEquals("12345678", cnInner.getString("requestSerial"));
+        assertEquals("OPENDOOR", cnInner.getString("commandType"));
+        assertEquals("app", cnInner.getString("source"));
+        assertEquals("3", cnInner.getString("tboxVersion"));
+        assertFalse(cnInner.has("commandPwd"));
+
+        JSONObject osInner = BydCloudClient.populateRemoteControlResultInner(
+                new JSONObject(), false, "TEST_VIN_OS", "87654321",
+                "LOCKDOOR", "PIN_HASH_PLACEHOLDER");
+        assertEquals("TEST_VIN_OS", osInner.getString("vin"));
+        assertEquals("87654321", osInner.getString("requestSerial"));
+        assertEquals("LOCKDOOR", osInner.getString("commandType"));
+        assertEquals("PIN_HASH_PLACEHOLDER", osInner.getString("commandPwd"));
+        assertFalse(osInner.has("source"));
+        assertFalse(osInner.has("tboxVersion"));
     }
 
     @Test
@@ -110,6 +141,7 @@ public class ChinaCloudControlAndMqttContractTest {
         assertTrue(client.contains("new BydCloudTransport(config, codec, this::getTargetBrand)"));
         assertTrue(client.contains("if (cn) requestSerial = bareRespondDataText(respondData, env.contentKey);"));
         assertTrue(client.contains("boolean ownSerial = cn && (requestSerial == null || requestSerial.isEmpty());"));
+        assertTrue(client.contains("populateRemoteControlResultInner("));
         assertTrue(client.contains("pollRemoteControlResult(vin, requestSerial, ownSerial, commandType, s)"));
         assertFalse(client.contains("boolean decryptFailed"));
 
