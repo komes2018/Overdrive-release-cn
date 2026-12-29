@@ -2,6 +2,7 @@ package com.overdrive.app.byd;
 
 import com.overdrive.app.communication.VehicleCommunicationSafety;
 import com.overdrive.app.logging.DaemonLogger;
+import com.overdrive.app.monitor.GearMonitor;
 
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -223,9 +224,97 @@ public final class MessageOverlayController {
         return remainNanos > 0L ? (int) Math.ceil(remainNanos / 1_000_000_000.0) : 0;
     }
 
+    /**
+     * Pure safety-decision tracker for the ACC-ON fullscreen shout watcher.
+     * Dismisses immediately on confirmed non-Park gear or CAN vehicle motion,
+     * tolerates transient freshness gaps / GPS multipath spikes while parked in P,
+     * and fails closed on sustained telemetry blindness or confirmed power-off.
+     */
+    public static final class FullscreenSafetyTracker {
+        public static final int MOVING_PARK_DEBOUNCE_TICKS = 3;
+        public static final int CAR_OFF_DEBOUNCE_TICKS = 2;
+        public static final int MAX_UNKNOWN_GEAR_TICKS = 10;
+        public static final double PARKED_SPEED_KMH = 2.0;
+
+        private int movingInParkStreak = 0;
+        private int carOffStreak = 0;
+        private int unknownGearStreak = 0;
+
+        public String evaluateTick(
+                Integer gear,
+                boolean isParkedFlag,
+                boolean movementBlocked,
+                String movementBlockReason,
+                double canSpeedKmh,
+                boolean carOff) {
+            // 1. Confirmed non-Park: dismiss immediately (0 grace).
+            if ((gear != null && gear != GearMonitor.GEAR_P)
+                    || "not_park".equals(movementBlockReason)) {
+                return "not_park";
+            }
+
+            // 2. Confirmed vehicle movement.
+            boolean canMoving = !Double.isNaN(canSpeedKmh) && canSpeedKmh > PARKED_SPEED_KMH;
+            boolean guardMoving = "moving".equals(movementBlockReason);
+            if (canMoving) {
+                return "moving";
+            }
+            if (guardMoving) {
+                if (gear != null && gear == GearMonitor.GEAR_P) {
+                    movingInParkStreak++;
+                    if (movingInParkStreak >= MOVING_PARK_DEBOUNCE_TICKS) {
+                        return "moving";
+                    }
+                    // Reset unknownGearStreak since we have positive P gear.
+                    unknownGearStreak = 0;
+                } else {
+                    return "moving";
+                }
+            } else {
+                movingInParkStreak = 0;
+            }
+
+            // 3. Car power turned off (debounced across transient glitches).
+            if (carOff) {
+                carOffStreak++;
+                if (carOffStreak >= CAR_OFF_DEBOUNCE_TICKS) {
+                    return "car_off";
+                }
+            } else {
+                carOffStreak = 0;
+            }
+
+            // 4. Positively confirmed in Park: ignore transient state_unknown / gear_unknown / speed_unknown.
+            if ((gear != null && gear == GearMonitor.GEAR_P) || isParkedFlag) {
+                unknownGearStreak = 0;
+                return null;
+            }
+
+            // 5. Gear unavailable: fail closed after sustained blindness.
+            unknownGearStreak++;
+            if (unknownGearStreak >= MAX_UNKNOWN_GEAR_TICKS) {
+                return "telemetry_lost";
+            }
+            return null;
+        }
+    }
+
     /** Dismiss any showing toast/dialog/fullscreen message. Idempotent (no-op if nothing is up). */
     public static void dismiss() {
         synchronized (fullscreenLifecycleLock) {
+            boolean hadWatcher = clearFullscreenStateAndCloseWatcher();
+            if (!hadWatcher) {
+                exec("am broadcast -a " + ACTION_DISMISS + " -p " + PKG);
+                exec("am stopservice -n " + SERVICE);
+            }
+        }
+    }
+
+    private static void dismissIfGeneration(long expectedGen) {
+        synchronized (fullscreenLifecycleLock) {
+            if (fullscreenGeneration != expectedGen) {
+                return;
+            }
             boolean hadWatcher = clearFullscreenStateAndCloseWatcher();
             if (!hadWatcher) {
                 exec("am broadcast -a " + ACTION_DISMISS + " -p " + PKG);
@@ -258,6 +347,7 @@ public final class MessageOverlayController {
         final long maxNanos = timeoutSec > 0
                 ? (timeoutSec + 3L) * 1_000_000_000L
                 : 0L;
+        final FullscreenSafetyTracker tracker = new FullscreenSafetyTracker();
         Thread watcher = new Thread(() -> {
             try {
                 client.setSoTimeout(FULLSCREEN_SAFETY_POLL_MS);
@@ -269,18 +359,31 @@ public final class MessageOverlayController {
                         }
                     } catch (SocketTimeoutException tick) {
                         if (gen != fullscreenGeneration) break;
-                        boolean parked = VehicleCommunicationSafety.isParked()
-                                && !com.overdrive.app.byd.routing.DrivingSafetyGuard.isMovementBlocked();
+                        Integer gear = VehicleCommunicationSafety.readCurrentGear();
+                        boolean isParkedFlag = VehicleCommunicationSafety.isParked();
+                        boolean movementBlocked =
+                                com.overdrive.app.byd.routing.DrivingSafetyGuard.isMovementBlocked();
+                        String blockReason = movementBlocked
+                                ? com.overdrive.app.byd.routing.DrivingSafetyGuard.getMovementBlockReason()
+                                : null;
+                        double canSpeedKmh = movementBlocked
+                                ? VehicleCommunicationSafety.readVehicleCanSpeedKmh()
+                                : 0.0;
                         boolean carOff = VehicleCommunicationSafety.isCarKnownOff();
-                        if (!parked || carOff) {
-                            logger.info("Fullscreen overlay auto-dismissed (parked="
-                                    + parked + ", carOff=" + carOff + ")");
-                            dismiss();
+                        String dismissReason = tracker.evaluateTick(
+                                gear, isParkedFlag, movementBlocked, blockReason, canSpeedKmh, carOff);
+                        if (dismissReason != null) {
+                            logger.info("Fullscreen overlay auto-dismissed (reason=" + dismissReason
+                                    + ", gear=" + gear
+                                    + ", blockReason=" + blockReason
+                                    + ", canSpeedKmh=" + canSpeedKmh
+                                    + ", carOff=" + carOff + ")");
+                            dismissIfGeneration(gen);
                             break;
                         }
                         if (maxNanos > 0L && (System.nanoTime() - startNanos) >= maxNanos) {
                             logger.info("Fullscreen overlay safety timeout reached; dismissing");
-                            dismiss();
+                            dismissIfGeneration(gen);
                             break;
                         }
                     }

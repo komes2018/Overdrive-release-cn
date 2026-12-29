@@ -78,6 +78,7 @@ public final class MessageOverlayService extends Service {
     private Runnable countdownTick;
     private final Object lifecycleSocketLock = new Object();
     private volatile int overlayGeneration = 0;
+    private volatile boolean fullscreenOverlayActive = false;
     private volatile Socket fullscreenLifecycleSocket;
     private boolean dismissReceiverRegistered;
 
@@ -108,6 +109,8 @@ public final class MessageOverlayService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        // Ensure every start-foreground-service call satisfies Android's FGS contract even on rapid restarts.
+        startMessageForeground();
         if (intent == null) { stopSelf(); return START_NOT_STICKY; }
         // A running-app can't render an overlay without the permission; a shell `am`
         // launch bypasses the in-app grant flow, so guard here and cleanly no-op.
@@ -120,6 +123,13 @@ public final class MessageOverlayService extends Service {
         }
         try {
             String kind = orDefault(intent.getStringExtra("kind"), "toast");
+            if (!"fullscreen".equalsIgnoreCase(kind)
+                    && !"dialog".equalsIgnoreCase(kind)
+                    && fullscreenOverlayActive
+                    && intent.getStringExtra("ackPort") == null) {
+                logger.info("Ignoring background toast while fullscreen shout is active");
+                return START_NOT_STICKY;
+            }
             boolean displayed;
             if ("fullscreen".equalsIgnoreCase(kind)) {
                 displayed = showFullscreen(intent);
@@ -433,6 +443,7 @@ public final class MessageOverlayService extends Service {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (!replaceOverlay(root, fullscreenLayoutParams())) return false;
+        fullscreenOverlayActive = true;
 
         ObjectAnimator animator = ObjectAnimator.ofFloat(dot, "alpha", 1f, 0.2f);
         animator.setDuration(750L);
@@ -585,6 +596,7 @@ public final class MessageOverlayService extends Service {
             pulseAnimator = null;
         }
         Socket toClose;
+        fullscreenOverlayActive = false;
         synchronized (lifecycleSocketLock) {
             overlayGeneration++;
             toClose = fullscreenLifecycleSocket;
@@ -648,7 +660,16 @@ public final class MessageOverlayService extends Service {
 
     private void scheduleDismiss(long ms) {
         cancelDismiss();
-        autoDismiss = this::dismissAndStop;
+        final int scheduledGen;
+        synchronized (lifecycleSocketLock) {
+            scheduledGen = overlayGeneration;
+        }
+        autoDismiss = () -> {
+            synchronized (lifecycleSocketLock) {
+                if (scheduledGen != overlayGeneration) return;
+            }
+            dismissAndStop();
+        };
         handler.postDelayed(autoDismiss, ms);
     }
 

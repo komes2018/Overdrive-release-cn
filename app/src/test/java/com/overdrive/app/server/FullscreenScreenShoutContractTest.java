@@ -1,7 +1,12 @@
 package com.overdrive.app.server;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+
+import com.overdrive.app.byd.MessageOverlayController;
+import com.overdrive.app.monitor.GearMonitor;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -45,6 +50,11 @@ public class FullscreenScreenShoutContractTest {
         assertTrue(service.contains("Dismissing unsupervised fullscreen overlay after ACK failure"));
         assertTrue(service.contains("setOnApplyWindowInsetsListener"));
         assertTrue(service.contains("RECEIVER_NOT_EXPORTED"));
+        assertTrue(service.contains("Ignoring background toast while fullscreen shout is active"));
+        assertTrue(service.contains("fullscreenOverlayActive = true"));
+        int onStartIdx = service.indexOf("public int onStartCommand(");
+        int fgsCallIdx = service.indexOf("startMessageForeground();", onStartIdx);
+        assertTrue("onStartCommand must call startMessageForeground()", onStartIdx >= 0 && fgsCallIdx > onStartIdx);
 
         assertTrue(controller.contains("showFullscreenAcknowledged("));
         assertTrue(controller.contains("fullscreenLifecycleLock"));
@@ -108,6 +118,61 @@ public class FullscreenScreenShoutContractTest {
                         value == null || value.trim().isEmpty());
             }
         }
+    }
+
+    @Test
+    public void fullscreenSafetyTrackerHandlesTransientGlitchesAndRealMotion() {
+        // Immediate dismiss on confirmed non-Park gear.
+        assertEquals("not_park", new MessageOverlayController.FullscreenSafetyTracker()
+                .evaluateTick(GearMonitor.GEAR_D, false, true, "not_park", 0.0, false));
+        assertEquals("not_park", new MessageOverlayController.FullscreenSafetyTracker()
+                .evaluateTick(GearMonitor.GEAR_R, false, false, null, 0.0, false));
+        assertEquals("not_park", new MessageOverlayController.FullscreenSafetyTracker()
+                .evaluateTick(GearMonitor.GEAR_N, false, true, "not_park", 0.0, false));
+
+        // Immediate dismiss when CAN vehicle speed exceeds parked threshold.
+        assertEquals("moving", new MessageOverlayController.FullscreenSafetyTracker()
+                .evaluateTick(GearMonitor.GEAR_P, true, true, "moving", 5.5, false));
+
+        // Single/double GPS-only moving glitch in P does NOT dismiss; 3 consecutive ticks DO.
+        MessageOverlayController.FullscreenSafetyTracker gpsTracker =
+                new MessageOverlayController.FullscreenSafetyTracker();
+        assertNull(gpsTracker.evaluateTick(GearMonitor.GEAR_P, true, true, "moving", 0.0, false));
+        assertNull(gpsTracker.evaluateTick(GearMonitor.GEAR_P, true, true, "moving", 0.0, false));
+        // Reset on returning to non-moving.
+        assertNull(gpsTracker.evaluateTick(GearMonitor.GEAR_P, true, false, null, 0.0, false));
+        assertNull(gpsTracker.evaluateTick(GearMonitor.GEAR_P, true, true, "moving", 0.0, false));
+        assertNull(gpsTracker.evaluateTick(GearMonitor.GEAR_P, true, true, "moving", 0.0, false));
+        assertEquals("moving", gpsTracker.evaluateTick(GearMonitor.GEAR_P, true, true, "moving", 0.0, false));
+
+        // DiLink 5 15s state_unknown / gear_unknown / speed_unknown while confirmed in P never dismisses.
+        MessageOverlayController.FullscreenSafetyTracker parkedUnknown =
+                new MessageOverlayController.FullscreenSafetyTracker();
+        for (int i = 0; i < 40; i++) {
+            String reason = (i % 3 == 0) ? "state_unknown" : (i % 3 == 1 ? "gear_unknown" : "speed_unknown");
+            assertNull(parkedUnknown.evaluateTick(GearMonitor.GEAR_P, true, true, reason, Double.NaN, false));
+        }
+
+        // Transient gear==null for 1..9 ticks followed by GEAR_P recovers; 10 ticks fails closed.
+        MessageOverlayController.FullscreenSafetyTracker blindTracker =
+                new MessageOverlayController.FullscreenSafetyTracker();
+        for (int i = 0; i < 9; i++) {
+            assertNull(blindTracker.evaluateTick(null, false, true, "gear_unknown", Double.NaN, false));
+        }
+        assertNull(blindTracker.evaluateTick(GearMonitor.GEAR_P, true, true, "state_unknown", 0.0, false));
+        for (int i = 0; i < 9; i++) {
+            assertNull(blindTracker.evaluateTick(null, false, true, "gear_unknown", Double.NaN, false));
+        }
+        assertEquals("telemetry_lost",
+                blindTracker.evaluateTick(null, false, true, "gear_unknown", Double.NaN, false));
+
+        // carOff requires 2 consecutive ticks and resets if ACC turns back ON.
+        MessageOverlayController.FullscreenSafetyTracker offTracker =
+                new MessageOverlayController.FullscreenSafetyTracker();
+        assertNull(offTracker.evaluateTick(GearMonitor.GEAR_P, true, false, null, 0.0, true));
+        assertNull(offTracker.evaluateTick(GearMonitor.GEAR_P, true, false, null, 0.0, false));
+        assertNull(offTracker.evaluateTick(GearMonitor.GEAR_P, true, false, null, 0.0, true));
+        assertEquals("car_off", offTracker.evaluateTick(GearMonitor.GEAR_P, true, false, null, 0.0, true));
     }
 
     private static String readRepositoryFile(String relativePath) throws IOException {

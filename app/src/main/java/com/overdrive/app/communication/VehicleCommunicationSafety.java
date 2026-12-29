@@ -42,6 +42,21 @@ public final class VehicleCommunicationSafety {
         return gear != null && gear == GearMonitor.GEAR_P;
     }
 
+    /** Positive live gear reading, or {@code null} when transiently unavailable. */
+    public static Integer readCurrentGear() {
+        return readGear();
+    }
+
+    /** Live vehicle CAN speed in km/h, or {@code Double.NaN} when unavailable. */
+    public static double readVehicleCanSpeedKmh() {
+        try {
+            BydDataCollector collector = BydDataCollector.getInstance();
+            return collector == null ? Double.NaN : collector.readCurrentSpeedKmh();
+        } catch (Throwable ignored) {
+            return Double.NaN;
+        }
+    }
+
     /**
      * The compact voice overlay yields to reverse, blind-spot, and active
      * RoadSense hazard/confirmation surfaces. Audio continues underneath.
