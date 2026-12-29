@@ -54,6 +54,25 @@ public class DrivingSafetyGuardTest {
     }
 
     @Test
+    public void parkedCanSpeedIgnoresCourtyardGpsDriftButYieldsToClearDrivingGps() {
+        // 1.47 m/s (~5.3 km/h) at 15m accuracy -> ignored when CAN says 0.0 km/h
+        assertEquals(0.0, DrivingSafetyGuard.preferFreshGpsSpeedKmh(
+                0.0, 1.47f, 15.0f, 1_000L, false), 0.0);
+        // 2.5 m/s (9.0 km/h) at 8m accuracy -> <= 10 km/h, still ignored when CAN says 0.0 km/h
+        assertEquals(0.0, DrivingSafetyGuard.preferFreshGpsSpeedKmh(
+                0.0, 2.5f, 8.0f, 1_000L, false), 0.0);
+        // 5.0 m/s (18.0 km/h) at 12m accuracy -> accuracy > 10m, ignored when CAN says 0.0 km/h
+        assertEquals(0.0, DrivingSafetyGuard.preferFreshGpsSpeedKmh(
+                0.0, 5.0f, 12.0f, 1_000L, false), 0.0);
+        // 5.0 m/s (18.0 km/h) at 5m accuracy -> tight accuracy + >10 km/h overrides frozen CAN 0.0
+        assertEquals(18.0, DrivingSafetyGuard.preferFreshGpsSpeedKmh(
+                0.0, 5.0f, 5.0f, 1_000L, false), 1e-6);
+        // Unavailable CAN speed still accepts fresh valid GPS
+        assertEquals(18.0, DrivingSafetyGuard.preferFreshGpsSpeedKmh(
+                Double.NaN, 5.0f, 15.0f, 1_000L, false), 1e-6);
+    }
+
+    @Test
     public void drivingGearIsBlocked() {
         assertTrue(DrivingSafetyGuard.isBlocked(GearReading.NOT_PARK, true, true, 0.0));
     }

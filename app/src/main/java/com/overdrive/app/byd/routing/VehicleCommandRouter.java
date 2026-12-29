@@ -437,15 +437,22 @@ public final class VehicleCommandRouter {
     // a composite). To add a new control: extend, declare, override legs.
 
     public static final class LockCommand extends VehicleCommand {
+        private final boolean confirmLanded;
+        public LockCommand() { this(true); }
+        /** {@code confirmLanded=false} for callers that confirm and re-send on their own. */
+        public LockCommand(boolean confirmLanded) { this.confirmLanded = confirmLanded; }
         public String name() { return "lock"; }
         public Capability cloudCapability() { return Capability.AVAILABLE; }
         public Capability sdkCapability() { return Capability.AVAILABLE; }
-        public RoutePreference defaultPreference() { return RoutePreference.SDK_FIRST; }
+        public RoutePreference defaultPreference() { return RoutePreference.CLOUD_FIRST; }
+        // RemoteKeyControl has no hardware readback and HAL returns rc=0 even when the BCM
+        // ignores the fixed 26-byte frame, so awake vehicles must not bypass BYD cloud.
+        public boolean isLatencySensitive() { return false; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
             return remoteCommand(client, vin, "LOCKDOOR", null);
         }
         public boolean executeViaSdk(BydDataCollector c) {
-            return c.setAllDoorsLock(true);
+            return c.setAllDoorsLock(true, confirmLanded);
         }
         public CloudCapabilities.Feature cloudFeature() { return CloudCapabilities.Feature.LOCK; }
         public boolean requiresKnownCloudFeature() { return false; }
@@ -461,12 +468,15 @@ public final class VehicleCommandRouter {
         public String name() { return "unlock"; }
         public Capability cloudCapability() { return Capability.AVAILABLE; }
         public Capability sdkCapability() { return Capability.AVAILABLE; }
-        public RoutePreference defaultPreference() { return RoutePreference.SDK_FIRST; }
+        public RoutePreference defaultPreference() { return RoutePreference.CLOUD_FIRST; }
+        // RemoteKeyControl has no hardware readback and HAL returns rc=0 even when the BCM
+        // ignores the fixed 26-byte frame, so awake vehicles must not bypass BYD cloud.
+        public boolean isLatencySensitive() { return false; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
             return remoteCommand(client, vin, "OPENDOOR", null);
         }
         public boolean executeViaSdk(BydDataCollector c) {
-            return c.setAllDoorsLock(false);
+            return c.setAllDoorsLock(false, confirmLanded);
         }
         public CloudCapabilities.Feature cloudFeature() { return CloudCapabilities.Feature.UNLOCK; }
         public boolean requiresKnownCloudFeature() { return false; }
@@ -3022,7 +3032,8 @@ public final class VehicleCommandRouter {
             return false;
         }
         if (!DrivingSafetyGuard.isActionBlocked(cmd.motionSafetyGuardKey())) return false;
-        logger.warn("Blocked cloud dispatch for '" + cmd.name() + "' — vehicle in motion");
+        String reason = DrivingSafetyGuard.getMovementBlockReason();
+        logger.warn("Blocked cloud dispatch for '" + cmd.name() + "' — vehicle in motion (reason=" + reason + ")");
         return true;
     }
 
@@ -3114,7 +3125,8 @@ public final class VehicleCommandRouter {
     private CommandResult checkDrivingSafety(VehicleCommand cmd) {
         if (cmd.motionSafety() != VehicleCommand.MotionSafety.BLOCK_WHILE_MOVING) return null;
         if (!DrivingSafetyGuard.isActionBlocked(cmd.motionSafetyGuardKey())) return null;
-        logger.warn("Blocked '" + cmd.name() + "' — vehicle in motion");
+        String reason = DrivingSafetyGuard.getMovementBlockReason();
+        logger.warn("Blocked '" + cmd.name() + "' — vehicle in motion (reason=" + reason + ")");
         return CommandResult.blocked(msg("blocked_driving"));
     }
 

@@ -33,6 +33,7 @@ public class GearMonitor {
     
     private static final long POLL_INTERVAL_MS = 200;  // 5 Hz polling
     private static final long CACHED_GEAR_MAX_AGE_MS = 1000L;
+    private static final long TELEMETRY_GEAR_REUSE_MAX_AGE_MS = 500L;
     private static final long DILINK5_BRIDGE_GEAR_MAX_AGE_MS = 5000L;
     private static final long DILINK5_CARSVC_GEAR_MAX_AGE_MS =
             com.overdrive.app.byd.CarSvcTelemetry.DUMP_TTL_MS + 1_000L;
@@ -182,7 +183,7 @@ public class GearMonitor {
                                 && isValidGearMode(snap.gearMode)
                                 && gearAgeMs >= 0L
                                 && gearAgeMs
-                                        < CACHED_GEAR_MAX_AGE_MS) {
+                                        < TELEMETRY_GEAR_REUSE_MAX_AGE_MS) {
                             // Only a recent successful gear read is cacheable.
                             gear = snap.gearMode;
                             gearObservedAtElapsedRealtimeMs =

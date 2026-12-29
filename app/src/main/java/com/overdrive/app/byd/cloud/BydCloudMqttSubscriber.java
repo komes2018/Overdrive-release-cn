@@ -78,6 +78,8 @@ public final class BydCloudMqttSubscriber implements MqttCallback {
 
     private final AtomicBoolean connecting = new AtomicBoolean(false);
     private final Object messageDispatchLock = new Object();
+    private final Object reconnectLock = new Object();
+    private java.util.concurrent.ScheduledFuture<?> pendingReconnect;
     /** Guarded by {@link #messageDispatchLock}; prevents Paho callback fan-out from double ingesting. */
     private MqttMessage lastDispatchedMessage;
     private ScheduledExecutorService scheduler;
@@ -113,6 +115,7 @@ public final class BydCloudMqttSubscriber implements MqttCallback {
         // anywhere without re-entrancy bookkeeping.
         if (!running) return;
         running = false;
+        cancelPendingReconnect();
         if (scheduler != null) {
             scheduler.shutdownNow();
             scheduler = null;
@@ -163,8 +166,18 @@ public final class BydCloudMqttSubscriber implements MqttCallback {
         }
     }
 
+    private void cancelPendingReconnect() {
+        synchronized (reconnectLock) {
+            if (pendingReconnect != null) {
+                pendingReconnect.cancel(false);
+                pendingReconnect = null;
+            }
+        }
+    }
+
     private void connectAndSubscribe() {
         if (!running || !connecting.compareAndSet(false, true)) return;
+        cancelPendingReconnect();
         // Belt-and-suspenders: never (re)connect with a cleared/unverified
         // account, even if this task was already queued/in-flight when the user
         // cleared credentials. `running` covers the normal stop; this covers the
@@ -290,13 +303,7 @@ public final class BydCloudMqttSubscriber implements MqttCallback {
             // Only true auth requires a forced re-login; transient errors should
             // back off, not churn login() calls (which invalidate any healthy
             // session held by other paths and creates a 1005 retry loop).
-            boolean isAuthFailure =
-                    msg.contains("token expired")
-                    || msg.contains("Login failed")
-                    || msg.contains(" 401 ") || msg.contains(" 403 ")
-                    || msg.contains("已断开连接")
-                    || msg.contains("Not authorized")
-                    || (consecutiveFailures >= 3 && isChina);
+            boolean isAuthFailure = isGenuineAuthFailure(msg);
             boolean isTransientService = msg.contains("1005")
                     || msg.contains("1008")
                     || msg.contains("1009")
@@ -304,11 +311,17 @@ public final class BydCloudMqttSubscriber implements MqttCallback {
                     || msg.contains("Service error");
 
             if (isAuthFailure) {
-                try {
-                    logger.info("Forcing re-login due to genuine auth error...");
-                    client.login();
-                } catch (Exception loginErr) {
-                    logger.warn("Re-login failed: " + loginErr.getMessage());
+                long now = System.currentTimeMillis();
+                if (now - lastReauthAtMs >= REAUTH_COOLDOWN_MS) {
+                    lastReauthAtMs = now;
+                    try {
+                        logger.info("Forcing re-login due to genuine auth error...");
+                        client.login();
+                    } catch (Exception loginErr) {
+                        logger.warn("Re-login failed: " + loginErr.getMessage());
+                    }
+                } else {
+                    logger.debug("Skipping forced re-login (cooldown active)");
                 }
             }
 
@@ -392,6 +405,15 @@ public final class BydCloudMqttSubscriber implements MqttCallback {
         }
     }
 
+    static boolean isGenuineAuthFailure(String msg) {
+        if (msg == null || msg.isEmpty()) return false;
+        return msg.contains("token expired")
+                || msg.contains("Login failed")
+                || msg.contains(" 401 ")
+                || msg.contains(" 403 ")
+                || msg.contains("Not authorized");
+    }
+
     /**
      * True only for failures where trying the OTHER local route could help:
      * socket/TLS-level errors (IOException anywhere in the cause chain) and
@@ -433,9 +455,15 @@ public final class BydCloudMqttSubscriber implements MqttCallback {
                         BACKOFF_BASE_SECONDS * (1L << Math.min(consecutiveFailures - 1, 10)),
                         BACKOFF_CAP_SECONDS);
         logger.info("Reconnecting in " + delay + "s (attempt " + consecutiveFailures + ")");
-        try {
-            scheduler.schedule(this::connectAndSubscribe, delay, TimeUnit.SECONDS);
-        } catch (Exception ignored) {}
+        synchronized (reconnectLock) {
+            if (pendingReconnect != null) {
+                pendingReconnect.cancel(false);
+                pendingReconnect = null;
+            }
+            try {
+                pendingReconnect = scheduler.schedule(this::connectAndSubscribe, delay, TimeUnit.SECONDS);
+            } catch (Exception ignored) {}
+        }
     }
 
     private void refreshSession() {
@@ -444,8 +472,13 @@ public final class BydCloudMqttSubscriber implements MqttCallback {
             logger.info("Cloud credentials cleared — skipping session refresh");
             return;
         }
+        if (!isConnected() && consecutiveFailures > 0) {
+            logger.info("Skipping proactive session refresh while EMQ is disconnected (backoff active)");
+            return;
+        }
         try {
             logger.info("Refreshing BYD cloud session...");
+            cancelPendingReconnect();
             disconnectQuietly();
             // Force a fresh login — ensureSession() is a no-op while the
             // current 30-min session hasn't expired, so the encryToken
@@ -560,9 +593,11 @@ public final class BydCloudMqttSubscriber implements MqttCallback {
                 ? response.getException().getMessage()
                 : (response != null ? response.getReasonString() : "unknown");
         logger.warn("EMQ disconnected: " + msg);
-        consecutiveFailures++;
         ProxyHelper.invalidateCache();
-        if (running) scheduleReconnect();
+        if (running && !connecting.get() && mqttClient != null) {
+            consecutiveFailures++;
+            scheduleReconnect();
+        }
     }
 
     @Override

@@ -1366,7 +1366,7 @@ public final class RemoteAccessApiHandler {
                 pendingJob.supersede(action);
             }
             VehicleCommandRouter.VehicleCommand command = "unlock".equals(action)
-                    ? new VehicleCommandRouter.UnlockCommand(false) : new VehicleCommandRouter.LockCommand();
+                    ? new VehicleCommandRouter.UnlockCommand(false) : new VehicleCommandRouter.LockCommand(false);
             VehicleCommandRouter.CommandResult result;
             String lockOutcome = null;
             boolean legacyDispatch = false;

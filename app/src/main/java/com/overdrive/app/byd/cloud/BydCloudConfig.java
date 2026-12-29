@@ -34,6 +34,19 @@ public final class BydCloudConfig {
     public static final String CN_NETWORK_OPERATOR = "中国电信";
     public static final String CN_BRAND_FLAG = "dynasty";
 
+    /** CN BrandFlag / MQTT prefix for the configured targetBrand (1..5). */
+    public static String cnBrandFlagForTargetBrand(String targetBrand) {
+        if (targetBrand == null) return CN_BRAND_FLAG;
+        switch (targetBrand.trim()) {
+            case "2": return "ocean";
+            case "3": return "denza";
+            case "4": return "yangwang";
+            case "5": return "fangchengbao";
+            case "1":
+            default:  return CN_BRAND_FLAG;
+        }
+    }
+
     // ── CN login identifier type ────────────────────────────────────────
     // The CN /app/auth/login payload carries an int `loginType` next to
     // `identifier`. BYD's own app offers several console login modes, and 0 is

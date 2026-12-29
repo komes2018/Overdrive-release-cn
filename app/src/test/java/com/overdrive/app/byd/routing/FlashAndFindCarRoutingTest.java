@@ -43,11 +43,24 @@ public class FlashAndFindCarRoutingTest {
     }
 
     @Test
-    public void doorLockAndUnlockRemainSdkFirstForOfflineUse() {
+    public void doorLockAndUnlockPreferCloudWithoutAwakeSdkShortCircuit() {
+        LockCommand lock = new LockCommand();
+        UnlockCommand unlock = new UnlockCommand();
         assertDualPathCommand(
-                new LockCommand(), "lock", RoutePreference.SDK_FIRST, CloudCapabilities.Feature.LOCK);
+                lock, "lock", RoutePreference.CLOUD_FIRST, CloudCapabilities.Feature.LOCK);
+        assertNoAwakeLocalBypass(lock);
         assertDualPathCommand(
-                new UnlockCommand(), "unlock", RoutePreference.SDK_FIRST, CloudCapabilities.Feature.UNLOCK);
+                unlock, "unlock", RoutePreference.CLOUD_FIRST, CloudCapabilities.Feature.UNLOCK);
+        assertNoAwakeLocalBypass(unlock);
+
+        LockCommand lockUnconfirmed = new LockCommand(false);
+        UnlockCommand unlockUnconfirmed = new UnlockCommand(false);
+        assertDualPathCommand(
+                lockUnconfirmed, "lock", RoutePreference.CLOUD_FIRST, CloudCapabilities.Feature.LOCK);
+        assertNoAwakeLocalBypass(lockUnconfirmed);
+        assertDualPathCommand(
+                unlockUnconfirmed, "unlock", RoutePreference.CLOUD_FIRST, CloudCapabilities.Feature.UNLOCK);
+        assertNoAwakeLocalBypass(unlockUnconfirmed);
     }
 
     @Test

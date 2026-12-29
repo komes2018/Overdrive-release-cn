@@ -199,6 +199,8 @@ TESTS=(
   --tests "com.overdrive.app.daemon.SentryControlSocketTest"
   --tests "com.overdrive.app.daemon.SentryDaemonExecShellSafetyTest"
   --tests "com.overdrive.app.byd.cloud.ChinaSharedPinRetryTest"
+  --tests "com.overdrive.app.byd.cloud.ChinaCloudControlAndMqttContractTest"
+  --tests "com.overdrive.app.byd.DoorLockReadbackConfirmationTest"
   --tests "com.overdrive.app.daemon.AccMobileDataKeepAliveTest"
   --tests "com.overdrive.app.daemon.SystemBarRecoveryPolicyTest"
   --tests "com.overdrive.app.launcher.RuntimeBinaryManagerTest"

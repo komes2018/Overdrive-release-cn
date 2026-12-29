@@ -98,12 +98,20 @@ public final class BydCloudTransport {
 
     private final BydCloudConfig config;
     private final EnvelopeCodec codec;
+    private final java.util.function.Supplier<String> targetBrandSupplier;
     private final OkHttpClient httpClient;
     private final ConcurrentMap<Thread, Call> activeCalls = new ConcurrentHashMap<>();
 
     public BydCloudTransport(BydCloudConfig config, EnvelopeCodec codec) {
+        this(config, codec, () -> config.targetBrand);
+    }
+
+    public BydCloudTransport(BydCloudConfig config, EnvelopeCodec codec,
+                             java.util.function.Supplier<String> targetBrandSupplier) {
         this.config = config;
         this.codec = codec;
+        this.targetBrandSupplier = targetBrandSupplier != null
+                ? targetBrandSupplier : () -> config.targetBrand;
 
         // Simple in-memory cookie jar (no external dependency needed)
         final Map<String, List<Cookie>> cookieStore = new HashMap<>();
@@ -199,10 +207,12 @@ public final class BydCloudTransport {
                 .addHeader("user-agent", config.getUserAgent());
         // China stack carries three extra headers (BYD-re client.js / pyBYD transport).
         if (config.isChinaRegion()) {
+            String brandFlag = BydCloudConfig.cnBrandFlagForTargetBrand(
+                    targetBrandSupplier != null ? targetBrandSupplier.get() : config.targetBrand);
             requestBuilder
                     .addHeader("version", BydCloudConfig.CN_APP_INNER_VERSION)
                     .addHeader("platform", "ANDROID")
-                    .addHeader("BrandFlag", BydCloudConfig.CN_BRAND_FLAG);
+                    .addHeader("BrandFlag", brandFlag);
         }
         Request request = requestBuilder.build();
 

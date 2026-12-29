@@ -70,7 +70,7 @@ public final class BydCloudClient {
      */
     public void init(InputStream tablesStream) throws IOException {
         codec.loadTables(tablesStream);
-        transport = new BydCloudTransport(config, codec);
+        transport = new BydCloudTransport(config, codec, this::getTargetBrand);
     }
 
     /**
@@ -1395,28 +1395,34 @@ public final class BydCloudClient {
 
         // Trigger responses are occasionally already terminal. A waited
         // command is successful only after a terminal success result.
+        boolean cn = config.isChinaRegion();
         String respondData = response.optString("respondData", "");
         String requestSerial = null;
         JSONObject triggerResult = null;
-        boolean decryptFailed = false;
         if (!respondData.isEmpty() && !"null".equalsIgnoreCase(respondData)) {
             try {
                 triggerResult = BydCloudTransport.decryptRespondData(respondData, env.contentKey);
-                requestSerial = triggerResult.optString("requestSerial", null);
+                String parsedSerial = triggerResult.optString("requestSerial", "");
+                if (!parsedSerial.isEmpty() && !"null".equalsIgnoreCase(parsedSerial)) {
+                    requestSerial = parsedSerial;
+                }
             } catch (Exception e) {
-                decryptFailed = true;
-                logger.debug("Could not parse remoteControl respondData: " + e.getMessage());
+                // China may answer the bare serial instead of a JSON object.
+                if (cn) requestSerial = bareRespondDataText(respondData, env.contentKey);
+                if (requestSerial == null) {
+                    logger.debug("Could not parse remoteControl respondData: " + e.getMessage());
+                }
             }
         }
+        // China results are looked up by the serial the trigger sent when the trigger
+        // does not return a different serial.
+        boolean ownSerial = cn && (requestSerial == null || requestSerial.isEmpty());
+        if (ownSerial) requestSerial = clientRequestSerial;
 
         if (waitForResult) {
             int triggerState = remoteControlTerminalState(triggerResult);
             if (triggerState != 0) {
                 return new CloudCommandResult(triggerState == 1, "0", "");
-            }
-            if ((requestSerial == null || requestSerial.isEmpty())
-                    && !decryptFailed && config.isChinaRegion()) {
-                requestSerial = clientRequestSerial;
             }
             if (requestSerial == null || requestSerial.isEmpty()) {
                 logger.warn("Remote command " + commandType
@@ -1424,12 +1430,33 @@ public final class BydCloudClient {
                 return new CloudCommandResult(
                         false, "0", "missing requestSerial for terminal confirmation");
             }
-            boolean ok = pollRemoteControlResult(vin, requestSerial, commandType, s);
+            boolean ok = pollRemoteControlResult(vin, requestSerial, ownSerial, commandType, s);
             return new CloudCommandResult(ok, "0", "");
         }
 
         logger.info("Remote command " + commandType + " dispatched (fire-and-forget)");
         return new CloudCommandResult(true, "0", "");
+    }
+
+    /** Decrypted respondData when it is plain text rather than JSON, else null. */
+    static String bareRespondDataText(String respondDataHex, String contentKey) {
+        if (respondDataHex == null || respondDataHex.isEmpty()
+                || contentKey == null || contentKey.isEmpty()) {
+            return null;
+        }
+        try {
+            String plain = BydCryptoUtils.aesDecryptUtf8(respondDataHex, contentKey).trim();
+            if (plain.length() >= 2 && plain.startsWith("\"") && plain.endsWith("\"")) {
+                plain = plain.substring(1, plain.length() - 1).trim();
+            }
+            if (plain.isEmpty() || "null".equalsIgnoreCase(plain)
+                    || plain.startsWith("{") || plain.startsWith("[")) {
+                return null;
+            }
+            return plain;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static String drivingSafetyGuardForRemoteCommand(String commandType) {
@@ -1445,9 +1472,14 @@ public final class BydCloudClient {
         return null;
     }
 
-    /** 0=pending/unknown, 1=success, 2=failure. Supports both BYD result shapes. */
-    private static int remoteControlTerminalState(JSONObject result) {
+    /** 0=pending/unknown, 1=success, 2=failure. Supports both BYD result shapes and CN nesting. */
+    static int remoteControlTerminalState(JSONObject result) {
         if (result == null) return 0;
+        if (!result.has("controlState") && !result.has("res")) {
+            // The China result can nest the state one level down.
+            JSONObject nested = result.optJSONObject("respondData");
+            return nested != null ? remoteControlTerminalState(nested) : 0;
+        }
         if (result.has("controlState")) {
             int controlState = result.optInt("controlState", 0);
             if (controlState == 1) return 1;
@@ -1457,18 +1489,24 @@ public final class BydCloudClient {
         if (result.has("res")) {
             int res = result.optInt("res", 1);
             if (res == 1) return 0;
-            return res == 2 ? 1 : 2;
+            return (res == 2 || res == 4) ? 1 : 2;
         }
         return 0;
     }
 
-    private boolean pollRemoteControlResult(String vin, String requestSerial,
+    private boolean pollRemoteControlResult(String vin, String requestSerial, boolean ownSerial,
                                             String commandType, BydCloudSession s) throws IOException {
+        String lastReply = "none";
+        String lastError = null;
         for (int attempt = 1; attempt <= 10; attempt++) {
             try {
                 Thread.sleep(1500L);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                if (attempt > 1) {
+                    logger.warn("Remote command polling cancelled without terminal success ("
+                            + pollContext(ownSerial, attempt - 1, lastReply, lastError) + ")");
+                }
                 return false;
             }
 
@@ -1489,15 +1527,22 @@ public final class BydCloudClient {
             }
 
             TokenEnvelope env = buildTokenOuterEnvelope(nowMs, s, inner);
+            String rd = "";
             try {
                 String pollEndpoint = config.isChinaRegion() ? "/control/rc/remoteControlResult" : "/control/remoteControlResult";
                 JSONObject response = transport.postSecure(pollEndpoint, env.outer);
                 String code = response.optString("code", "");
-                
-                if (!"0".equals(code)) continue;
 
-                String rd = response.optString("respondData", "");
-                if (rd.isEmpty()) continue;
+                if (!"0".equals(code)) {
+                    lastReply = "code=" + code + " message=" + response.optString("message", "");
+                    continue;
+                }
+
+                rd = response.optString("respondData", "");
+                if (rd.isEmpty() || "null".equalsIgnoreCase(rd)) {
+                    lastReply = "code=0 without respondData";
+                    continue;
+                }
 
                 JSONObject result = BydCloudTransport.decryptRespondData(rd, env.contentKey);
                 int terminalState = remoteControlTerminalState(result);
@@ -1505,17 +1550,33 @@ public final class BydCloudClient {
                     logger.info("Remote command succeeded (attempt " + attempt + ")");
                     return true;
                 } else if (terminalState == 2) {
-                    logger.warn("Remote command failed with terminal result");
+                    logger.warn("Remote command failed with terminal result: "
+                            + clipForLog(redactVin(result).toString()));
                     return false;
                 }
-                // Pending/unknown → continue polling.
+                lastReply = "pending " + clipForLog(redactVin(result).toString());
             } catch (Exception e) {
+                String text = (rd.isEmpty() || "null".equalsIgnoreCase(rd))
+                        ? null : bareRespondDataText(rd, env.contentKey);
+                if (text != null) lastReply = "text=" + clipForLog(text);
+                else lastError = e.getClass().getSimpleName() + " " + e.getMessage();
                 logger.debug("Poll attempt " + attempt + " failed: " + e.getMessage());
             }
         }
 
-        logger.warn("Remote command polling timed out without terminal success");
+        logger.warn("Remote command polling timed out without terminal success ("
+                + pollContext(ownSerial, 10, lastReply, lastError) + ")");
         return false;
+    }
+
+    private String pollContext(boolean ownSerial, int attempts, String lastReply, String lastError) {
+        return (config.isChinaRegion() ? "China, " : "") + (ownSerial ? "own" : "returned")
+                + " serial, " + attempts + " polls, last reply: " + lastReply
+                + (lastError != null ? ", last error: " + lastError : "");
+    }
+
+    private static String clipForLog(String text) {
+        return text.length() <= 300 ? text : text.substring(0, 300) + "…";
     }
 
     /** Cancel a timed-out router worker's active transport call, if any. */
@@ -1726,7 +1787,7 @@ public final class BydCloudClient {
     public String[] buildMqttCredentials() throws IOException {
         BydCloudSession s = ensureSession();
         boolean cn = config.isChinaRegion();
-        String prefix = cn ? ("2".equals(getTargetBrand()) ? "ocean" : "dynasty") : "oversea";
+        String prefix = cn ? BydCloudConfig.cnBrandFlagForTargetBrand(getTargetBrand()) : "oversea";
         String uid = cn ? s.effectiveApiIdentifier() : s.userId;
         String clientId = prefix + "_" + config.imeiMd5.toUpperCase();
         long tsSeconds = System.currentTimeMillis() / 1000;
@@ -1741,7 +1802,7 @@ public final class BydCloudClient {
     public String getMqttTopic() throws IOException {
         BydCloudSession s = ensureSession();
         if (config.isChinaRegion()) {
-            String prefix = "2".equals(getTargetBrand()) ? "ocean" : "dynasty";
+            String prefix = BydCloudConfig.cnBrandFlagForTargetBrand(getTargetBrand());
             return prefix + "/res/" + s.effectiveApiIdentifier();
         }
         return "oversea/res/" + s.userId;

@@ -15965,7 +15965,56 @@ public class BydDataCollector {
         return s == DOOR_STATE_LOCK || s == DOOR_STATE_INVALID;
     }
 
+    @FunctionalInterface
+    interface LockSleepFn {
+        void sleep(long ms) throws InterruptedException;
+    }
+
+    /**
+     * Confirm a local lock write landed when the driver's door explicitly read unlocked beforehand.
+     * Returns true immediately when already locked or when OTA readback is unavailable.
+     */
+    static boolean confirmLockLanded(int beforeState,
+                                     java.util.function.IntSupplier doorStateReader,
+                                     long timeoutMs,
+                                     long pollMs,
+                                     java.util.function.LongSupplier clockMs,
+                                     LockSleepFn sleep) {
+        if (beforeState != DOOR_STATE_UNLOCK) {
+            return true;
+        }
+        long deadline = clockMs.getAsLong() + timeoutMs;
+        boolean sawUnlocked = false;
+        while (true) {
+            int state;
+            try {
+                state = doorStateReader.getAsInt();
+            } catch (Throwable unavailable) {
+                state = DOOR_STATE_INVALID;
+            }
+            if (state == DOOR_STATE_LOCK) {
+                return true;
+            }
+            if (state == DOOR_STATE_UNLOCK) {
+                sawUnlocked = true;
+            }
+            if (clockMs.getAsLong() >= deadline) {
+                return !sawUnlocked;
+            }
+            try {
+                sleep.sleep(pollMs);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+    }
+
     public boolean setAllDoorsLock(boolean lock) {
+        return setAllDoorsLock(lock, true);
+    }
+
+    public boolean setAllDoorsLock(boolean lock, boolean confirmLanded) {
         if (isDiLink5Vehicle() && doorLockDevice != null) {
             try {
                 DiLink5DoorLockControl.ReflectivePort port = new DiLink5DoorLockControl.ReflectivePort(doorLockDevice);
@@ -15978,9 +16027,23 @@ public class BydDataCollector {
             }
         }
         if (lock) {
-            return RemoteKeyControl.lock(context);
+            if (!confirmLanded) {
+                return RemoteKeyControl.lock(context);
+            }
+            int before = readDoorLockState();
+            if (!RemoteKeyControl.lock(context)) {
+                return false;
+            }
+            boolean confirmed = confirmLockLanded(before, this::readDoorLockState,
+                    3_000L, 250L, SystemClock::elapsedRealtime, Thread::sleep);
+            if (!confirmed) {
+                logger.warn("lock: RemoteKeyControl accepted but driver door still reads unlocked");
+            }
+            return confirmed;
         } else {
-            return RemoteKeyControl.unlock(context);
+            return confirmLanded
+                    ? RemoteKeyControl.unlockConfirmed(context, this)
+                    : RemoteKeyControl.unlock(context);
         }
     }
 

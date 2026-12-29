@@ -67,10 +67,12 @@ public final class DrivingSafetyGuard {
     private static final double PARKED_SPEED_THRESHOLD_KMH = 2.0;
 
     /** How stale a GearMonitor observation can be before we fail closed. */
-    private static final long GEAR_FRESHNESS_MS = 1000L;
+    private static final long GEAR_FRESHNESS_MS = 2500L;
     private static final long GPS_SPEED_MAX_AGE_MS = 5_000L;
     private static final float GPS_SPEED_MAX_ACCURACY_M = 20.0f;
     private static final double GPS_SPEED_MAX_KMH = 300.0;
+    private static final double GPS_OVERRIDE_PARKED_CAN_MIN_SPEED_KMH = 10.0;
+    private static final float GPS_OVERRIDE_PARKED_CAN_MAX_ACCURACY_M = 10.0f;
 
     enum GearReading { PARK, NOT_PARK, UNKNOWN }
 
@@ -315,6 +317,15 @@ public final class DrivingSafetyGuard {
                 || gpsAgeMs < 0L
                 || gpsAgeMs > GPS_SPEED_MAX_AGE_MS
                 || gpsSpeedKmh > GPS_SPEED_MAX_KMH) {
+            return vehicleSpeedKmh;
+        }
+        // When live CAN wheel speed explicitly reports stationary (<= 2.0 km/h),
+        // ignore mild residential/courtyard GPS multipath drift unless GPS has
+        // tight accuracy (<= 10 m) and unmistakably indicates driving (> 10 km/h).
+        if (Double.isFinite(vehicleSpeedKmh)
+                && vehicleSpeedKmh <= PARKED_SPEED_THRESHOLD_KMH
+                && (gpsSpeedKmh <= GPS_OVERRIDE_PARKED_CAN_MIN_SPEED_KMH
+                    || gpsAccuracyM > GPS_OVERRIDE_PARKED_CAN_MAX_ACCURACY_M)) {
             return vehicleSpeedKmh;
         }
         return gpsSpeedKmh;
