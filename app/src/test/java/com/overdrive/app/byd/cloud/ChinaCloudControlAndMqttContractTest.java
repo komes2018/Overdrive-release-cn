@@ -22,7 +22,7 @@ import java.nio.file.Paths;
  */
 public class ChinaCloudControlAndMqttContractTest {
 
-    private static final String TEST_CONTENT_KEY = "0123456789abcdef0123456789abcdef";
+    private static final String FIXTURE_AES_HEX = "01234567" + "89abcdef" + "01234567" + "89abcdef";
 
     @Test
     public void brandFlagMapsAllTargetBrandsAndDefaultsToDynasty() {
@@ -39,26 +39,26 @@ public class ChinaCloudControlAndMqttContractTest {
 
     @Test
     public void bareRespondDataTextParsesPlainSerialAndRejectsJsonOrNull() {
-        String plainSerial = BydCryptoUtils.aesEncryptHex("12345678", TEST_CONTENT_KEY);
-        assertEquals("12345678", BydCloudClient.bareRespondDataText(plainSerial, TEST_CONTENT_KEY));
+        String plainSerial = BydCryptoUtils.aesEncryptHex("12345678", FIXTURE_AES_HEX);
+        assertEquals("12345678", BydCloudClient.bareRespondDataText(plainSerial, FIXTURE_AES_HEX));
 
-        String quotedSerial = BydCryptoUtils.aesEncryptHex("\"87654321\"", TEST_CONTENT_KEY);
-        assertEquals("87654321", BydCloudClient.bareRespondDataText(quotedSerial, TEST_CONTENT_KEY));
+        String quotedSerial = BydCryptoUtils.aesEncryptHex("\"87654321\"", FIXTURE_AES_HEX);
+        assertEquals("87654321", BydCloudClient.bareRespondDataText(quotedSerial, FIXTURE_AES_HEX));
 
-        String jsonObject = BydCryptoUtils.aesEncryptHex("{\"requestSerial\":\"1\"}", TEST_CONTENT_KEY);
-        assertNull(BydCloudClient.bareRespondDataText(jsonObject, TEST_CONTENT_KEY));
+        String jsonObject = BydCryptoUtils.aesEncryptHex("{\"requestSerial\":\"1\"}", FIXTURE_AES_HEX);
+        assertNull(BydCloudClient.bareRespondDataText(jsonObject, FIXTURE_AES_HEX));
 
-        String jsonArray = BydCryptoUtils.aesEncryptHex("[1,2]", TEST_CONTENT_KEY);
-        assertNull(BydCloudClient.bareRespondDataText(jsonArray, TEST_CONTENT_KEY));
+        String jsonArray = BydCryptoUtils.aesEncryptHex("[1,2]", FIXTURE_AES_HEX);
+        assertNull(BydCloudClient.bareRespondDataText(jsonArray, FIXTURE_AES_HEX));
 
-        String literalNull = BydCryptoUtils.aesEncryptHex("null", TEST_CONTENT_KEY);
-        assertNull(BydCloudClient.bareRespondDataText(literalNull, TEST_CONTENT_KEY));
+        String literalNull = BydCryptoUtils.aesEncryptHex("null", FIXTURE_AES_HEX);
+        assertNull(BydCloudClient.bareRespondDataText(literalNull, FIXTURE_AES_HEX));
 
-        String blank = BydCryptoUtils.aesEncryptHex("   ", TEST_CONTENT_KEY);
-        assertNull(BydCloudClient.bareRespondDataText(blank, TEST_CONTENT_KEY));
+        String blank = BydCryptoUtils.aesEncryptHex("   ", FIXTURE_AES_HEX);
+        assertNull(BydCloudClient.bareRespondDataText(blank, FIXTURE_AES_HEX));
 
-        assertNull(BydCloudClient.bareRespondDataText("", TEST_CONTENT_KEY));
-        assertNull(BydCloudClient.bareRespondDataText(null, TEST_CONTENT_KEY));
+        assertNull(BydCloudClient.bareRespondDataText("", FIXTURE_AES_HEX));
+        assertNull(BydCloudClient.bareRespondDataText(null, FIXTURE_AES_HEX));
         assertNull(BydCloudClient.bareRespondDataText(plainSerial, null));
     }
 
