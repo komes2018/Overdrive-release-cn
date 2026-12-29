@@ -60,6 +60,7 @@ TESTS=(
   --tests "com.overdrive.app.ui.WebSettingsToggleReliabilityContractTest"
   --tests "com.overdrive.app.server.StreamFrameDropPolicyTest"
   --tests "com.overdrive.app.server.HttpServerStreamSenderContractTest"
+  --tests "com.overdrive.app.surveillance.StreamViewFrameTrackerTest"
   --tests "com.overdrive.app.streaming.DirectStreamBacklogPolicyTest"
   --tests "com.overdrive.app.surveillance.SyncFrameRateLimiterTest"
   --tests "com.overdrive.app.camera.SotaPlayerRecoveryAssetTest"

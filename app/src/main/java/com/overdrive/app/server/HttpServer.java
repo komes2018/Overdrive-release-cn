@@ -731,11 +731,15 @@ public class HttpServer {
                 } else if (wsPathOnly.equals(GenAiChatWebSocket.PATH)) {
                     GenAiChatWebSocket.handle(client, websocketKey);
                 } else {
+                    String viewMetaParam = GenAiApiHandler.queryParam(path, "viewMeta");
+                    boolean viewMetaEnabled = "1".equals(viewMetaParam)
+                            || "true".equalsIgnoreCase(viewMetaParam);
                     handleWebSocketUpgrade(
                             client,
                             websocketKey,
                             "broadway".equalsIgnoreCase(
                                     GenAiApiHandler.queryParam(path, "decoder")),
+                            viewMetaEnabled,
                             hasTunnelHeaders);
                 }
                 return;
@@ -2329,7 +2333,7 @@ public class HttpServer {
      */
     private void handleWebSocketUpgrade(
             Socket client, String websocketKey, boolean broadwayDecoder,
-            boolean tunnelRelayed) {
+            boolean viewMetaEnabled, boolean tunnelRelayed) {
         try {
             CameraDaemon.log("WebSocket upgrade requested");
             
@@ -2344,8 +2348,9 @@ public class HttpServer {
             out.flush();
             
             CameraDaemon.log("WebSocket handshake complete"
-                    + (tunnelRelayed ? " (tunnel-relayed viewer)" : ""));
-            streamH264ToWebSocket(client, broadwayDecoder, tunnelRelayed);
+                    + (tunnelRelayed ? " (tunnel-relayed viewer)" : "")
+                    + (viewMetaEnabled ? " (viewMeta)" : ""));
+            streamH264ToWebSocket(client, broadwayDecoder, viewMetaEnabled, tunnelRelayed);
             
         } catch (Exception e) {
             CameraDaemon.log("WebSocket upgrade error: " + e.getMessage());
@@ -2378,7 +2383,7 @@ public class HttpServer {
      * re-attaches to the replacement encoder (see {@link #reattachAfterRetire}).
      */
     private void streamH264ToWebSocket(Socket client, boolean broadwayDecoder,
-                                       boolean tunnelRelayed) {
+                                       boolean viewMetaEnabled, boolean tunnelRelayed) {
         CameraDaemon.log("Starting H.264 WebSocket stream");
         final long cameraStartEpoch = CameraDaemon.captureCameraStartEpoch();
         
@@ -2584,6 +2589,15 @@ public class HttpServer {
                     // Runs on the encoder drain thread: everything here is
                     // non-blocking. Admission precedes the copy, and the queue
                     // owns the pooled payload until the sender finishes.
+                    if (viewMetaEnabled) {
+                        HardwareEventRecorderGpu enc = attachedEncoder.get();
+                        long packedMeta = (enc != null)
+                                ? enc.getCurrentPacketViewMeta()
+                                : com.overdrive.app.surveillance.StreamViewFrameTracker.UNKNOWN;
+                        frameQueue.setNextVideoViewMeta(
+                                com.overdrive.app.surveillance.StreamViewFrameTracker.unpackViewMode(packedMeta),
+                                com.overdrive.app.surveillance.StreamViewFrameTracker.unpackViewSeq(packedMeta));
+                    }
                     if (!frameQueue.offerVideo(data, info.offset, info.size, isKeyframe, info.presentationTimeUs)
                             && frameQueue.consumeSyncFrameRequest()) {
                         // Entered skip: ask for an IDR so the gap ends at the
@@ -2620,6 +2634,8 @@ public class HttpServer {
             
             long lastFrameTime = System.currentTimeMillis();
             int frameCount = 0;
+            int lastSentViewMode = -1;
+            long lastSentViewSeq = -1L;
             
             try {
                 while (running[0] && !client.isClosed()) {
@@ -2639,6 +2655,8 @@ public class HttpServer {
                         }
                         subscription = next;
                         lastFrameTime = System.currentTimeMillis();
+                        lastSentViewMode = -1;
+                        lastSentViewSeq = -1L;
                         CameraDaemon.log("WS: Re-attached to the new stream encoder");
                         continue;
                     }
@@ -2649,6 +2667,16 @@ public class HttpServer {
                             // Log first few frames for debugging
                             if (frameCount < 5) {
                                 CameraDaemon.log("WS: Frame " + frameCount + " size=" + queued.length + " bytes");
+                            }
+                            if (viewMetaEnabled && !queued.isConfig && queued.viewMode >= 0
+                                    && (queued.viewMode != lastSentViewMode
+                                        || queued.viewSeq != lastSentViewSeq)) {
+                                sendWebSocketTextFrameNoFlush(
+                                        out,
+                                        "{\"type\":\"view\",\"viewMode\":" + queued.viewMode
+                                                + ",\"seq\":" + queued.viewSeq + "}");
+                                lastSentViewMode = queued.viewMode;
+                                lastSentViewSeq = queued.viewSeq;
                             }
                             sendWebSocketBinaryFrame(out, frame, queued.length);
                             lastFrameTime = System.currentTimeMillis();
@@ -2760,6 +2788,16 @@ public class HttpServer {
             }
         }
         out.flush();
+    }
+
+    /**
+     * Writes an unmasked UTF-8 WebSocket text frame (FIN + opcode 0x01) into the
+     * buffered socket stream without flushing so it coalesces with the immediately
+     * following binary H.264 frame in one TCP write.
+     */
+    private void sendWebSocketTextFrameNoFlush(OutputStream out, String text) throws Exception {
+        byte[] utf8 = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        sendWebSocketRawFrame(out, utf8, 0, utf8.length, 0x01, true);
     }
     
     private void sendWebSocketRawFrame(OutputStream out, byte[] data, int offset, int len, 

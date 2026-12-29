@@ -1410,6 +1410,14 @@ public class HardwareEventRecorderGpu {
     // Coalesces viewer-driven forced IDRs (see requestSyncFrameRateLimited).
     // Per encoder instance: a restarted stream encoder starts a fresh window.
     private final SyncFrameRateLimiter viewerSyncFrameLimiter = new SyncFrameRateLimiter();
+    // Shorter cooldown dedicated to camera view-mode switches so rapid view flips
+    // still get a fresh IDR without colliding with the 1s viewer-reconnect limiter.
+    private final SyncFrameRateLimiter viewSwitchSyncFrameLimiter =
+        new SyncFrameRateLimiter(() -> System.nanoTime() / 1_000_000L, 150L);
+    // Correlates GL-rendered viewMode frames to asynchronously drained encoder packets.
+    private final StreamViewFrameTracker streamViewFrameTracker = new StreamViewFrameTracker();
+    // Set on the drainer thread immediately before StreamCallback.onH264Packet dispatch.
+    private volatile long currentDrainedViewMeta = StreamViewFrameTracker.UNKNOWN;
     
     // Recording state
     // volatile: read by isRecording() from RecordingModeManager,
@@ -4457,6 +4465,34 @@ public class HardwareEventRecorderGpu {
         requestSyncFrame();
         return true;
     }
+
+    /**
+     * View-switch forced IDR with a short 150ms cooldown so rapid camera switches
+     * produce a fresh keyframe without waiting for the 1s viewer-reconnect limiter.
+     */
+    public boolean requestSyncFrameForViewSwitch() {
+        if (!viewSwitchSyncFrameLimiter.tryAcquire()) {
+            return false;
+        }
+        requestSyncFrame();
+        return true;
+    }
+
+    /**
+     * Records the view mode rasterized into a frame about to be swapped into this
+     * encoder's input surface (called on the GL thread from {@code GpuStreamScaler}).
+     */
+    public boolean recordSubmittedStreamViewFrame(int viewMode, long submittedPtsUs, boolean explicitPts) {
+        return streamViewFrameTracker.onFrameSubmitted(viewMode, submittedPtsUs, explicitPts);
+    }
+
+    /**
+     * Packed {@code (viewMode, viewSeq)} for the packet currently being dispatched to
+     * {@link StreamCallback#onH264Packet}, or {@link StreamViewFrameTracker#UNKNOWN}.
+     */
+    public long getCurrentPacketViewMeta() {
+        return currentDrainedViewMeta;
+    }
     
     /**
      * Change the encoder bitrate at runtime via MediaCodec.setParameters.
@@ -6169,6 +6205,10 @@ public class HardwareEventRecorderGpu {
                 if (outputBuffer != null && bufferInfo.size > 0) {
                     // FIX H1: a real coded frame — count it for adaptive backoff.
                     framesDrained++;
+                    if (streamViewFrameTracker.isActive()) {
+                        currentDrainedViewMeta = streamViewFrameTracker
+                                .resolvePackedForEncodedFrame(bufferInfo.presentationTimeUs);
+                    }
                     // FIX (audit R5): stamp last-encoded timestamp for the
                     // wedge ticker. Real coded frames only (CODEC_CONFIG
                     // already filtered above).

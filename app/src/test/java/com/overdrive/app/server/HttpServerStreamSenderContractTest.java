@@ -111,6 +111,17 @@ public class HttpServerStreamSenderContractTest {
         assertTrue(source.substring(upgrade, upgrade + 400).contains("hasTunnelHeaders);"));
     }
 
+    @Test
+    public void viewMetaFramesAreOptInAndWrittenAheadOfBinaryFrame() throws Exception {
+        String source = readRepositoryFile(SERVER);
+        assertTrue(source.contains("GenAiApiHandler.queryParam(path, \"viewMeta\")"));
+        assertTrue(source.contains("sendWebSocketTextFrameNoFlush("));
+        int textPos = source.indexOf("sendWebSocketTextFrameNoFlush(");
+        int binPos = source.indexOf("sendWebSocketBinaryFrame(out, frame, queued.length);", textPos);
+        assertTrue("view metadata text frame must precede its binary H.264 frame",
+                textPos >= 0 && binPos > textPos);
+    }
+
     private static String readRepositoryFile(String relativePath) throws Exception {
         Path current = Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize();
         while (current != null) {

@@ -32,6 +32,11 @@ public class GpuStreamScaler {
     private EGLCore eglCore;
     private EGLSurface encoderSurface;
     private Surface encoderInputSurface;
+    // Live-view stream encoder owning encoderInputSurface (null for native BS SurfaceControl scalers).
+    private volatile HardwareEventRecorderGpu targetEncoder;
+    // GL-thread-only tracking of the view mode actually uploaded/submitted to targetEncoder.
+    private int lastRenderedViewMode = -1;
+    private int lastSubmittedViewMode = -1;
     
     // OpenGL program and locations
     private int programId;
@@ -338,6 +343,9 @@ public class GpuStreamScaler {
         if (encSurf == null) {
             throw new RuntimeException("Stream encoder input surface is null");
         }
+        this.targetEncoder = encoder;
+        this.lastRenderedViewMode = -1;
+        this.lastSubmittedViewMode = -1;
         initWithSurface(eglCore, encSurf);
     }
 
@@ -570,13 +578,15 @@ public class GpuStreamScaler {
         // dirty=true on a subsequent frame replays correctly. Mirrors
         // GpuMosaicRecorder.apaModeUniformDirty.compareAndSet pattern.
         if (uniformsDirty.compareAndSet(true, false)) {
-            GLES20.glUniform1i(uViewModeLocation, currentViewMode);
+            final int vm = currentViewMode;
+            GLES20.glUniform1i(uViewModeLocation, vm);
+            lastRenderedViewMode = vm;
             GLES20.glUniform1f(uApaModeLocation, (float) cameraLayout);
             // Rounded-card mask params (only meaningful on views 7/8; the shader
             // returns full coverage when uBsRadius<=0). aspect = w/h so corners are
             // circular; feather ≈ 1.5px in output-height units for a clean AA edge.
             if (uBsRadiusLocation >= 0) {
-                boolean bs = (currentViewMode == 7 || currentViewMode == 8);
+                boolean bs = (vm == 7 || vm == 8);
                 GLES20.glUniform1f(uBsRadiusLocation, bs ? bsCornerRadius : 0.0f);
             }
             if (uBsAspectLocation >= 0) {
@@ -595,7 +605,7 @@ public class GpuStreamScaler {
             // elsewhere; the rest are constant. uniformsDirty gates the upload so
             // steady-state frames pay nothing for these uniforms.
             {
-                boolean bsv = (currentViewMode == 7 || currentViewMode == 8);
+                boolean bsv = (vm == 7 || vm == 8);
                 if (uBsMarginLocation     >= 0) GLES20.glUniform1f(uBsMarginLocation,     bsv ? bsMargin : 0.0f);
                 if (uBsBevelWLocation     >= 0) GLES20.glUniform1f(uBsBevelWLocation,     bsBevelW);
                 if (uBsBevelLightLocation >= 0) GLES20.glUniform1f(uBsBevelLightLocation, bsBevelLight);
@@ -783,6 +793,18 @@ public class GpuStreamScaler {
         // target is a SurfaceControl layer with no encoder to time — is bit-identical
         // to before.
         long pts = pendingPtsNs;
+        HardwareEventRecorderGpu enc = targetEncoder;
+        if (enc != null) {
+            int effectiveView = (lastRenderedViewMode == 6 && !oemReady)
+                    ? com.overdrive.app.surveillance.StreamViewFrameTracker.VIEW_MODE_UNKNOWN
+                    : lastRenderedViewMode;
+            if (effectiveView >= 0 && lastSubmittedViewMode != effectiveView) {
+                lastSubmittedViewMode = effectiveView;
+                enc.requestSyncFrameForViewSwitch();
+            }
+            long submittedPtsUs = (pts > 0L) ? (pts / 1000L) : (System.nanoTime() / 1000L);
+            enc.recordSubmittedStreamViewFrame(effectiveView, submittedPtsUs, pts > 0L);
+        }
         if (pts > 0L) {
             eglCore.swapBuffersWithTimestamp(encoderSurface, pts);
         } else {
@@ -1609,6 +1631,9 @@ public class GpuStreamScaler {
         // that drawFrame can never run again, but null defensively so
         // any stray getter / log shows the post-release state.
         encoderInputSurface = null;
+        targetEncoder = null;
+        lastRenderedViewMode = -1;
+        lastSubmittedViewMode = -1;
 
         logger.info("GpuStreamScaler released");
     }

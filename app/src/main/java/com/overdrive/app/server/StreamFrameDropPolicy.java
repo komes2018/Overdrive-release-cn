@@ -75,6 +75,10 @@ final class StreamFrameDropPolicy {
         final long ptsUs;
         /** Monotonic ms at enqueue; drives the age cap. */
         final long enqueuedAtMs;
+        /** GL-rendered camera view mode for this packet, or -1 if unknown/untagged. */
+        final int viewMode;
+        /** Monotonic view transition sequence paired with {@link #viewMode}. */
+        final long viewSeq;
 
         /**
          * Sentinel: the encoder feeding this queue was retired
@@ -84,11 +88,12 @@ final class StreamFrameDropPolicy {
         static final Frame RETIRED = new Frame(null, false, false, 0L, 0L);
 
         Frame(byte[] bytes, boolean isKey, boolean isConfig, long ptsUs, long enqueuedAtMs) {
-            this(bytes, bytes == null ? 0 : bytes.length, false, isKey, isConfig, ptsUs, enqueuedAtMs);
+            this(bytes, bytes == null ? 0 : bytes.length, false, isKey, isConfig, ptsUs, enqueuedAtMs, -1, 0L);
         }
 
         private Frame(byte[] bytes, int length, boolean recyclable, boolean isKey,
-                      boolean isConfig, long ptsUs, long enqueuedAtMs) {
+                      boolean isConfig, long ptsUs, long enqueuedAtMs,
+                      int viewMode, long viewSeq) {
             this.bytes = bytes;
             this.length = length;
             this.recyclable = recyclable;
@@ -96,6 +101,8 @@ final class StreamFrameDropPolicy {
             this.isConfig = isConfig;
             this.ptsUs = ptsUs;
             this.enqueuedAtMs = enqueuedAtMs;
+            this.viewMode = viewMode;
+            this.viewSeq = viewSeq;
         }
 
         boolean isRetired() {
@@ -114,6 +121,8 @@ final class StreamFrameDropPolicy {
     private boolean syncFrameWanted;
     private byte[] latestConfig;
     private boolean configDirty;
+    private int nextVideoViewMode = -1;
+    private long nextVideoViewSeq = 0L;
 
     // Counters for the rate-limited daemon-log summary.
     private long droppedFrames;
@@ -157,6 +166,15 @@ final class StreamFrameDropPolicy {
     }
 
     /**
+     * Stages view metadata for the immediately following {@link #offerVideo} call
+     * from the single encoder drainer thread. Consumed and cleared by {@code offerVideo}.
+     */
+    synchronized void setNextVideoViewMeta(int viewMode, long viewSeq) {
+        this.nextVideoViewMode = viewMode;
+        this.nextVideoViewSeq = viewSeq;
+    }
+
+    /**
      * Queue one encoded picture. Copies only admitted payloads, while the
      * codec still owns the source. The source position and limit are unchanged.
      *
@@ -165,6 +183,10 @@ final class StreamFrameDropPolicy {
      */
     synchronized boolean offerVideo(ByteBuffer source, int offset, int length,
                                     boolean isKey, long ptsUs) {
+        final int packetViewMode = this.nextVideoViewMode;
+        final long packetViewSeq = this.nextVideoViewSeq;
+        this.nextVideoViewMode = -1;
+        this.nextVideoViewSeq = 0L;
         if (offset < 0 || length < 0 || offset > source.limit()
                 || length > source.limit() - offset) {
             throw new IllegalArgumentException("Invalid encoded frame window");
@@ -201,7 +223,7 @@ final class StreamFrameDropPolicy {
         view.position(offset);
         view.get(bytes, 0, length);
         Frame frame = new Frame(bytes, length, bytes.length <= MAX_POOLED_BYTES,
-                isKey, false, ptsUs, now);
+                isKey, false, ptsUs, now, packetViewMode, packetViewSeq);
         if (queue.offer(frame)) {
             return true;
         }
@@ -273,6 +295,8 @@ final class StreamFrameDropPolicy {
         syncFrameWanted = false;
         latestConfig = null;
         configDirty = false;
+        nextVideoViewMode = -1;
+        nextVideoViewSeq = 0L;
     }
 
     /**

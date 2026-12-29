@@ -390,4 +390,42 @@ public class StreamFrameDropPolicyTest {
         long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
         assertTrue("10k offers against a full 1-slot queue took " + elapsedMs + "ms", elapsedMs < 2_000);
     }
+
+    @Test
+    public void stagedViewMetaAttachesOnceSurvivesSkipAndClearsOnReattach() throws Exception {
+        StreamFrameDropPolicy q = policy(2);
+        q.setNextVideoViewMeta(3, 7L);
+        assertTrue(offerVideo(q, idr(1), true, 100));
+        // Next untagged offer must NOT inherit the prior staged metadata.
+        assertTrue(offerVideo(q, p(2), false, 200));
+
+        List<StreamFrameDropPolicy.Frame> firstBatch = drain(q);
+        assertEquals(2, firstBatch.size());
+        assertEquals(3, firstBatch.get(0).viewMode);
+        assertEquals(7L, firstBatch.get(0).viewSeq);
+        assertEquals(-1, firstBatch.get(1).viewMode);
+        assertEquals(0L, firstBatch.get(1).viewSeq);
+
+        // Congestion skip drops old-view frames, then resumes with the new-view IDR metadata.
+        q.setNextVideoViewMeta(1, 8L);
+        assertTrue(offerVideo(q, idr(3), true, 300));
+        q.setNextVideoViewMeta(1, 8L);
+        assertTrue(offerVideo(q, p(4), false, 400));
+        q.setNextVideoViewMeta(1, 8L);
+        assertFalse(offerVideo(q, p(5), false, 500)); // full -> enter skip
+        q.setNextVideoViewMeta(6, 9L);
+        assertTrue(offerVideo(q, idr(6), true, 600));
+
+        List<StreamFrameDropPolicy.Frame> resumed = drain(q);
+        assertEquals(1, resumed.size());
+        assertEquals(6, resumed.get(0).viewMode);
+        assertEquals(9L, resumed.get(0).viewSeq);
+
+        // Reattach clears any staged metadata left before encoder retirement.
+        q.setNextVideoViewMeta(2, 10L);
+        q.resetForReattach();
+        assertTrue(offerVideo(q, idr(7), true, 700));
+        List<StreamFrameDropPolicy.Frame> afterReattach = drain(q);
+        assertEquals(-1, afterReattach.get(0).viewMode);
+    }
 }
