@@ -1987,7 +1987,9 @@
                     setTimeout(function() { BYD.dashboard.refreshVehicleState(); }, 700);
                 }).catch(function() {
                     if (BYD.utils && BYD.utils.toast) BYD.utils.toast(BYD.i18n.t('dashboard.toast_command_failed') || 'Command failed', 'error');
-                }).finally(function() {
+                }).then(function() {
+                    btn.classList.remove('pending');
+                }, function() {
                     btn.classList.remove('pending');
                 });
             },
@@ -2037,7 +2039,10 @@
                     if (BYD.utils && BYD.utils.toast) {
                         BYD.utils.toast(translated('vehicle.ivi_reboot_failed', '重启车机失败'), 'error');
                     }
-                }).finally(function() {
+                }).then(function() {
+                    btn.classList.remove('pending');
+                    btn.disabled = false;
+                }, function() {
                     btn.classList.remove('pending');
                     btn.disabled = false;
                 });
@@ -2113,7 +2118,7 @@
                             self.markVehicleStateUnavailable();
                         }
                         return null;
-                    }).finally(function() {
+                    }).then(function(res) {
                         self.vehicleStateRequest = null;
                         if (self.vehicleStateRefreshQueued) {
                             self.vehicleStateRefreshQueued = false;
@@ -2121,6 +2126,16 @@
                                 self.refreshVehicleState();
                             }, 0);
                         }
+                        return res;
+                    }, function(err) {
+                        self.vehicleStateRequest = null;
+                        if (self.vehicleStateRefreshQueued) {
+                            self.vehicleStateRefreshQueued = false;
+                            setTimeout(function() {
+                                self.refreshVehicleState();
+                            }, 0);
+                        }
+                        throw err;
                     });
                 this.vehicleStateRequest = request;
                 return request;

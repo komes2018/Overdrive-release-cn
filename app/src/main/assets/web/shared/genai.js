@@ -270,8 +270,16 @@
                 pending.reject(new Error(t('genai.invalid_daemon_response')));
                 return;
             }
-            var status = Number(data._status || 200);
-            delete data._status;
+            var status = Number(data._status != null ? data._status : 200);
+            if (typeof data._body === 'string') {
+                try { data = JSON.parse(data._body || '{}'); }
+                catch (error) {
+                    pending.reject(new Error(t('genai.invalid_daemon_response')));
+                    return;
+                }
+            } else {
+                delete data._status;
+            }
             if (status < 200 || status >= 300 || data.success === false) {
                 var failure = new Error(data.error || t('genai.request_failed', { status: status }));
                 failure.code = data.code || '';

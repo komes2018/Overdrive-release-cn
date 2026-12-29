@@ -440,10 +440,6 @@ class RecordingLibraryFragment : Fragment() {
                     Log.d(TAG, "Created subdirectory: ${dir.absolutePath} (success=$created)")
                 }
             }
-
-            val files = recordingsDir.listFiles()
-            Log.d(TAG, "After setup - recordings dir listFiles: ${files?.size ?: "null"}")
-
         } catch (e: Exception) {
             Log.e(TAG, "Failed to setup storage directories: ${e.message}")
         }

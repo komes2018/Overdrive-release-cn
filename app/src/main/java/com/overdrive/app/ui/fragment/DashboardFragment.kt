@@ -157,6 +157,8 @@ class DashboardFragment : Fragment() {
     // out of the UI thread without contending with itself.
     private val mainHandler = Handler(Looper.getMainLooper())
     private var metricsExecutor: ExecutorService? = null
+    private var qrExecutor: ExecutorService? = null
+    private var inFlightQrUrl: String? = null
     private var appToast: AppToast? = null
     private var skeleton: Skeleton? = null
 
@@ -257,6 +259,9 @@ class DashboardFragment : Fragment() {
         super.onDestroyView()
         metricsExecutor?.shutdownNow()
         metricsExecutor = null
+        qrExecutor?.shutdownNow()
+        qrExecutor = null
+        inFlightQrUrl = null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1332,26 +1337,42 @@ class DashboardFragment : Fragment() {
             // keep this cheap text path live while caching only real QR bitmaps.
             showPlaceholder()
             lastRenderedQrUrl = null
+            inFlightQrUrl = null
             hasRenderedQrForView = false
             return
         }
-        if (hasRenderedQrForView && url == lastRenderedQrUrl) return
-        try {
-            val qrBitmap = QrCodeGenerator.generate(url, 400)
-            if (qrBitmap != null) {
-                ivQrCode.setImageBitmap(qrBitmap)
-                qrContainer.visibility = View.VISIBLE
-                ivQrCode.visibility = View.VISIBLE
-                tvQrPlaceholder.visibility = View.GONE
-                tvUrl.text = url
-                tvUrl.visibility = View.VISIBLE
-                lastRenderedQrUrl = url
-                hasRenderedQrForView = true
-            } else {
-                showPlaceholder()
+        if ((hasRenderedQrForView && url == lastRenderedQrUrl) || url == inFlightQrUrl) return
+        lastRenderedQrUrl = url
+        inFlightQrUrl = url
+        hasRenderedQrForView = false
+        val targetUrl = url
+        // OPT-08: generate QR bitmap off the main thread so dashboard expand never drops frames
+        val executor = qrExecutor ?: Executors.newSingleThreadExecutor { r ->
+            Thread(r, "DashboardQrGen").apply { isDaemon = true }
+        }.also { qrExecutor = it }
+        executor.execute {
+            val qrBitmap = try {
+                QrCodeGenerator.generate(targetUrl, 400)
+            } catch (_: Exception) {
+                null
             }
-        } catch (e: Exception) {
-            showPlaceholder()
+            mainHandler.post {
+                if (inFlightQrUrl == targetUrl) inFlightQrUrl = null
+                if (!isAdded || view == null || lastRenderedQrUrl != targetUrl || !dashboardState.remoteExpanded) {
+                    return@post
+                }
+                if (qrBitmap != null) {
+                    ivQrCode.setImageBitmap(qrBitmap)
+                    qrContainer.visibility = View.VISIBLE
+                    ivQrCode.visibility = View.VISIBLE
+                    tvQrPlaceholder.visibility = View.GONE
+                    tvUrl.text = targetUrl
+                    tvUrl.visibility = View.VISIBLE
+                    hasRenderedQrForView = true
+                } else {
+                    showPlaceholder()
+                }
+            }
         }
     }
 

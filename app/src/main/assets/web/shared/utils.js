@@ -320,12 +320,12 @@ const BYD = {
             ]);
 
             if (configRes && configRes.success) {
-                this.config = { ...this.config, ...configRes.config };
+                this.config = Object.assign({}, this.config, configRes.config);
                 this.updateUI();
             }
 
             if (statusRes && statusRes.success) {
-                this.status = { ...this.status, ...statusRes.status };
+                this.status = Object.assign({}, this.status, statusRes.status);
                 this.updateStatusUI();
             }
         },
@@ -475,7 +475,7 @@ const BYD = {
             const res = await BYD.api.setSurveillanceConfig(config);
 
             if (res && res.success) {
-                this.config = { ...this.config, ...config };
+                this.config = Object.assign({}, this.config, config);
                 BYD.ui.toast((BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('common.settings_saved') : 'Settings saved', 'success');
             } else {
                 BYD.ui.toast((BYD.i18n && BYD.i18n.t) ? BYD.i18n.t('common.settings_save_failed') : 'Failed to save settings', 'error');

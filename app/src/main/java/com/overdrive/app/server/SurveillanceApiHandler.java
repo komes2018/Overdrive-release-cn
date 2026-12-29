@@ -747,6 +747,9 @@ public class SurveillanceApiHandler {
         // Parked cellular keep-alive. Default FALSE (opt-in) — see the daemon's
         // keep-alive loop; only needed where the data module sleeps after ACC OFF.
         config.put("mobileDataKeepAlive", survConfig.optBoolean("mobileDataKeepAlive", false));
+        config.put("parkedWifiRejoin", survConfig.optBoolean("parkedWifiRejoin", false));
+        config.put("parkedWifiRejoinAvailable",
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R);
         config.put("bluetoothKeepAlive",
                 com.overdrive.app.config.UnifiedConfigManager.isBluetoothKeepAliveEnabled());
         // Experimental DiLink 5 cloud heartbeat. Keep capability/readiness
@@ -1803,6 +1806,20 @@ public class SurveillanceApiHandler {
                         + " (takes effect next ACC-OFF cycle)");
             }
 
+            if (configJson.has("parkedWifiRejoin")) {
+                boolean wifiRejoin = configJson.optBoolean("parkedWifiRejoin", false);
+                if (!com.overdrive.app.config.UnifiedConfigManager.updateValues(
+                        "surveillance",
+                        java.util.Collections.singletonMap("parkedWifiRejoin", wifiRejoin))) {
+                    CameraDaemon.log("Failed to persist parkedWifiRejoin=" + wifiRejoin);
+                    HttpResponse.sendJsonError(out,
+                            Messages.get("errors.surveillance_parked_wifi_save_failed"));
+                    return;
+                }
+                CameraDaemon.log("Wi-Fi rejoin while parked set to: " + wifiRejoin
+                        + " (takes effect next ACC-OFF cycle)");
+            }
+
             if (configJson.has("bluetoothKeepAlive")) {
                 boolean bluetoothKeepAlive = configJson.optBoolean("bluetoothKeepAlive", false);
                 if (!com.overdrive.app.config.UnifiedConfigManager
@@ -1890,6 +1907,15 @@ public class SurveillanceApiHandler {
             if (configJson.has("di5ParkedKeepAlive")) {
                 boolean parkedKeepAlive =
                         configJson.optBoolean("di5ParkedKeepAlive", false);
+                // This park's holds were already decided at switch-off. Turning it on via
+                // automation while the car is already OFF cannot safely start the lease mid-park.
+                if (parkedKeepAlive && configJson.optBoolean("applyCurrentAccState", false)
+                        && !com.overdrive.app.monitor.AccMonitor.isAccOn()
+                        && !com.overdrive.app.config.UnifiedConfigManager.isDi5ParkedKeepAliveEnabled()) {
+                    HttpResponse.sendJsonError(out,
+                            Messages.get("errors.surveillance_di5_keep_alive_car_off"));
+                    return;
+                }
                 boolean persisted =
                         com.overdrive.app.config.UnifiedConfigManager
                                 .updateValues(

@@ -4377,6 +4377,7 @@ public class AccSentryDaemon {
      * inline; everything heavy runs on SentryTeardown.
      */
     private static void exitSentryMode() {
+        final boolean heldAwake = latestSentryTransition.keepAwakeEnabled();
         final long transitionGeneration = beginSentryTransition(false, false);
 
         // Stamp the ACC-ON edge FIRST (cheap volatile write, no I/O). From here
@@ -4399,6 +4400,12 @@ public class AccSentryDaemon {
         // remains after state publication so a slow Binder call cannot delay the
         // generation-owned teardown and ACC notification.
         acquireWakeLock();
+
+        // DiLink 4 and 5 modes have their own wake escalation in applyPanelState (#2706).
+        if (!isDilink4CameraMode() && !isDilink5CameraMode()) {
+            ParkedBootRelight.onSwitchOn(appContext, transitionGeneration >= 0L && heldAwake,
+                    () -> isSentryTransitionCurrent(transitionGeneration, false), AccSentryDaemon::log);
+        }
 
         if (transitionGeneration < 0L) {
             log("Not in sentry mode");
@@ -5824,8 +5831,13 @@ public class AccSentryDaemon {
             int endedParkTicks = 0;
             long socCutoffFirstSeenAtMs = -1L;
             final long parkedKeepAliveStartedAtMs = android.os.SystemClock.elapsedRealtime();
+            final long parkedSinceMs = parkedKeepAliveStartedAtMs;
             boolean maxParkedHandled = false;
             lastMobileDataAssertElapsedMs = 0L;
+            // Opt-in (#1967): joining Wi-Fi cuts some cars' own link to BYD.
+            final boolean wifiRejoinEnabled =
+                    com.overdrive.app.config.UnifiedConfigManager.isParkedWifiRejoinEnabled();
+            resetParkedWifiRejoin();
 
             while (running && isKeepAliveCommitCurrent(transitionGeneration)) {
                 boolean panelReapplyRequestedThisTick = false;
@@ -5896,6 +5908,8 @@ public class AccSentryDaemon {
                     // 1. Maintain Network Interface Stability
                     if (!isKeepAliveCommitCurrent(transitionGeneration)) break;
                     ensureWifiEnabled(transitionGeneration, tick);
+                    if (!isKeepAliveCommitCurrent(transitionGeneration)) break;
+                    if (wifiRejoinEnabled) nudgeParkedWifiRejoin(transitionGeneration, parkedSinceMs);
                     if (cellularKeepAliveArmed) {
                         if (!isKeepAliveCommitCurrent(transitionGeneration)) break;
                         ensureMobileDataEnabled(transitionGeneration);
@@ -7374,6 +7388,143 @@ public class AccSentryDaemon {
             // Fall through to shell re-assertion on any Binder/SecurityException error.
         }
         return false;
+    }
+
+    /** Shell deadline for each parked Wi-Fi rejoin command (#1967). */
+    private static final long WIFI_REJOIN_SHELL_TIMEOUT_MS = 5_000L;
+
+    // Parked Wi-Fi rejoin state, touched only by the keep-alive loop's thread.
+    private static long wifiRejoinLastCheckAt = -1L;
+    private static long wifiRejoinLastScanAt = -1L;
+    private static int wifiRejoinScans = 0;
+    /** Checks in a row that found Wi-Fi on but not connected; the checks back off on it. */
+    private static int wifiRejoinMisses = 0;
+    /** Scans since Wi-Fi last read connected, for the "joined" log line. */
+    private static int wifiRejoinScansSinceConnected = 0;
+    private static boolean wifiRejoinNoSavedLogged = false;
+    private static com.overdrive.app.network.ParkedWifiRejoin.State wifiRejoinLastState =
+            com.overdrive.app.network.ParkedWifiRejoin.State.UNKNOWN;
+
+    /** Starts a fresh parked Wi-Fi rejoin session at sentry entry. */
+    private static void resetParkedWifiRejoin() {
+        wifiRejoinLastCheckAt = -1L;
+        wifiRejoinLastScanAt = -1L;
+        wifiRejoinScans = 0;
+        wifiRejoinMisses = 0;
+        wifiRejoinScansSinceConnected = 0;
+        wifiRejoinNoSavedLogged = false;
+        wifiRejoinLastState = com.overdrive.app.network.ParkedWifiRejoin.State.UNKNOWN;
+    }
+
+    /**
+     * Gets a parked car back onto a saved Wi-Fi network (#1967). Android 11+ only:
+     * below Android 11 the shell user is refused {@code cmd wifi}.
+     */
+    private static void nudgeParkedWifiRejoin(long transitionGeneration, long parkedSinceMs) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+            return;
+        }
+        if (com.overdrive.app.config.UnifiedConfigManager.isWifiKeepAliveSuppressed()) {
+            return;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        long parkedForMs = now - parkedSinceMs;
+        long sinceLastCheckMs = wifiRejoinLastCheckAt < 0 ? -1L : now - wifiRejoinLastCheckAt;
+        if (!com.overdrive.app.network.ParkedWifiRejoin.checkDue(
+                parkedForMs, sinceLastCheckMs, wifiRejoinMisses)) {
+            return;
+        }
+        wifiRejoinLastCheckAt = now;
+
+        ShellResult status = execShellResult(
+                com.overdrive.app.network.ParkedWifiRejoin.CMD_STATUS,
+                WIFI_REJOIN_SHELL_TIMEOUT_MS,
+                () -> isKeepAliveCommitCurrent(transitionGeneration));
+        if (status.canceled) {
+            return;
+        }
+        com.overdrive.app.network.ParkedWifiRejoin.State state =
+                com.overdrive.app.network.ParkedWifiRejoin.parseState(status.success ? status.output : null);
+        com.overdrive.app.network.ParkedWifiRejoin.State previous = wifiRejoinLastState;
+        wifiRejoinLastState = state;
+        boolean noSavedNetworks = false;
+        if (com.overdrive.app.network.ParkedWifiRejoin.shouldScan(state)) {
+            wifiRejoinMisses++;
+            ShellResult saved = execShellResult(
+                    com.overdrive.app.network.ParkedWifiRejoin.CMD_SAVED,
+                    WIFI_REJOIN_SHELL_TIMEOUT_MS,
+                    () -> isKeepAliveCommitCurrent(transitionGeneration));
+            if (saved.canceled) {
+                return;
+            }
+            noSavedNetworks = com.overdrive.app.network.ParkedWifiRejoin.noSavedNetworks(
+                    saved.success ? saved.output : null);
+            if (noSavedNetworks) {
+                if (!wifiRejoinNoSavedLogged) {
+                    wifiRejoinNoSavedLogged = true;
+                    log("Wi-Fi rejoin: no saved networks, not scanning");
+                }
+            } else {
+                ShellResult scan = execShellResult(
+                        com.overdrive.app.network.ParkedWifiRejoin.CMD_SCAN,
+                        WIFI_REJOIN_SHELL_TIMEOUT_MS,
+                        () -> isKeepAliveCommitCurrent(transitionGeneration));
+                if (scan.canceled) {
+                    return;
+                }
+                if (!scan.success) {
+                    log("Wi-Fi rejoin: scan request failed: " + scan.describeFailure());
+                } else {
+                    wifiRejoinScans++;
+                    wifiRejoinScansSinceConnected++;
+                    wifiRejoinLastScanAt = System.currentTimeMillis();
+                    log(com.overdrive.app.network.ParkedWifiRejoin.describeScan(parkedForMs, wifiRejoinScans,
+                            com.overdrive.app.network.ParkedWifiRejoin.intervalFor(parkedForMs, wifiRejoinMisses)));
+                }
+            }
+        } else if (state == com.overdrive.app.network.ParkedWifiRejoin.State.CONNECTED) {
+            if (wifiRejoinScansSinceConnected > 0) {
+                log(com.overdrive.app.network.ParkedWifiRejoin.describeJoin(
+                        parkedForMs, wifiRejoinScansSinceConnected));
+            } else if (state != previous) {
+                log(com.overdrive.app.network.ParkedWifiRejoin.describe(state, parkedForMs, wifiRejoinScans));
+            }
+            wifiRejoinMisses = 0;
+            wifiRejoinScansSinceConnected = 0;
+            wifiRejoinNoSavedLogged = false;
+        } else if (state != previous) {
+            log(com.overdrive.app.network.ParkedWifiRejoin.describe(state, parkedForMs, wifiRejoinScans));
+        }
+        recordParkedWifiRejoin(state, parkedForMs, noSavedNetworks);
+    }
+
+    /** Saves the last rejoin check to /data/local/tmp for diagnostics. */
+    private static void recordParkedWifiRejoin(
+            com.overdrive.app.network.ParkedWifiRejoin.State state, long parkedForMs, boolean noSavedNetworks) {
+        try {
+            org.json.JSONObject record = new org.json.JSONObject()
+                    .put("state", state.name().toLowerCase(java.util.Locale.US))
+                    .put("parkedForMinutes", parkedForMs / 60_000L)
+                    .put("scansThisPark", wifiRejoinScans)
+                    .put("missesInARow", wifiRejoinMisses)
+                    .put("noSavedNetworks", noSavedNetworks)
+                    .put("nextCheckSeconds", com.overdrive.app.network.ParkedWifiRejoin.intervalFor(
+                            parkedForMs, wifiRejoinMisses) / 1000L)
+                    .put("lastScanAt", wifiRejoinLastScanAt < 0
+                            ? org.json.JSONObject.NULL : wifiRejoinLastScanAt)
+                    .put("checkedAt", System.currentTimeMillis());
+            java.io.File file = new java.io.File("/data/local/tmp",
+                    com.overdrive.app.network.ParkedWifiRejoin.RECORD_FILE);
+            java.io.File temp = new java.io.File(file.getPath() + ".tmp");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(temp)) {
+                out.write(record.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            if (!temp.renameTo(file)) {
+                temp.delete();
+            }
+        } catch (Exception ignored) {
+            // Diagnostics only.
+        }
     }
 
     private static void ensureMobileDataEnabled(long transitionGeneration) {

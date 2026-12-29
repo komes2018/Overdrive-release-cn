@@ -82,7 +82,8 @@ object DaemonHttpClient {
         cachedStateVersion = -1
     }
 
-    private fun currentJwt(): String? {
+    @JvmStatic
+    fun currentJwt(): String? {
         val now = System.currentTimeMillis()
         val cur = cachedJwt
         val curVersion = AuthManager.getStateVersion()

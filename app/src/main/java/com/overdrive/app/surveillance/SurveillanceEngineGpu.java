@@ -1923,50 +1923,30 @@ public class SurveillanceEngineGpu {
         currentFrame = ByteBuffer.allocateDirect(FRAME_SIZE);
         currentFrame.order(ByteOrder.nativeOrder());
         
-        // Detect available features
+        // OPT-07: Verify YOLO model asset existence at init without eagerly loading the
+        // 15-25 MB TFLite Interpreter while driving or disarmed. preloadYoloForArm() /
+        // ensureYoloForArm() lazily loads YOLO when parked sentry arms (preserving
+        // YoloDetector.INFERENCE_THREADS = 1 and CPU-only XNNPACK).
         try {
-            // Initialize Java TFLite YOLO detector
-            // Note: We don't have a full Context in daemon mode, but we can create one from AssetManager
-            if (context != null) {
-                try {
-                    logger.info("Initializing Java TFLite YOLO detector...");
-                    yoloDetector = new YoloDetector(context);
-                    boolean yoloLoaded = yoloDetector.init();
-                    
-                    if (yoloLoaded) {
-                        useObjectDetection = true;
-                        logger.info("YOLO model loaded successfully - object detection enabled");
-                        logger.info("YOLO backend: CPU XNNPACK (encoder-isolated via nice gradient)");
-                    } else {
-                        logger.warn("Failed to load YOLO model");
-                        useObjectDetection = false;
-                        yoloDetector = null;
-                    }
-                } catch (Exception e) {
-                    logger.error("Error initializing YOLO detector: " + e.getMessage(), e);
-                    useObjectDetection = false;
-                    yoloDetector = null;
+            android.content.res.AssetManager probeAssets =
+                    context != null ? context.getAssets() : assetManager;
+            if (probeAssets != null) {
+                boolean modelPresent = false;
+                for (String candidate : new String[] {"models/yolo26n.tflite", "models/yolo11n.tflite"}) {
+                    try (java.io.InputStream is = probeAssets.open(candidate)) {
+                        modelPresent = true;
+                        break;
+                    } catch (Throwable ignored) {}
                 }
-            } else if (assetManager != null) {
-                // Daemon mode: Create minimal context from AssetManager
-                try {
-                    logger.info("Creating AssetContext for TFLite (daemon mode)...");
-                    android.content.Context assetContext = new com.overdrive.app.ai.AssetContext(assetManager);
-                    
-                    yoloDetector = new YoloDetector(assetContext);
-                    boolean yoloLoaded = yoloDetector.init();
-                    
-                    if (yoloLoaded) {
-                        useObjectDetection = true;
-                        logger.info("YOLO model loaded successfully - object detection enabled");
-                        logger.info("YOLO backend: CPU XNNPACK (encoder-isolated via nice gradient)");
-                    } else {
-                        logger.warn("Failed to load YOLO model");
-                        useObjectDetection = false;
+                if (modelPresent) {
+                    synchronized (yoloLifecycleLock) {
                         yoloDetector = null;
+                        yoloClosedForDrive = true;
+                        useObjectDetection = true;
                     }
-                } catch (Exception e) {
-                    logger.error("Error creating AssetContext: " + e.getMessage(), e);
+                    logger.info("YOLO model asset verified — deferring TFLite load until parked sentry arm");
+                } else {
+                    logger.warn("No bundled YOLO model asset found - object detection disabled");
                     useObjectDetection = false;
                     yoloDetector = null;
                 }
@@ -8092,6 +8072,7 @@ public class SurveillanceEngineGpu {
                         logger.warn("YoloDetector close failed: " + e.getMessage());
                     }
                     yoloDetector = null;
+                    if (!yoloReleased) yoloClosedForDrive = true;
                     logger.info("YOLO detector closed: all object classes disabled by user");
                 }
             }
@@ -8140,9 +8121,16 @@ public class SurveillanceEngineGpu {
             // pre-existing TTL/heartbeat lifecycle.
         }
 
-        // Lazily reload YOLO if it was previously closed and we now need it again
+        // Lazily reload YOLO if it was previously closed and surveillance is currently armed.
+        // While driving (active == false), stay deferred until parked arm (OPT-07).
         if (aiEnabled && yoloDetector == null) {
-            reloadYoloDetectorIfPossible();
+            if (active) {
+                reloadYoloDetectorIfPossible();
+            } else {
+                synchronized (yoloLifecycleLock) {
+                    if (!yoloReleased) yoloClosedForDrive = true;
+                }
+            }
         }
     }
 

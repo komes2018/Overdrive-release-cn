@@ -218,13 +218,16 @@
             return new Promise(function (resolve) {
                 var tx = db.transaction(STORE, 'readwrite');
                 var store = tx.objectStore(STORE);
-                var prefix = (modelId || '') + '|';
                 var req = store.openCursor();
                 req.onsuccess = function () {
                     var cur = req.result;
                     if (!cur) return;
-                    if (typeof cur.key === 'string' && cur.key.indexOf(prefix) === 0) {
-                        cur.delete();
+                    // OPT-06: keys are versioned ("v4|<modelId>|..."), match exact model slot.
+                    if (typeof cur.key === 'string') {
+                        var parts = cur.key.split('|');
+                        var isMatch = (parts[0] === modelId)
+                            || (parts.length > 1 && parts[0].charAt(0) === 'v' && parts[1] === modelId);
+                        if (isMatch) cur.delete();
                     }
                     cur['continue']();
                 };

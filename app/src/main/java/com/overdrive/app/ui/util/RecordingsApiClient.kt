@@ -44,8 +44,30 @@ object RecordingsApiClient {
 
     // Lazy so the OkHttpClient isn't built until first use — saves a few
     // ms on cold start when the recordings UI isn't opened.
+    // OPT-08: bypass system proxy (sing-box 8119) for localhost daemon calls and inject
+    // byd_session JWT cookie consistently across all recordings/thumbnail requests.
     private val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .proxy(java.net.Proxy.NO_PROXY)
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val host = req.url.host
+                if (host != "127.0.0.1" && host != "localhost") {
+                    return@addInterceptor chain.proceed(req)
+                }
+                val jwt: String? = try {
+                    DaemonHttpClient.currentJwt()
+                } catch (_: Throwable) {
+                    null
+                }
+                if (jwt.isNullOrEmpty() || req.header("Cookie")?.contains("byd_session=") == true) {
+                    chain.proceed(req)
+                } else {
+                    val existing = req.header("Cookie")
+                    val cookie = if (existing.isNullOrEmpty()) "byd_session=$jwt" else "$existing; byd_session=$jwt"
+                    chain.proceed(req.newBuilder().header("Cookie", cookie).build())
+                }
+            }
             .connectTimeout(2, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(5, TimeUnit.SECONDS)

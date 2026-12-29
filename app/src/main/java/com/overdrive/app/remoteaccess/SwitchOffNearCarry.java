@@ -71,6 +71,17 @@ public final class SwitchOffNearCarry {
         if (stage == Stage.ARMED && departure) finish("departure");
     }
 
+    /**
+     * Read-only check used across a brief unknown-power gap (#2099): whether a
+     * switch-off Near visit is still armed and within its TTL for {@code settingsRevision}.
+     */
+    public boolean isCarriedAt(long observedMs, long settingsRevision) {
+        return stage == Stage.ARMED
+                && revision == settingsRevision
+                && observedMs >= edgeMs
+                && observedMs - edgeMs <= CARRY_TTL_MS;
+    }
+
     /** Comma-separated transitions of the latest reading, empty when nothing is worth logging. */
     public String takeTransitions() {
         String value = transitions.toString();

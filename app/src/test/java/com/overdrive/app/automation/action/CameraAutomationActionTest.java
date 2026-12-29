@@ -48,6 +48,31 @@ public class CameraAutomationActionTest {
     }
 
     @Test
+    public void di5KeepAliveActionSwitchesTheParkedSetting() throws Exception {
+        JSONObject action = actionSchema(new Actions(), "di5ParkedKeepAlive");
+
+        assertOptionIds(variable(action, "state"), "false", "true");
+        assertEquals(AutomationCategories.SURVEILLANCE,
+                AutomationCategories.forId("di5ParkedKeepAlive"));
+    }
+
+    @Test
+    public void di5KeepAliveAutomationCannotEnableWhileCarIsOff() throws Exception {
+        java.nio.file.Path root = java.nio.file.Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize();
+        java.nio.file.Path handlerPath = root.resolve("app/src/main/java/com/overdrive/app/server/SurveillanceApiHandler.java");
+        if (!java.nio.file.Files.isRegularFile(handlerPath)) {
+            handlerPath = root.resolve("src/main/java/com/overdrive/app/server/SurveillanceApiHandler.java");
+        }
+        String handler = new String(java.nio.file.Files.readAllBytes(handlerPath), java.nio.charset.StandardCharsets.UTF_8);
+        int refuse = handler.indexOf("if (parkedKeepAlive && configJson.optBoolean(\"applyCurrentAccState\", false)");
+        int carOff = handler.indexOf("!com.overdrive.app.monitor.AccMonitor.isAccOn()", refuse);
+        int reason = handler.indexOf("errors.surveillance_di5_keep_alive_car_off", carOff);
+        int stop = handler.indexOf("return;", reason);
+        int persist = handler.indexOf("\"Failed to persist di5ParkedKeepAlive=\"");
+        org.junit.Assert.assertTrue(refuse >= 0 && carOff > refuse && reason > carOff && stop > reason && persist > stop);
+    }
+
+    @Test
     public void legacyCameraActionStillAcceptsSavedBlindSpotComposite() throws Exception {
         Action legacy = new Actions().getAction("showCameraView");
         assertNotNull("the legacy action id must remain available", legacy);

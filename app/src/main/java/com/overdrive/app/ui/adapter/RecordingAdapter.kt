@@ -46,18 +46,13 @@ class RecordingAdapter(
     private val onToggleLock: ((RecordingFile) -> Unit)? = null
 ) : ListAdapter<RecordingFile, RecordingAdapter.RecordingViewHolder>(RecordingDiffCallback()) {
     
-    // Cache for thumbnails — size-bounded LRU. The cap is set in BYTES so a
-    // mix of small sidecar JPEGs (~50 KB decoded) and full-res
-    // MediaMetadataRetriever frames (~1 MB on a 1080p clip) coexist without
-    // unbounded growth as the user scrolls through hundreds of recordings.
-    // 8 MB ≈ 100 sidecar thumbs OR ~16 full-res frames, comfortable for a 4 GB
-    // RAM head unit.
-    private val thumbnailCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-    }
+    private val thumbnailCache: LruCache<String, Bitmap> = sharedThumbnailCache
     private val thumbnailLock = Any()
     private var disposed = false
-    private val thumbnailScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // OPT-08: cap concurrent thumbnail decoding/network fetches to 2 so scrolling never
+    // starves the hardware video decoder or eMMC I/O on old head units.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val thumbnailScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(2))
     
     // Multi-select state
     var selectMode = false
@@ -492,14 +487,14 @@ class RecordingAdapter(
             ivThumbnail.setImageResource(R.color.surface_variant)
 
             thumbnailJob = thumbnailScope.launch {
-                // Prefer the hero JPEG written by ThumbnailBuffer next to the MP4.
-                // Falls back to MediaMetadataRetriever for legacy clips with no
-                // sidecar.
+                // OPT-08: Prefer hero JPEG sidecar, then daemon /thumb/ endpoint (reuses daemon
+                // disk cache & avoids competing MediaMetadataRetriever decoder instances in app
+                // process), falling back to local MediaMetadataRetriever only when needed.
                 val thumbnail = recording.heroThumbnailFile?.let { decodeJpeg(it) }
+                    ?: recording.thumbnailUrl?.let { decodeRemoteThumbnail(it) }
                     ?: recording.file.takeIf { it.canRead() }?.let {
                         extractThumbnail(it.absolutePath)
                     }
-                    ?: recording.thumbnailUrl?.let { decodeRemoteThumbnail(it) }
                     ?: return@launch
                 val accepted = synchronized(thumbnailLock) {
                     if (disposed || !isActive) {
@@ -510,7 +505,6 @@ class RecordingAdapter(
                     }
                 }
                 if (!accepted) {
-                    thumbnail.recycle()
                     return@launch
                 }
 
@@ -545,6 +539,7 @@ class RecordingAdapter(
             BitmapFactory.decodeFile(path, bounds)
             val options = BitmapFactory.Options().apply {
                 inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight)
+                inPreferredConfig = Bitmap.Config.RGB_565
             }
             return BitmapFactory.decodeFile(path, options)
         }
@@ -554,6 +549,7 @@ class RecordingAdapter(
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             val options = BitmapFactory.Options().apply {
                 inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight)
+                inPreferredConfig = Bitmap.Config.RGB_565
             }
             return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         }
@@ -599,7 +595,6 @@ class RecordingAdapter(
         synchronized(thumbnailLock) {
             disposed = true
             thumbnailScope.cancel()
-            thumbnailCache.evictAll()
         }
     }
     
@@ -616,6 +611,17 @@ class RecordingAdapter(
     companion object {
         private const val THUMBNAIL_WIDTH_PX = 480
         private const val THUMBNAIL_HEIGHT_PX = 270
+        // OPT-08: Shared 8 MB RGB_565 LRU across pages; NEVER recycle() in entryRemoved
+        // because visible ImageViews may still reference an evicted bitmap.
+        private val sharedThumbnailCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+            override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+        }
+
+        @JvmStatic
+        fun trimSharedThumbnailCache(maxBytes: Int) {
+            if (maxBytes <= 0) sharedThumbnailCache.evictAll()
+            else sharedThumbnailCache.trimToSize(maxBytes)
+        }
     }
 }
 

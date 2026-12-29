@@ -1388,8 +1388,12 @@ BYD.performance = {
         if (this.gpuRecentValues.length < 5) return false;
         
         const values = this.gpuRecentValues;
-        const min = Math.min(...values);
-        const max = Math.max(...values);
+        var min = values[0];
+        var max = values[0];
+        for (var vi = 1; vi < values.length; vi++) {
+            if (values[vi] < min) min = values[vi];
+            if (values[vi] > max) max = values[vi];
+        }
         const range = max - min;
         
         // Oscillation = range of at least 20% between min and max

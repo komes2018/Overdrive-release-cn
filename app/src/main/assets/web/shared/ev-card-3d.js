@@ -465,12 +465,14 @@
         } else {
             (function pollSize() {
                 if (self._disposed) return;
-                var sz = readCanvasSize(self.canvas, 0, 0);
-                if (sz.w !== self._lastW || sz.h !== self._lastH) {
-                    self._lastW = sz.w; self._lastH = sz.h;
-                    self._handleResize();
+                if (!document.hidden) {
+                    var sz = readCanvasSize(self.canvas, 0, 0);
+                    if (sz.w !== self._lastW || sz.h !== self._lastH) {
+                        self._lastW = sz.w; self._lastH = sz.h;
+                        self._handleResize();
+                    }
                 }
-                setTimeout(pollSize, 250);
+                self._pollTimer = setTimeout(pollSize, 500);
             })();
         }
     };
@@ -691,11 +693,24 @@
         var loader = new T.GLTFLoader();
         var draco = new T.DRACOLoader();
         draco.setDecoderPath(VENDOR + 'draco/');
-        draco.setDecoderConfig({ type: 'js' });
+        // OPT-06: prefer WASM when supported and cap worker pool to 1 (was 4 JS workers leaked)
+        var useWasm = typeof WebAssembly === 'object' && typeof WebAssembly.instantiate === 'function';
+        draco.setDecoderConfig({ type: useWasm ? 'wasm' : 'js' });
+        if (typeof draco.setWorkerLimit === 'function') draco.setWorkerLimit(1);
+        if (self._activeDraco) {
+            try { self._activeDraco.dispose(); } catch (e) {}
+        }
+        self._activeDraco = draco;
         loader.setDRACOLoader(draco);
 
+        function releaseDraco() {
+            if (self._activeDraco === draco) self._activeDraco = null;
+            try { draco.dispose(); } catch (e) {}
+        }
+
         loader.load(url, function (gltf) {
-            if (gen !== self._loadGen) return;
+            releaseDraco();
+            if (self._disposed || gen !== self._loadGen) return;
             self._disposeCarModel();
             self.carModel = gltf.scene;
             self.bodyPaintMeshes = [];
@@ -759,6 +774,7 @@
             // schedules its own render so we don't double-schedule.
             self.setColor(self.pendingColor);
         }, undefined, function (err) {
+            releaseDraco();
             if (window.console) console.warn('[ev-card-3d] glb load failed:', url, err);
         });
     };
@@ -784,6 +800,11 @@
     OverdriveEvCard3D.prototype.dispose = function () {
         if (this._disposed) return;
         this._disposed = true;
+        if (this._pollTimer) { clearTimeout(this._pollTimer); this._pollTimer = null; }
+        if (this._activeDraco) {
+            try { this._activeDraco.dispose(); } catch (e) {}
+            this._activeDraco = null;
+        }
         if (this._observer) this._observer.disconnect();
         if (this._resizeObserver) try { this._resizeObserver.disconnect(); } catch (e) {}
         if (this._onResize) window.removeEventListener('resize', this._onResize);

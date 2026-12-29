@@ -2015,8 +2015,12 @@ public class PanoramicCameraGpu {
             // context — not here. AiLaneGl.shutdown() calls
             // GpuDownscaler.releaseDirectResources() to free them on the
             // matching context (see T1-H1 fix).
-            boolean downscalerUp = downscaler.init();
-            if (!downscalerUp) {
+            // OPT-07: Only initialize the private probe thread + shared EGLContext + 2.4 MB
+            // ImageReader when frame-15/50 pixel validation is actually needed. The AI-lane
+            // hot path (readPixelsDirect) runs on AiLaneGl and does not need downscaler.init().
+            boolean needProbeDownscaler = !skipFrameValidation && !USE_DILINK5_QCARCAM_PATH;
+            boolean downscalerUp = needProbeDownscaler && downscaler.init();
+            if (needProbeDownscaler && !downscalerUp) {
                 // Explicit degraded mode: the PRIVATE probe/thumbnail thread
                 // is dead (downscaler self-released — thread joined, reader
                 // closed, no EGL state leaked). Core recording and the
@@ -6620,6 +6624,14 @@ public class PanoramicCameraGpu {
                             // but this path covers the default camera ID 1 on first boot).
                             probeComplete = true;
                         }
+                        // OPT-07: Probe succeeded; release private probe thread/EGL/ImageReader
+                        // off the camera GL thread (AI direct path on AiLaneGl is unaffected).
+                        final com.overdrive.app.surveillance.GpuDownscaler dsToFree = downscaler;
+                        if (dsToFree != null && dsToFree.isInitialized()) {
+                            Thread cleanup = new Thread(dsToFree::release, "DownscalerProbeRelease");
+                            cleanup.setDaemon(true);
+                            cleanup.start();
+                        }
                     } else if (autoProbeCameras) {
                         // Advance to next combination in the matrix
                         advanceProbeToNext(currentId);
@@ -6677,6 +6689,13 @@ public class PanoramicCameraGpu {
                         int currentId = cameraIdOverride >= 0 ? cameraIdOverride : PHYSICAL_CAMERA_ID;
                         logger.info("Frame 50 recheck: camera ID " + currentId + " confirmed working");
                         probeComplete = true;
+                        // OPT-07: Probe confirmed; release private probe thread/EGL/ImageReader off-thread.
+                        final com.overdrive.app.surveillance.GpuDownscaler dsToFree = downscaler;
+                        if (dsToFree != null && dsToFree.isInitialized()) {
+                            Thread cleanup = new Thread(dsToFree::release, "DownscalerProbeRelease");
+                            cleanup.setDaemon(true);
+                            cleanup.start();
+                        }
                         try {
                             org.json.JSONObject existingCam = com.overdrive.app.config.UnifiedConfigManager
                                 .loadConfig().optJSONObject("camera");
@@ -7889,6 +7908,11 @@ public class PanoramicCameraGpu {
         // guard). Re-enabling validation here is what lets the recovered id be
         // confirmed and written back on configs that skip validation.
         skipFrameValidation = false;
+        // OPT-07: lazily init downscaler if skipped on saved-config startup so dead-slot
+        // pixel validation at frame 15/50 can confirm and persist the recovered slot.
+        if (downscaler != null && !downscaler.isInitialized() && !USE_DILINK5_QCARCAM_PATH) {
+            downscaler.init();
+        }
 
         restartCameraAfterError();
     }

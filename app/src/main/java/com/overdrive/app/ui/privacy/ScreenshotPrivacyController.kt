@@ -1,7 +1,6 @@
 package com.overdrive.app.ui.privacy
 
 import android.app.Activity
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -10,17 +9,21 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.TextView
 import com.overdrive.app.config.UnifiedConfigManager
 import kotlin.math.max
 
 /**
- * Draws a non-interactive, fuzzy privacy layer above sensitive native views.
+ * Draws a non-interactive privacy layer above sensitive native views.
  *
  * The source views keep their real values and remain interactive. Only the
  * pixels presented on screen (and therefore in screenshots) are obscured.
  * Matching is deliberately centralised so newly-added URL, location, QR,
  * recording-thumbnail, or camera-preview views inherit the same behaviour.
+ *
+ * OPT-02: The overlay is completely detached when disabled and uses hardware-accelerated
+ * drawing (no LAYER_TYPE_SOFTWARE / BlurMaskFilter) so it allocates zero idle bitmap RAM.
  */
 class ScreenshotPrivacyController(private val activity: Activity) {
     private val contentRoot: ViewGroup by lazy {
@@ -32,18 +35,27 @@ class ScreenshotPrivacyController(private val activity: Activity) {
     fun start() {
         if (started) return
         started = true
-        contentRoot.addView(
-            overlay,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
         setEnabled(UnifiedConfigManager.isScreenshotPrivacyModeEnabled())
     }
 
     fun setEnabled(enabled: Boolean) {
-        overlay.setPrivacyEnabled(enabled)
+        if (enabled) {
+            if (overlay.parent == null) {
+                contentRoot.addView(
+                    overlay,
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+            overlay.setPrivacyEnabled(true)
+        } else {
+            overlay.setPrivacyEnabled(false)
+            if (overlay.parent === contentRoot) {
+                contentRoot.removeView(overlay)
+            }
+        }
     }
 
     fun stop() {
@@ -55,14 +67,17 @@ class ScreenshotPrivacyController(private val activity: Activity) {
 
     private inner class PrivacyOverlayView(activity: Activity) : View(activity) {
         private val density = resources.displayMetrics.density
-        private val scanIntervalMs = 350L
+        private val minScanIntervalMs = 250L
+        private val periodicScanIntervalMs = 1_000L
         private val maskRects = ArrayList<RectF>()
+        private val clipPath = Path()
         private var privacyEnabled = false
+        private var layoutListenerAttached = false
+        private var lastScanElapsedMs = 0L
 
         private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(235, 24, 30, 36)
+            color = Color.argb(220, 20, 26, 32)
             style = Paint.Style.FILL
-            maskFilter = BlurMaskFilter(10f * density, BlurMaskFilter.Blur.NORMAL)
         }
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(30, 36, 43)
@@ -78,7 +93,20 @@ class ScreenshotPrivacyController(private val activity: Activity) {
             override fun run() {
                 if (!privacyEnabled || !isAttachedToWindow) return
                 refreshRects()
-                postDelayed(this, scanIntervalMs)
+                postDelayed(this, periodicScanIntervalMs)
+            }
+        }
+
+        private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+            if (!privacyEnabled || !isAttachedToWindow) return@OnGlobalLayoutListener
+            val now = android.os.SystemClock.elapsedRealtime()
+            val since = now - lastScanElapsedMs
+            removeCallbacks(scan)
+            if (since >= minScanIntervalMs) {
+                refreshRects()
+                postDelayed(scan, periodicScanIntervalMs)
+            } else {
+                postDelayed(scan, minScanIntervalMs - since)
             }
         }
 
@@ -86,7 +114,7 @@ class ScreenshotPrivacyController(private val activity: Activity) {
             isClickable = false
             isFocusable = false
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            setLayerType(LAYER_TYPE_SOFTWARE, null)
+            visibility = GONE
         }
 
         fun setPrivacyEnabled(enabled: Boolean) {
@@ -99,16 +127,38 @@ class ScreenshotPrivacyController(private val activity: Activity) {
             visibility = if (enabled) VISIBLE else GONE
             if (enabled) {
                 bringToFront()
+                attachLayoutListener()
+                lastScanElapsedMs = 0L
                 refreshRects()
-                postDelayed(scan, scanIntervalMs)
+                postDelayed(scan, periodicScanIntervalMs)
             } else {
+                detachLayoutListener()
                 maskRects.clear()
                 invalidate()
             }
         }
 
+        private fun attachLayoutListener() {
+            if (layoutListenerAttached) return
+            val vto = contentRoot.viewTreeObserver
+            if (vto.isAlive) {
+                vto.addOnGlobalLayoutListener(layoutListener)
+                layoutListenerAttached = true
+            }
+        }
+
+        private fun detachLayoutListener() {
+            if (!layoutListenerAttached) return
+            val vto = contentRoot.viewTreeObserver
+            if (vto.isAlive) {
+                vto.removeOnGlobalLayoutListener(layoutListener)
+            }
+            layoutListenerAttached = false
+        }
+
         override fun onDetachedFromWindow() {
             removeCallbacks(scan)
+            detachLayoutListener()
             super.onDetachedFromWindow()
         }
 
@@ -117,13 +167,21 @@ class ScreenshotPrivacyController(private val activity: Activity) {
             if (!privacyEnabled) return
             val radius = 9f * density
             val stripeStep = 9f * density
+            val edgeOutset = 2f * density
             for (rect in maskRects) {
-                canvas.drawRoundRect(rect, radius, radius, edgePaint)
+                canvas.drawRoundRect(
+                    rect.left - edgeOutset,
+                    rect.top - edgeOutset,
+                    rect.right + edgeOutset,
+                    rect.bottom + edgeOutset,
+                    radius + edgeOutset,
+                    radius + edgeOutset,
+                    edgePaint
+                )
                 canvas.drawRoundRect(rect, radius, radius, fillPaint)
                 val checkpoint = canvas.save()
-                val clipPath = Path().apply {
-                    addRoundRect(rect, radius, radius, Path.Direction.CW)
-                }
+                clipPath.reset()
+                clipPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
                 canvas.clipPath(clipPath)
                 var x = rect.left - rect.height()
                 while (x < rect.right) {
@@ -136,6 +194,7 @@ class ScreenshotPrivacyController(private val activity: Activity) {
 
         private fun refreshRects() {
             if (width <= 0 || height <= 0) return
+            lastScanElapsedMs = android.os.SystemClock.elapsedRealtime()
             val rootOnScreen = IntArray(2)
             getLocationOnScreen(rootOnScreen)
             val found = ArrayList<RectF>()

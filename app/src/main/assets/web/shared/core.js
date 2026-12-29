@@ -5,6 +5,19 @@
 
 window.BYD = window.BYD || {};
 
+// OPT-05: Chrome 58–62 polyfill for Promise.prototype.finally
+if (typeof Promise !== 'undefined' && typeof Promise.prototype.finally !== 'function') {
+    Promise.prototype.finally = function (cb) {
+        if (typeof cb !== 'function') return this.then(cb, cb);
+        var P = (this && this.constructor && typeof this.constructor.resolve === 'function')
+            ? this.constructor : Promise;
+        return this.then(
+            function (val) { return P.resolve(cb()).then(function () { return val; }); },
+            function (err) { return P.resolve(cb()).then(function () { throw err; }); }
+        );
+    };
+}
+
 /**
  * i18n runtime — ES5-compatible (Chrome 58 / Android 7.1 head-unit).
  *
@@ -137,6 +150,12 @@ BYD.i18n = (function () {
         return matchSupported(navigator.language) || DEFAULT_LANG;
     }
 
+    // Complete catalogs guaranteed by scripts/i18n_check.py (missing=0). Skip startup
+    // en.json double-parse on these locales; incomplete locales (e.g. zh-TW) load en.json
+    // in parallel via Promise.all so imperative <option> labels never render raw keys (OPT-05).
+    var COMPLETE_CATALOGS = { 'en': true, 'zh-CN': true };
+    var enLazyLoading = false;
+
     function getStored() {
         try { return localStorage.getItem(STORAGE_KEY); } catch (e) { return null; }
     }
@@ -209,11 +228,25 @@ BYD.i18n = (function () {
             //   - key   : catalog loaded, key missing in BOTH active and
             //             en catalogs → dev-visible miss indicator.
             if (!state.loaded) return null;
-            if (state.lang !== 'en' && state.enCatalog) {
-                var enVal = lookup(state.enCatalog, key);
-                if (enVal != null) {
-                    if (typeof enVal === 'object' && enVal.other) enVal = enVal.other;
-                    return interpolate(enVal, vars);
+            if (state.lang !== 'en') {
+                if (state.enCatalog) {
+                    var enVal = lookup(state.enCatalog, key);
+                    if (enVal != null) {
+                        if (typeof enVal === 'object' && enVal.other) enVal = enVal.other;
+                        return interpolate(enVal, vars);
+                    }
+                } else if (!enLazyLoading) {
+                    enLazyLoading = true;
+                    fetchCatalog('en').then(function (enCat) {
+                        enLazyLoading = false;
+                        if (enCat && typeof enCat === 'object') {
+                            state.enCatalog = enCat;
+                            hydrate(document);
+                            notify();
+                        }
+                    }, function () {
+                        enLazyLoading = false;
+                    });
                 }
             }
             return key;
@@ -274,13 +307,13 @@ BYD.i18n = (function () {
                 for (var c = 0; c < n.childNodes.length; c++) {
                     var child = n.childNodes[c];
                     if (child.nodeType === 3 && child.nodeValue.replace(/\s/g, '').length > 0) {
-                        child.nodeValue = translated;
+                        if (child.nodeValue !== translated) child.nodeValue = translated;
                         replaced = true;
                         break;
                     }
                 }
                 if (!replaced) n.appendChild(document.createTextNode(translated));
-            } else {
+            } else if (n.textContent !== translated) {
                 n.textContent = translated;
             }
         }
@@ -291,10 +324,12 @@ BYD.i18n = (function () {
             for (var s = 0; s < spec.length; s++) {
                 var pair = spec[s].split(':');
                 if (pair.length === 2) {
+                    var attrName = pair[0].trim();
                     var translatedAttr = t(pair[1].trim());
                     if (translatedAttr != null
-                            && translatedAttr !== pair[1].trim()) {
-                        an.setAttribute(pair[0].trim(), translatedAttr);
+                            && translatedAttr !== pair[1].trim()
+                            && an.getAttribute(attrName) !== translatedAttr) {
+                        an.setAttribute(attrName, translatedAttr);
                     }
                 }
             }
@@ -377,26 +412,22 @@ BYD.i18n = (function () {
                 }); } catch (e) {}
             }
         }
-        return fetchCatalog(resolved).then(function (cat) {
+        var needEn = !COMPLETE_CATALOGS[resolved] && state.enCatalog == null;
+        var fetches = needEn
+            ? Promise.all([
+                fetchCatalog(resolved),
+                fetchCatalog('en').catch(function () { return null; })
+            ])
+            : fetchCatalog(resolved).then(function (cat) { return [cat, null]; });
+        return fetches.then(function (pair) {
             // Locale changes can race catalog fetches. Only the latest request
             // may publish a catalog or notify subscribers.
             if (revision !== state.loadRevision || state.lang !== resolved) return;
-            state.catalog = cat || {};
+            state.catalog = pair[0] || {};
+            if (pair[1] != null) state.enCatalog = pair[1];
             state.loaded = true;
-            // AWAIT the en fallback before hydrate/notify, for the same reason
-            // init() does: an onChange subscriber re-renders imperative text
-            // (dropdown <option>s) that no later hydrate() can repair, so the
-            // fallback has to be in place BEFORE we wake them.
-            var fallbackReady = (resolved !== 'en' && state.enCatalog == null)
-                ? fetchCatalog('en').then(function (enCat) {
-                      state.enCatalog = enCat || {};
-                  }).catch(function () { /* best-effort */ })
-                : Promise.resolve();
-            return fallbackReady.then(function () {
-                if (revision !== state.loadRevision || state.lang !== resolved) return;
-                hydrate(document);
-                notify();
-            });
+            hydrate(document);
+            notify();
         });
     }
 
@@ -462,50 +493,41 @@ BYD.i18n = (function () {
         var initialLang = resolveLang(picked);
         state.lang = initialLang;
         var revision = ++state.loadRevision;
-        state.loadingPromise = fetchCatalog(initialLang).then(function (cat) {
+        var needEn = !COMPLETE_CATALOGS[initialLang] && state.enCatalog == null;
+        var initialFetches = needEn
+            ? Promise.all([
+                fetchCatalog(initialLang),
+                fetchCatalog('en').catch(function () { return null; })
+            ])
+            : fetchCatalog(initialLang).then(function (cat) { return [cat, null]; });
+        state.loadingPromise = initialFetches.then(function (pair) {
+            var cat = pair[0];
             if (revision !== state.loadRevision || state.lang !== initialLang) return cat;
             state.catalog = cat || {};
+            if (pair[1] != null) state.enCatalog = pair[1];
             state.loaded = true;
-            // Load en as a side-channel fallback when the active locale is non-en.
-            // AWAITED, not fire-and-forget: callers gate their whole UI build on
-            // init() (see key-mapping.html / automations.html), and dropdown
-            // <option> text is written imperatively via textContent — it carries no
-            // [data-i18n] attribute, so the later hydrate() cannot repair it. If a
-            // page built its selects before enCatalog landed, every key missing from
-            // the active locale rendered as the RAW KEY forever ("keymap.act_bsd").
-            // That is not hypothetical: web/i18n/ar.json has no keymap or automation
-            // section at all (all 188 keymap options), and nb.json is missing 77.
-            // Waiting costs one parallel fetch of an already-cached asset.
-            var fallbackReady = (initialLang !== 'en' && state.enCatalog == null)
-                ? fetchCatalog('en').then(function (enCat) {
-                      state.enCatalog = enCat || {};
-                  }).catch(function () { /* best-effort — active catalog still usable */ })
-                : Promise.resolve();
-            return fallbackReady.then(function () {
-                if (revision !== state.loadRevision || state.lang !== initialLang) return cat;
-                hydrate(document);
-                notify();
-                // External mode: pull the server-stored web locale to handle
-                // the tunnel-URL-rotation case (localStorage on the new
-                // origin is empty, but the server remembers the last pick).
-                // Skipped in-app — the AndroidBridge sync read above is
-                // already authoritative. Stays fire-and-forget: it only
-                // CORRECTS an already-rendered page, so gating init() on it
-                // would delay first paint for every tunnel user.
-                if (!inAppWebView()) {
-                    fetchServerWebLocale().then(function (serverLang) {
-                        if (!serverLang) return;
-                        var resolved = resolveLang(serverLang);
-                        if (resolved && resolved !== state.lang) {
-                            // setLang() mirrors into localStorage, refetches,
-                            // and race-guards publication. Skip persistence
-                            // because this value was just read from the server.
-                            setLang(resolved, { persist: false });
-                        }
-                    });
-                }
-                return cat;
-            });
+            hydrate(document);
+            notify();
+            // External mode: pull the server-stored web locale to handle
+            // the tunnel-URL-rotation case (localStorage on the new
+            // origin is empty, but the server remembers the last pick).
+            // Skipped in-app — the AndroidBridge sync read above is
+            // already authoritative. Stays fire-and-forget: it only
+            // CORRECTS an already-rendered page, so gating init() on it
+            // would delay first paint for every tunnel user.
+            if (!inAppWebView()) {
+                fetchServerWebLocale().then(function (serverLang) {
+                    if (!serverLang) return;
+                    var resolved = resolveLang(serverLang);
+                    if (resolved && resolved !== state.lang) {
+                        // setLang() mirrors into localStorage, refetches,
+                        // and race-guards publication. Skip persistence
+                        // because this value was just read from the server.
+                        setLang(resolved, { persist: false });
+                    }
+                });
+            }
+            return cat;
         });
         return state.loadingPromise;
     }

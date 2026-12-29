@@ -239,11 +239,11 @@ public class NetworkMonitor {
             // Check wlan0 for WiFi
             String wlanIp = addresses.get("wlan0");
             if (wlanIp != null && !wlanIp.isEmpty()) {
-                networkType = "wifi";
-                ipAddress = wlanIp;
                 String ssid = shellGetWifiSsid();
-                wifiSsid = (ssid != null && !ssid.isEmpty()) ? ssid : "WiFi";
                 shellGetWifiSignal();
+                wifiSsid = (ssid != null && !ssid.isEmpty()) ? ssid : "WiFi";
+                ipAddress = wlanIp;
+                networkType = "wifi";
                 lastUpdateElapsed = SystemClock.elapsedRealtime();
                 return;
             }
@@ -338,6 +338,11 @@ public class NetworkMonitor {
 
     // ==================== STATUS API ====================
 
+    private static final java.util.concurrent.atomic.AtomicBoolean asyncRefreshRunning =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static final long ASYNC_SHELL_MIN_INTERVAL_MS = 30_000L;
+    private static volatile long lastAsyncRefreshDispatchElapsed = -1L;
+
     /** A missing timestamp or an invalid elapsed age cannot represent a fresh cache. */
     static boolean needsNetworkRefresh(long lastElapsed, long nowElapsed) {
         long age = nowElapsed - lastElapsed;
@@ -346,35 +351,69 @@ public class NetworkMonitor {
 
     /**
      * Get network info as JSON for the /status endpoint.
-     * Auto-refreshes if data is older than 10 seconds.
+     * OPT-03: After the initial sample, returns the cached snapshot immediately and triggers a
+     * single-flight background refresh (throttled to 30 s) so HTTP /status workers never stall
+     * on dumpsys wifi / wpa_cli shell forks.
      */
     public static JSONObject getNetworkInfo() {
-        return REFRESH_GATE.read(
-                () -> needsNetworkRefresh(lastUpdateElapsed, SystemClock.elapsedRealtime()),
-                NetworkMonitor::refreshNow, () -> {
-                    JSONObject net = new JSONObject();
-                    long monthlyBytes = getMonthlyMobileDataBytes();
-                    MobileDataQuotaPolicy.Status quota =
-                            MobileDataQuotaMonitor.evaluateAndMaybeAlert(networkType, monthlyBytes);
-
+        long now = SystemClock.elapsedRealtime();
+        if (lastUpdateElapsed < 0L) {
+            return REFRESH_GATE.read(
+                    () -> needsNetworkRefresh(lastUpdateElapsed, SystemClock.elapsedRealtime()),
+                    NetworkMonitor::refreshNow,
+                    NetworkMonitor::buildNetworkInfoJson);
+        }
+        if (needsNetworkRefresh(lastUpdateElapsed, now)) {
+            long sinceDispatch = lastAsyncRefreshDispatchElapsed < 0L
+                    ? Long.MAX_VALUE : (now - lastAsyncRefreshDispatchElapsed);
+            if (sinceDispatch >= ASYNC_SHELL_MIN_INTERVAL_MS
+                    && asyncRefreshRunning.compareAndSet(false, true)) {
+                lastAsyncRefreshDispatchElapsed = now;
+                Thread t = new Thread(() -> {
                     try {
-                        net.put("type", networkType);
-                        net.put("ssid", wifiSsid);
-                        net.put("ip", ipAddress);
-                        net.put("signal", signalPercent);
-                        net.put("monthlyMobileBytes", monthlyBytes);
-                        net.put("monthlyMobileFormatted", formatDataSize(monthlyBytes));
-                        net.put("limitBytes", quota.limitBytes);
-                        net.put("limitGb", quota.monthlyLimitGb);
-                        net.put("unlimited", quota.unlimited);
-                        net.put("alertEnabled", quota.alertEnabled);
-                        net.put("alertThresholdPercent", quota.alertThresholdPercent);
-                        net.put("usedPercent", Math.round(quota.usedPercent * 10.0) / 10.0);
-                        net.put("isWarning", quota.isWarning);
-                        net.put("isExceeded", quota.isExceeded);
-                    } catch (Exception ignored) {}
-                    return net;
-                });
+                        REFRESH_GATE.read(
+                                () -> needsNetworkRefresh(lastUpdateElapsed, SystemClock.elapsedRealtime()),
+                                NetworkMonitor::refreshNow,
+                                () -> Boolean.TRUE);
+                    } catch (Throwable ignored) {
+                    } finally {
+                        asyncRefreshRunning.set(false);
+                    }
+                }, "NetworkMonitorRefresh");
+                t.setDaemon(true);
+                try {
+                    t.start();
+                } catch (Throwable e) {
+                    asyncRefreshRunning.set(false);
+                }
+            }
+        }
+        return buildNetworkInfoJson();
+    }
+
+    private static JSONObject buildNetworkInfoJson() {
+        JSONObject net = new JSONObject();
+        long monthlyBytes = getMonthlyMobileDataBytes();
+        MobileDataQuotaPolicy.Status quota =
+                MobileDataQuotaMonitor.evaluateAndMaybeAlert(networkType, monthlyBytes);
+
+        try {
+            net.put("type", networkType);
+            net.put("ssid", wifiSsid);
+            net.put("ip", ipAddress);
+            net.put("signal", signalPercent);
+            net.put("monthlyMobileBytes", monthlyBytes);
+            net.put("monthlyMobileFormatted", formatDataSize(monthlyBytes));
+            net.put("limitBytes", quota.limitBytes);
+            net.put("limitGb", quota.monthlyLimitGb);
+            net.put("unlimited", quota.unlimited);
+            net.put("alertEnabled", quota.alertEnabled);
+            net.put("alertThresholdPercent", quota.alertThresholdPercent);
+            net.put("usedPercent", Math.round(quota.usedPercent * 10.0) / 10.0);
+            net.put("isWarning", quota.isWarning);
+            net.put("isExceeded", quota.isExceeded);
+        } catch (Exception ignored) {}
+        return net;
     }
 
     /**

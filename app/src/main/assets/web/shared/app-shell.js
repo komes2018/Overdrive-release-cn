@@ -570,7 +570,7 @@
     // The 3D instance fires `onceAfterRender` after the next paint that
     // includes both the GLB and the requested colour, so the captured
     // canvas contents reflect the correct (model, colour) tuple.
-    function scheduleSpriteSnapshot(inst, canvasEl, modelId, color, view) {
+    function scheduleSpriteSnapshot(inst, canvasEl, modelId, color, view, onSaved) {
         if (!inst || !canvasEl || !modelId || !color) return;
         ensureSpriteCacheModule(function (cache) {
             if (!cache) return;
@@ -578,10 +578,19 @@
             if (snapshotsTaken[key]) return;
             snapshotsTaken[key] = true;
             inst.onceAfterRender(function () {
+                if (inst._disposed) { delete snapshotsTaken[key]; return; }
                 cache.snapshot(canvasEl).then(function (blob) {
                     if (!blob) { delete snapshotsTaken[key]; return; }
-                    cache.put(modelId, color, view, canvasEl, blob,
-                              canvasEl.width, canvasEl.height);
+                    var w = canvasEl.width, h = canvasEl.height;
+                    cache.put(modelId, color, view, canvasEl, blob, w, h)
+                        .then(function (saved) {
+                            if (!saved) { delete snapshotsTaken[key]; return; }
+                            if (typeof onSaved === 'function') {
+                                try { onSaved(cache, { blob: blob, w: w, h: h }); } catch (e) {}
+                            }
+                        }, function () {
+                            delete snapshotsTaken[key];
+                        });
                 });
             });
         });
@@ -1073,61 +1082,94 @@
         var view = 'side';
         if (opts && opts.view === 'top') view = 'top';
         else if (opts && opts.view === 'three-quarter') view = 'three-quarter';
+        var cacheOnly = !!(opts && opts.cacheOnly);
         var readyNotified = false;
+        var disposed = false;
+        var waitInterval = null;
+        var currentEntry = null;
+        var instance = null;
 
-        // Surfaces may keep an inexpensive placeholder visible until this
-        // callback fires. A cache hit and the first complete WebGL render
-        // both count as ready; notify at most once for the initial mount.
-        function notifyReady(source) {
-            if (readyNotified) return;
+        function removeAuxEntry(entry) {
+            if (!entry) return;
+            entry._disposed = true;
+            var idx = auxEv3dInstances.indexOf(entry);
+            if (idx >= 0) auxEv3dInstances.splice(idx, 1);
+        }
+
+        function notifyReady(source, targetCanvas) {
+            if (disposed || readyNotified) return;
             readyNotified = true;
             if (opts && typeof opts.onReady === 'function') {
-                try { opts.onReady({ source: source }); } catch (e) {
+                try { opts.onReady({ source: source, canvas: targetCanvas || canvasEl }); } catch (e) {
                     if (window.console) console.warn('[app-shell] vehicle canvas onReady failed:', e);
                 }
             }
         }
 
-        // Sprite-cache fast path. If we have a webp for this
-        // (model, colour, view), paint the canvas in 2D and stop.
-        // CRITICAL: a single HTMLCanvasElement can hold either a 2D
-        // context OR a WebGL context, never both — once getContext('2d')
-        // succeeds, a subsequent getContext('webgl') returns null. So
-        // for aux canvases we have to commit to one path. Sprite path
-        // is the right default for non-interactive surfaces (map
-        // markers, top-down hotspot art); it gives the same perf win
-        // the sidebar already enjoys.
+        function notifyUnavailable() {
+            if (disposed) return;
+            if (opts && typeof opts.onUnavailable === 'function') {
+                try { opts.onUnavailable(); } catch (e) {}
+            }
+        }
+
         function tryCache(cb) {
-            if (!lastEv3dModel || !lastEv3dColor) { cb(false); return; }
+            if (disposed || !lastEv3dModel || !lastEv3dColor) { cb(false); return; }
             tryPaintFromSpriteCache(canvasEl, lastEv3dModel, lastEv3dColor, view, cb);
         }
 
-        var instance = null;
+        // OPT-06: After snapping a static aux WebGL canvas into the 2D sprite cache,
+        // swap to a lightweight 2D canvas and immediately dispose the 35-40 MB WebGL context.
+        function downgradeLiveToSprite(cache, spriteEntry) {
+            if (disposed || !instance || !canvasEl || !canvasEl.parentNode) return;
+            var oldInst = instance;
+            instance = null;
+            removeAuxEntry(oldInst);
+            try { oldInst.dispose(); } catch (e) {}
+            var fresh = canvasEl.cloneNode(false);
+            canvasEl.parentNode.replaceChild(fresh, canvasEl);
+            canvasEl = fresh;
+            var snappedModel = lastEv3dModel;
+            var snappedColor = lastEv3dColor;
+            currentEntry = makeSpriteOnlyAux();
+            cache.paintInto(canvasEl, spriteEntry).then(function () {
+                if (disposed) return;
+                if (lastEv3dModel !== snappedModel || lastEv3dColor !== snappedColor) {
+                    if (currentEntry && typeof currentEntry.setColor === 'function' && lastEv3dColor) {
+                        currentEntry.setColor(lastEv3dColor);
+                    }
+                    if (currentEntry && typeof currentEntry.setModel === 'function' && lastEv3dModel) {
+                        currentEntry.setModel(lastEv3dModel);
+                    }
+                }
+            });
+        }
+
         function instantiate() {
+            if (disposed) return null;
             if (instance) return instance;
             if (typeof window.OverdriveEvCard3D !== 'function') return null;
             try {
                 instance = new window.OverdriveEvCard3D(canvasEl, opts || {});
+                currentEntry = instance;
                 auxEv3dInstances.push(instance);
                 if (lastEv3dColor) instance.setColor(lastEv3dColor);
                 if (lastEv3dModel) instance.setModel(lastEv3dModel);
                 if (lastEv3dModel && lastEv3dColor) {
-                    instance.onceAfterRender(function () { notifyReady('render'); });
+                    instance.onceAfterRender(function () { notifyReady('render', canvasEl); });
                     scheduleSpriteSnapshot(instance, canvasEl,
-                                           lastEv3dModel, lastEv3dColor, view);
+                                           lastEv3dModel, lastEv3dColor, view,
+                                           function (cache, entry) {
+                                               downgradeLiveToSprite(cache, entry);
+                                           });
                 }
             } catch (e) {
                 if (window.console) console.warn('[app-shell] aux ev-card-3d init failed:', e);
+                notifyUnavailable();
             }
             return instance;
         }
 
-        // Track this canvas in auxEv3dInstances even when we satisfy it
-        // from the sprite cache, so a later setEvCardAppearance can
-        // re-paint it on user selection change. We use a lightweight
-        // pseudo-instance — not a real OverdriveEvCard3D — exposing the
-        // minimum the iteration loop needs (canvas, view, _disposed,
-        // setModel/setColor that re-attempt the cache).
         function makeSpriteOnlyAux() {
             var aux = {
                 canvas: canvasEl,
@@ -1135,15 +1177,15 @@
                 _disposed: false,
                 _spriteOnly: true,
                 setModel: function (m) {
-                    if (!m || !lastEv3dColor) return;
+                    if (disposed || !m || !lastEv3dColor) return;
                     tryPaintFromSpriteCache(canvasEl, m, lastEv3dColor, view, function (hit) {
-                        if (!hit) upgradeToLive(aux);
+                        if (!hit && !disposed) upgradeToLive(aux);
                     });
                 },
                 setColor: function (c) {
-                    if (!c || !lastEv3dModel) return;
+                    if (disposed || !c || !lastEv3dModel) return;
                     tryPaintFromSpriteCache(canvasEl, lastEv3dModel, c, view, function (hit) {
-                        if (!hit) upgradeToLive(aux);
+                        if (!hit && !disposed) upgradeToLive(aux);
                     });
                 }
             };
@@ -1151,36 +1193,26 @@
             return aux;
         }
 
-        // Sprite-only auxes upgrade to a real WebGL instance the first
-        // time the user selects a (model, colour) we don't have a
-        // sprite for — at that point we can't paint anything from the
-        // cache, so we have to render live. Splice the sprite-only
-        // entry out before mounting (it shares the canvas, and the
-        // WebGL context will own it from now on).
         function upgradeToLive(spriteAux) {
-            spriteAux._disposed = true;
-            // Reset the canvas: dropping its parent and reinserting
-            // gives us a fresh element. Cheap if simply replaceChildren
-            // — but we can't replace the canvas itself without breaking
-            // existing references in the page (Leaflet marker, hotspot
-            // overlay). Instead clear the 2D context and let three.js
-            // attach. WebGL will refuse if a 2D context exists, so we
-            // null out the canvas's getContext result by reassigning
-            // width — this DOES NOT release the 2D context. The only
-            // safe way is to swap the <canvas> for a fresh one.
+            removeAuxEntry(spriteAux);
+            if (disposed) return;
             var fresh = canvasEl.cloneNode(false);
             if (canvasEl.parentNode) canvasEl.parentNode.replaceChild(fresh, canvasEl);
             canvasEl = fresh;
             instantiate();
         }
 
-        // Wait for vehicle selection, then try the cache before loading
-        // the renderer. This makes warm navigations a sprite-only path.
         function mountResolvedSelection() {
+            if (disposed) return;
             tryCache(function (hit) {
+                if (disposed) return;
                 if (hit) {
-                    makeSpriteOnlyAux();
-                    notifyReady('cache');
+                    currentEntry = makeSpriteOnlyAux();
+                    notifyReady('cache', canvasEl);
+                    return;
+                }
+                if (cacheOnly) {
+                    notifyUnavailable();
                     return;
                 }
                 ensureEv3d();
@@ -1188,16 +1220,22 @@
                     instantiate();
                     return;
                 }
-                // Vendor still in flight — poll for the global the same way
-                // ensureEv3d() does for its own canvas.
                 var tries = 0;
-                var iv = setInterval(function () {
+                waitInterval = setInterval(function () {
+                    if (disposed) {
+                        clearInterval(waitInterval);
+                        waitInterval = null;
+                        return;
+                    }
                     tries++;
                     if (typeof window.OverdriveEvCard3D === 'function') {
-                        clearInterval(iv);
+                        clearInterval(waitInterval);
+                        waitInterval = null;
                         instantiate();
                     } else if (tries > 80) {
-                        clearInterval(iv);
+                        clearInterval(waitInterval);
+                        waitInterval = null;
+                        notifyUnavailable();
                     }
                 }, 100);
             });
@@ -1209,7 +1247,30 @@
             vehicleSelectionWaiters.push(mountResolvedSelection);
         }
 
-        return null;
+        // OPT-06: Return a real disposable handle so callers (trips, remote-access)
+        // actually release WebGL contexts, timers, and auxEv3dInstances entries.
+        return {
+            dispose: function () {
+                if (disposed) return;
+                disposed = true;
+                if (waitInterval) {
+                    clearInterval(waitInterval);
+                    waitInterval = null;
+                }
+                var wIdx = vehicleSelectionWaiters.indexOf(mountResolvedSelection);
+                if (wIdx >= 0) vehicleSelectionWaiters.splice(wIdx, 1);
+                if (instance) {
+                    var inst = instance;
+                    instance = null;
+                    removeAuxEntry(inst);
+                    try { inst.dispose(); } catch (e) {}
+                }
+                if (currentEntry) {
+                    removeAuxEntry(currentEntry);
+                    currentEntry = null;
+                }
+            }
+        };
     };
 
     // Battery strip driver. The bar lives at the base of the 3D body

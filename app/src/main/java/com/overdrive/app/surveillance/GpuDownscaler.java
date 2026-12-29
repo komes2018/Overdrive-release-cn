@@ -1345,7 +1345,15 @@ public class GpuDownscaler {
      * no-ops. Does NOT eglTerminate — the display is shared with the camera's
      * EGLCore, which owns it.
      */
+    private final Object releaseLock = new Object();
+
     public void release() {
+        synchronized (releaseLock) {
+            releaseLocked();
+        }
+    }
+
+    private void releaseLocked() {
         initialized = false;
 
         final HandlerThread thread = renderThread;
@@ -1453,18 +1461,20 @@ public class GpuDownscaler {
                 } catch (Throwable t) {
                     logger.error("release: process-restart request failed: " + t.getMessage());
                 }
-                if (imageReader != null) {
-                    try { imageReader.close(); } catch (Throwable ignored) {}
-                    imageReader = null;
+                ImageReader r = imageReader;
+                imageReader = null;
+                if (r != null) {
+                    try { r.close(); } catch (Throwable ignored) {}
                 }
                 logger.warn("AsyncGpuDownscaler release INCOMPLETE (process recovery requested)");
                 return;
             }
         }
 
-        if (imageReader != null) {
-            imageReader.close();
-            imageReader = null;
+        ImageReader r = imageReader;
+        imageReader = null;
+        if (r != null) {
+            try { r.close(); } catch (Throwable ignored) {}
         }
 
         logger.info("AsyncGpuDownscaler released");

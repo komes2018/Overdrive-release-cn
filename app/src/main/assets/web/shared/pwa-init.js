@@ -203,8 +203,12 @@
         // promise will reject 30s later with no consumer otherwise.
         deadline.catch(function () {});
         function runOnce() {
-            return Promise.race([fn(), deadline]).finally(function () {
+            return Promise.race([fn(), deadline]).then(function (v) {
                 if (timerId) clearTimeout(timerId);
+                return v;
+            }, function (err) {
+                if (timerId) clearTimeout(timerId);
+                throw err;
             });
         }
         var next = _subscribeChain.then(runOnce, runOnce);

@@ -94,6 +94,8 @@ BYD.surveillance = {
         // whose data module sleeps after ACC OFF. Hydrated from /api/surveillance/config
         // and persisted immediately on toggle (no Apply).
         mobileDataKeepAlive: false,
+        parkedWifiRejoin: false,
+        parkedWifiRejoinAvailable: false,
         // DiLink 5 only: opt-in BYD-cloud realtime heartbeat while parked.
         // Capability/readiness arrive with /api/surveillance/config so the
         // row can stay hidden on other generations and disabled until the
@@ -416,7 +418,7 @@ BYD.surveillance = {
 
                     // Apply server config atomically (no await between here and
                     // updateUI, so the three stay consistent).
-                    this.config = { ...this.config, ...data.config };
+                    this.config = Object.assign({}, this.config, data.config);
                     // Use server-provided distance/sensitivity if available
                     if (!data.config.distance) {
                         this.config.distance = this.sizeToDistance(this.config.minObjectSize || 0.08);
@@ -1394,7 +1396,7 @@ BYD.surveillance = {
             const data = await resp.json();
             if (data.success && data.config) {
                 loaded = true;
-                this.config = { ...this.config, ...data.config };
+                this.config = Object.assign({}, this.config, data.config);
                 // Use server-provided distance/sensitivity if available, otherwise calculate from minObjectSize
                 if (!data.config.distance) {
                     this.config.distance = this.sizeToDistance(this.config.minObjectSize || 0.08);
@@ -2054,7 +2056,7 @@ BYD.surveillance = {
             if (h) { h.style.opacity = inert ? '0.45' : ''; }
         };
         // Post-OFF surveillance controls (all inert when onOnly).
-        ['survEnabled', 'survKeepUsbPower', 'survMobileDataKeepAlive', 'survDi5CloudKeepAlive', 'survDi5ParkedKeepAlive', 'survByd100fParkedSentry', 'survLowPowerMode', 'lowSocCutoffSlider', 'low12vEnabled', 'low12vBatteryType', 'low12vCutoffVolts', 'maxParkedKeepAliveHours']
+        ['survEnabled', 'survKeepUsbPower', 'survMobileDataKeepAlive', 'survParkedWifiRejoin', 'survDi5CloudKeepAlive', 'survDi5ParkedKeepAlive', 'survByd100fParkedSentry', 'survLowPowerMode', 'lowSocCutoffSlider', 'low12vEnabled', 'low12vBatteryType', 'low12vCutoffVolts', 'maxParkedKeepAliveHours']
             .forEach(dimRow);
         dimHint('lowSocCutoffHint');
         dimHint('low12vHint');
@@ -2077,7 +2079,7 @@ BYD.surveillance = {
         dimHint('armModeHint');
         dimHint('accOffModeHint');
         // Disable the underlying inputs too (defensive — not touch-only).
-        ['survEnabled', 'survKeepUsbPower', 'survMobileDataKeepAlive', 'survDi5CloudKeepAlive', 'survDi5ParkedKeepAlive', 'survByd100fParkedSentry', 'survLowPowerMode', 'lowSocCutoffSlider']
+        ['survEnabled', 'survKeepUsbPower', 'survMobileDataKeepAlive', 'survParkedWifiRejoin', 'survDi5CloudKeepAlive', 'survDi5ParkedKeepAlive', 'survByd100fParkedSentry', 'survLowPowerMode', 'lowSocCutoffSlider', 'low12vEnabled', 'low12vBatteryType', 'low12vCutoffVolts', 'maxParkedKeepAliveHours']
             .forEach(function (id) {
                 const el = document.getElementById(id);
                 if (el) el.disabled = inert
@@ -2446,6 +2448,44 @@ BYD.surveillance = {
               if (BYD.utils && BYD.utils.toast) {
                   BYD.utils.toast(t('surveillance.mobile_data_keepalive_save_failed',
                       'Could not save mobile-data setting'), 'error');
+              }
+          });
+    },
+
+    /** Look for saved Wi-Fi while parked (#1967). Saved immediately; applies next ACC-OFF. */
+    toggleParkedWifiRejoin() {
+        const el = document.getElementById('survParkedWifiRejoin');
+        if (!el) return;
+        const on = el.checked;
+        const previous = this.config.parkedWifiRejoin === true;
+        const writeVersion = this._nextImmediateWrite('parkedWifiRejoin');
+        const self = this;
+        const t = (k, fb) => (BYD.i18n && BYD.i18n.t ? (BYD.i18n.t(k) || fb) : fb);
+
+        this.config.parkedWifiRejoin = on;
+
+        this._writeJson('/api/surveillance/config', { parkedWifiRejoin: on })
+          .then(function () {
+              if (self.savedConfig) self.savedConfig.parkedWifiRejoin = on;
+              if (!self._isLatestImmediateWrite('parkedWifiRejoin', writeVersion)) return;
+              self.config.parkedWifiRejoin = on;
+              if (el) el.checked = on;
+              if (BYD.utils && BYD.utils.toast) {
+                  const msg = on
+                      ? t('surveillance.parked_wifi_rejoin_saved_on', 'The car will look for saved Wi-Fi while parked (applies from the next switch-off)')
+                      : t('surveillance.parked_wifi_rejoin_saved_off', 'The car will no longer look for saved Wi-Fi while parked (applies from the next switch-off)');
+                  BYD.utils.toast(msg, 'success');
+              }
+          }).catch(function () {
+              if (!self._isLatestImmediateWrite('parkedWifiRejoin', writeVersion)) return;
+              const persisted = self.savedConfig
+                  && typeof self.savedConfig.parkedWifiRejoin === 'boolean'
+                  ? self.savedConfig.parkedWifiRejoin : previous;
+              self.config.parkedWifiRejoin = persisted;
+              if (el) el.checked = persisted;
+              if (BYD.utils && BYD.utils.toast) {
+                  BYD.utils.toast(t('surveillance.parked_wifi_rejoin_save_failed',
+                      'Could not save the Wi-Fi setting'), 'error');
               }
           });
     },
@@ -3638,6 +3678,12 @@ BYD.surveillance = {
         // Parked cellular keep-alive. Default OFF when absent (opt-in feature).
         const mobileData = document.getElementById('survMobileDataKeepAlive');
         if (mobileData) mobileData.checked = (this.config.mobileDataKeepAlive === true);
+
+        // Parked Wi-Fi rejoin (Android 11+ opt-in, default OFF).
+        const wifiRejoin = document.getElementById('survParkedWifiRejoin');
+        if (wifiRejoin) wifiRejoin.checked = (this.config.parkedWifiRejoin === true);
+        const wifiRejoinRow = document.getElementById('survParkedWifiRejoinRow');
+        if (wifiRejoinRow) wifiRejoinRow.style.display = this.config.parkedWifiRejoinAvailable === true ? '' : 'none';
 
         // Experimental DI5 cloud heartbeat (hidden on other camera modes).
         const di5CloudKeepAlive =

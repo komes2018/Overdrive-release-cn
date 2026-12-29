@@ -425,6 +425,20 @@
                             </div>
                         </div>
 
+                        <!-- Android 11+ opt-in parked Wi-Fi rejoin (#1967); off by default. -->
+                        <div class="setting-row" id="survParkedWifiRejoinRow" style="display:none;">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="surveillance.parked_wifi_rejoin">驻车时自动扫描重连已保存 Wi-Fi</div>
+                                <div class="setting-desc" data-i18n="surveillance.parked_wifi_rejoin_desc">当车辆驻车熄火且 Wi-Fi 开启但未连接时，OverDrive 会定期触发扫描以尝试重连已保存网络（仅 Android 11 及以上支持）。如果您的车型连接 Wi-Fi 后会导致比亚迪 App 或 OverDrive 无法远程解锁，请保持关闭。下次熄火时生效。</div>
+                            </div>
+                            <div class="setting-control">
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="survParkedWifiRejoin" onchange="SurvSettings.toggleParkedWifiRejoin()">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+
                         <!-- DiLink 5 only: opt-in BYD-cloud realtime heartbeat. Hidden
                              on other camera modes; disabled until BYD Cloud is verified.
                              The daemon owns the runtime lifecycle and cancels the

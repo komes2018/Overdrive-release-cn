@@ -234,7 +234,16 @@ TESTS=(
   --tests "com.overdrive.app.launcher.PackageMissingTrackerTest"
   --tests "com.overdrive.app.remoteaccess.BluetoothEncryptedLinkTest"
   --tests "com.overdrive.app.automation.action.BatteryPreheatActionTest"
+  --tests "com.overdrive.app.automation.action.CameraAutomationActionTest"
   --tests "com.overdrive.app.byd.RemoteKeyFlashWakeTest"
+  --tests "com.overdrive.app.launcher.TailscaleNativeBuildContractTest"
+  --tests "com.overdrive.app.surveillance.ClusterMirrorFirmwareGuardTest"
+  --tests "com.overdrive.app.remoteaccess.ProximityPowerPolicyTest"
+  --tests "com.overdrive.app.remoteaccess.DiLink5SwitchOffVisitTest"
+  --tests "com.overdrive.app.remoteaccess.WalkAwayEvidenceTest"
+  --tests "com.overdrive.app.daemon.ParkedBootRelightTest"
+  --tests "com.overdrive.app.network.ParkedWifiRejoinTest"
+  --tests "com.overdrive.app.daemon.ParkedWifiRejoinWiringTest"
 )
 
 if [ "$#" -eq 0 ]; then

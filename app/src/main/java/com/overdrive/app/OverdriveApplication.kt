@@ -24,17 +24,24 @@ class OverdriveApplication : Application() {
     override fun onCreate() {
         super.onCreate()
 
+        val isMainProcess = packageName == android.app.Application.getProcessName()
+
+        // Apply the user-picked locale before any Activity/Fragment is created.
+        LocaleManager.attach(this)
+        applyPersistedLocale()
+
+        // OPT-08: Guard secondary processes (e.g. com.byd.warning hosting
+        // EnergyModeActuatorService) from spawning duplicate services, log cleaners,
+        // keepalive services, and IPC servers.
+        if (!isMainProcess) {
+            return
+        }
+
         try {
             startService(Intent(this, com.overdrive.app.remote.RemoteDevViewBridgeService::class.java))
         } catch (error: Throwable) {
             Log.w("OverdriveApplication", "Remote dev-view bridge unavailable: ${error.message}")
         }
-
-        // Apply the user-picked locale before any Activity/Fragment is created.
-        // Auto-mode (or unset) writes an empty list so AppCompat falls back to
-        // Locale.getDefault() — i.e. the BYD head unit's system language.
-        LocaleManager.attach(this)
-        applyPersistedLocale()
 
         // Initialize LogConfig with app's cache directory for file logging
         LogConfig.init(this)
@@ -68,55 +75,44 @@ class OverdriveApplication : Application() {
         // Non-blocking and a no-op in steady state. If a language pick was
         // saved app-private while daemon IPC was unavailable, replay it once
         // the daemon comes back instead of letting an old server locale win.
-        if (packageName == android.app.Application.getProcessName()) {
-            installCrashLogger()
-            LocaleManager.replayPendingWriteAsync()
-        }
+        installCrashLogger()
+        LocaleManager.replayPendingWriteAsync()
 
         // App-process listener that binds Telenav's OEM AIDL for the daemon's
         // HTTP endpoint (the daemon can't bindService itself). Idempotent.
         com.overdrive.app.telenav.TelenavIpcServer.start(this)
 
-        // Signal relays for the daemon (it cannot read call/Bluetooth state from
-        // UID 2000). Started HERE, on plain process start, and not only from
-        // KeepAliveAccessibilityService.onServiceConnected as before.
-        //
-        // Neither monitor needs accessibility for anything — they want a Context and
-        // nothing more. The a11y service was simply a convenient always-alive host,
-        // and that convenience quietly made them share its failure mode: when AMS
-        // leaves the service stuck in "Binding" (field-observed, recurring on this
-        // firmware), onServiceConnected never runs, so no receiver is registered and
-        // even the 60s re-assert never ticks. Bluetooth automations then see nothing
-        // at all — measured: 11+ minutes with the phone connected the whole time, and
-        // 92s even once the keymap watchdog learned to detect and recover the wedge.
-        //
-        // OverdriveApplication.onCreate runs on EVERY process start, so this brings
-        // the relays up within seconds of power-on regardless of whether the
-        // accessibility service ever binds. Both start() methods are synchronized and
-        // idempotent (they no-op while an instance is registered), so the a11y hook
-        // calling them again later is free, and neither call can throw into onCreate.
-        //
-        // MAIN PROCESS ONLY. onCreate also runs in the isolated `com.byd.warning`
-        // process that hosts EnergyModeActuatorService, and the singletons are
-        // per-process — so without this guard that process registers a second pair of
-        // receivers and a second 60s re-assert timer, doubling the relay POSTs for
-        // values the daemon already has. Same idiom as BydDataCollector.
-        if (packageName == android.app.Application.getProcessName()) {
-            com.overdrive.app.remoteaccess.SharedBluetoothKeepAliveController.resume(this)
-            com.overdrive.app.remoteaccess.KeyFobAccessMonitor.resumeIfEnabled(this)
-            com.overdrive.app.remoteaccess.BluetoothAccessMonitor.resumeIfEnabled(this)
-            // A crash or kill while parked must not leave call audio refused on the next drive.
-            com.overdrive.app.remoteaccess.BluetoothAccessMonitor.restoreParkedPhoneAudioOnStartup(this)
+        com.overdrive.app.remoteaccess.SharedBluetoothKeepAliveController.resume(this)
+        com.overdrive.app.remoteaccess.KeyFobAccessMonitor.resumeIfEnabled(this)
+        com.overdrive.app.remoteaccess.BluetoothAccessMonitor.resumeIfEnabled(this)
+        // A crash or kill while parked must not leave call audio refused on the next drive.
+        com.overdrive.app.remoteaccess.BluetoothAccessMonitor.restoreParkedPhoneAudioOnStartup(this)
+        try {
+            com.overdrive.app.services.CallStateMonitor.start(this)
+        } catch (ignored: Throwable) {
+            // Guard only: the a11y hook calls start() again if it ever binds.
+        }
+        try {
+            com.overdrive.app.services.BluetoothStateMonitor.start(this)
+        } catch (ignored: Throwable) {
+            // Guard only: the a11y hook calls start() again if it ever binds.
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
             try {
-                com.overdrive.app.services.CallStateMonitor.start(this)
-            } catch (ignored: Throwable) {
-                // Guard only: the a11y hook calls start() again if it ever binds.
-            }
+                com.overdrive.app.ui.fragment.WebViewFragment.clearI18nCache()
+            } catch (_: Throwable) {}
             try {
-                com.overdrive.app.services.BluetoothStateMonitor.start(this)
-            } catch (ignored: Throwable) {
-                // Guard only: the a11y hook calls start() again if it ever binds.
-            }
+                // TRIM_MEMORY_UI_HIDDEN (20) > TRIM_MEMORY_RUNNING_CRITICAL (15), so
+                // check explicitly instead of evicting 100% of thumbnails on every backgrounding.
+                val targetBytes = if (level == TRIM_MEMORY_RUNNING_CRITICAL
+                    || level >= TRIM_MEMORY_MODERATE) 0 else 2 * 1024 * 1024
+                com.overdrive.app.ui.adapter.RecordingAdapter.trimSharedThumbnailCache(targetBytes)
+            } catch (_: Throwable) {}
         }
     }
 

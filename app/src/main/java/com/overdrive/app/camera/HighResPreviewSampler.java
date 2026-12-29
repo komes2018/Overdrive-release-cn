@@ -526,6 +526,15 @@ public final class HighResPreviewSampler {
         byte[] run();
     }
 
+    private static final long IDLE_FBO_RELEASE_MS = 90_000L;
+    private final Runnable idleReleaseTask = () -> {
+        if (!glReady) return;
+        if (fbo >= 0 || readBuffer != null) {
+            releaseFbo();
+            logger.info("HighResPreviewSampler: released idle FBO + readback buffers after 90 s");
+        }
+    };
+
     private byte[] runOnSamplerThread(int textureId, GlJob job) {
         if (!glReady) {
             // GL might still be initializing — give it a brief moment.
@@ -542,6 +551,7 @@ public final class HighResPreviewSampler {
         }
         final Object lock = new Object();
         final AtomicReference<byte[]> result = new AtomicReference<>();
+        handler.removeCallbacks(idleReleaseTask);
         handler.post(() -> {
             try {
                 Object activeSourceLock = sourceLock;
@@ -560,6 +570,7 @@ public final class HighResPreviewSampler {
             } catch (Throwable t) {
                 logger.warn("GL job failed: " + t.getMessage());
             } finally {
+                if (glReady) handler.postDelayed(idleReleaseTask, IDLE_FBO_RELEASE_MS);
                 synchronized (lock) { lock.notifyAll(); }
             }
         });
@@ -767,10 +778,12 @@ public final class HighResPreviewSampler {
 
     public void release() {
         if (thread == null || !thread.isAlive()) return;
+        handler.removeCallbacks(idleReleaseTask);
         final Object lock = new Object();
         final boolean[] done = {false};
         handler.post(() -> {
             try {
+                handler.removeCallbacks(idleReleaseTask);
                 releaseFbo();
                 if (mosaicProgram > 0) {
                     try { GLES20.glDeleteProgram(mosaicProgram); } catch (Throwable ignored) {}

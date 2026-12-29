@@ -2502,7 +2502,14 @@ BYD.events = {
         player.oncanplay = null;
         this._hideVideoError();
         player.pause();
-        player.src = '';
+        if (typeof player.removeAttribute === 'function') {
+            player.removeAttribute('src');
+        } else {
+            player.src = '';
+        }
+        if (typeof player.load === 'function') {
+            try { player.load(); } catch (e) {}
+        }
         document.getElementById('videoModal').classList.remove('active');
         // Restore the theme FAB (and any other body-level chrome the
         // .video-modal-open class hides).

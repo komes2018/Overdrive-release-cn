@@ -76,6 +76,8 @@ public class LocationSidecarService extends Service implements LocationListener 
     private volatile boolean isParked = false;
     private static final long PERIODIC_INTERVAL_DRIVING_MS = 1000L;
     private static final long PERIODIC_INTERVAL_PARKED_MS = 300_000L; // 5 min while parked
+    private static final long ACC_RECONCILE_INTERVAL_MS = 30_000L; // OPT-03: 30s instead of 1Hz
+    private long lastAccReconcileElapsedMs = 0L;
     private android.content.BroadcastReceiver accReceiver = null;
 
     // SOTA: Throttling fields to prevent IPC/Disk spam.
@@ -240,9 +242,14 @@ public class LocationSidecarService extends Service implements LocationListener 
             public void run() {
                 sendGpsViaTcp();
 
-                // Periodically verify/reconcile ACC state with daemon to ensure
-                // we never stay stuck in driving GPS mode if boot-time probe was conservative.
-                checkAndReconcileAccState();
+                // OPT-03: throttle daemon ACC reconcile to 30s (was 1Hz) so driving
+                // doesn't storm /status every second.
+                long nowElapsed = android.os.SystemClock.elapsedRealtime();
+                if (lastAccReconcileElapsedMs == 0L
+                        || (nowElapsed - lastAccReconcileElapsedMs) >= ACC_RECONCILE_INTERVAL_MS) {
+                    lastAccReconcileElapsedMs = nowElapsed;
+                    checkAndReconcileAccState();
+                }
 
                 // Poll the provider's last-known fix and process it. Our own 1s
                 // GPS request (requestLocationUpdates GPS_PROVIDER, 1000ms) keeps
@@ -361,26 +368,33 @@ public class LocationSidecarService extends Service implements LocationListener 
     }
 
     private void checkAndReconcileAccState() {
+        java.net.HttpURLConnection conn = null;
         try {
-            java.net.HttpURLConnection conn = com.overdrive.app.util.DaemonHttpClient.open(
+            // OPT-03: use header X-OD-Status-View: overlay (NEVER query param ?view=overlay)
+            // to hit HttpServer's lightweight overlay status view without triggering full
+            // telemetry/network probes.
+            conn = com.overdrive.app.util.DaemonHttpClient.open(
                 "/status", "GET", 1000, 1000);
+            conn.setRequestProperty("X-OD-Status-View", "overlay");
             if (conn.getResponseCode() == 200) {
-                java.io.BufferedReader reader = new java.io.BufferedReader(
-                        new java.io.InputStreamReader(conn.getInputStream()));
-                StringBuilder sb = new StringBuilder();
-                String line;
-                while ((line = reader.readLine()) != null) sb.append(line);
-                reader.close();
-                org.json.JSONObject obj = new org.json.JSONObject(sb.toString());
-                boolean daemonAcc = obj.optBoolean("acc", true);
-                boolean expectedParked = !daemonAcc;
-                if (expectedParked != isParked) {
-                    Log.i(TAG, "Reconciling ACC state from daemon /status: acc=" + daemonAcc + " -> isParked=" + expectedParked);
-                    applyLocationCadence(expectedParked);
+                try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(conn.getInputStream()))) {
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = reader.readLine()) != null) sb.append(line);
+                    org.json.JSONObject obj = new org.json.JSONObject(sb.toString());
+                    boolean daemonAcc = obj.optBoolean("acc", true);
+                    boolean expectedParked = !daemonAcc;
+                    if (expectedParked != isParked) {
+                        Log.i(TAG, "Reconciling ACC state from daemon /status: acc=" + daemonAcc + " -> isParked=" + expectedParked);
+                        applyLocationCadence(expectedParked);
+                    }
                 }
             }
         } catch (Throwable ignored) {
             // Local daemon may be restarting or unreachable; keep current cadence
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 
@@ -676,26 +690,39 @@ public class LocationSidecarService extends Service implements LocationListener 
      * metres) staler than before — well inside the 5 s max-fix-age the geo gate
      * already enforces.
      */
-    private static final long CACHE_WRITE_MIN_INTERVAL_MS = 5_000;
+    private static final long CACHE_WRITE_MIN_INTERVAL_MS = 30_000L;
+    private static final float CACHE_WRITE_MIN_DISTANCE_M = 50.0f;
 
     /** How long the provider callback must be silent before the periodic
      *  getLastKnownLocation fallback re-engages. Under RoadSense's 5s
      *  fix-staleness cutoff so a fallback fix still arrives in time. */
     private static final long CALLBACK_STALE_MS = 3_000;
     private long lastCacheWriteAtMs = 0;
+    private double lastCacheWriteLat = Double.NaN;
+    private double lastCacheWriteLng = Double.NaN;
 
     /**
      * Rate-limited wrapper around {@link #saveToLocalCache()}. Always writes the
-     * first fix (so a cold start seeds the cache immediately) and then at most
-     * once per {@link #CACHE_WRITE_MIN_INTERVAL_MS}. Called only from the
-     * single-threaded location callback, so the timestamp needs no lock.
+     * first fix (so a cold start seeds the cache immediately) and then only when
+     * at least 30 s AND 50 m of displacement have elapsed (OPT-03). onDestroy()
+     * still performs an unconditional final flush.
      */
     private void saveToLocalCacheThrottled(long now) {
-        if (lastCacheWriteAtMs != 0
-                && (now - lastCacheWriteAtMs) < CACHE_WRITE_MIN_INTERVAL_MS) {
-            return;
+        if (lastCacheWriteAtMs != 0) {
+            if ((now - lastCacheWriteAtMs) < CACHE_WRITE_MIN_INTERVAL_MS) {
+                return;
+            }
+            if (!Double.isNaN(lastCacheWriteLat) && !Double.isNaN(lastCacheWriteLng)) {
+                float[] dist = new float[1];
+                Location.distanceBetween(lastCacheWriteLat, lastCacheWriteLng, latitude, longitude, dist);
+                if (dist[0] < CACHE_WRITE_MIN_DISTANCE_M) {
+                    return;
+                }
+            }
         }
         lastCacheWriteAtMs = now;
+        lastCacheWriteLat = latitude;
+        lastCacheWriteLng = longitude;
         saveToLocalCache();
     }
     

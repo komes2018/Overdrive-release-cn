@@ -86,13 +86,11 @@ const BYDAuth = {
     
     // Authenticated fetch wrapper
     // ALWAYS sends Authorization header (doesn't rely on cookies)
-    fetch: async function(url, options = {}) {
-        const headers = {
-            ...options.headers,
-            ...this.getAuthHeaders()
-        };
-        
-        const response = await fetch(url, { ...options, headers });
+    fetch: async function(url, options) {
+        options = options || {};
+        var headers = Object.assign({}, options.headers || {}, this.getAuthHeaders());
+        var fetchOpts = Object.assign({}, options, { headers: headers });
+        const response = await fetch(url, fetchOpts);
         
         // Handle 401 - redirect to login
         if (response.status === 401) {

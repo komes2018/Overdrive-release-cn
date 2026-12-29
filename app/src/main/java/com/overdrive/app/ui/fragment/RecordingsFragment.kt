@@ -282,10 +282,9 @@ class RecordingsFragment : Fragment() {
         updateDateHeader(view)
         renderActiveFilterAffordances(view)
         // Initial render with whatever availablePlaces we have (may be
-        // empty on first mount — refreshCounts() populates the set
-        // asynchronously and re-renders when it lands).
+        // empty on first mount — onResume() invokes refreshCounts() right
+        // after onViewCreated(), avoiding duplicate initial counts fetches).
         renderPlaceChips(view)
-        refreshCounts()
 
         // Back-press: collapse fullscreen first when active. The callback is
         // disabled until the user maximizes, so it adds no overhead in the

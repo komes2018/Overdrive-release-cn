@@ -496,8 +496,10 @@ public final class ClusterMirrorController {
         }
 
         // Decide the capture path with a one-shot probe. If the SurfaceFlinger direct
-        // path yields real pixels, use it (best). Else try the still-poll fallback.
-        if (probeDirectCapture()) {
+        // path yields real pixels, use it (best). Else try the still-poll fallback, also
+        // where China DiLink 4 firmware resets BufferQueue async mode (#2784) so direct
+        // virtual-display mirroring would freeze SurfaceFlinger.
+        if (!ClusterMirrorFirmwareGuard.isDirectMirrorBlocked() && probeDirectCapture()) {
             if (beginDirectMirror()) {
                 mode = MODE_DIRECT;
                 logger.info("mirror DIRECT on stack " + fissionStack + " (" + panelW + "x" + panelH

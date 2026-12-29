@@ -4719,7 +4719,11 @@ const TRIPS = {
         const axisKey = axis.key;
         const tStart = axis.start;
         const tRange = axis.range;
-        const maxSpeed = Math.max(10, ...telemetry.map(s => s.s || 0));
+        var maxSpeed = 10;
+        for (var si = 0; si < telemetry.length; si++) {
+            var sv = telemetry[si].s || 0;
+            if (sv > maxSpeed) maxSpeed = sv;
+        }
 
         // Grid lines
         ctx.strokeStyle = this.colors.grid;
@@ -5050,7 +5054,11 @@ const TRIPS = {
         const filteredLabels = labels.filter(l => buckets[l] > 0);
         if (filteredLabels.length === 0) return;
 
-        const maxCount = Math.max(...filteredLabels.map(l => buckets[l]));
+        var maxCount = 0;
+        for (var bi = 0; bi < filteredLabels.length; bi++) {
+            var bc = buckets[filteredLabels[bi]];
+            if (bc > maxCount) maxCount = bc;
+        }
         const barH = Math.min(22, ch / filteredLabels.length - 4);
 
         filteredLabels.forEach((label, i) => {

@@ -45,6 +45,15 @@ class WebViewFragment : Fragment() {
         const val ARG_PAGE_PATH = "page_path"
         private const val KEY_SAVED_URL = "saved_url"
         private val i18nCatalogCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+        @JvmStatic
+        fun clearI18nCache() {
+            i18nCatalogCache.clear()
+        }
+        // OPT-04: bounded 4-thread pool for asynchronous WebView fetch() write bridge
+        private val bridgeHttpExecutor: java.util.concurrent.ExecutorService =
+            java.util.concurrent.Executors.newFixedThreadPool(4) { r ->
+                Thread(r, "WebViewBridgeHttp").apply { isDaemon = true }
+            }
 
         /** Only the HTTP daemon listening on localhost/127.0.0.1 at CameraDaemon.HTTP_PORT. */
         @JvmStatic
@@ -73,7 +82,37 @@ class WebViewFragment : Fragment() {
 (function() {
     if (!window.AndroidBridge || window._fetchPatched) return;
     window._fetchPatched = true;
+    window.__odBridgeCbs = window.__odBridgeCbs || {};
+    window.__odBridgeSeq = window.__odBridgeSeq || 0;
+    var _bridgePageId = Date.now().toString(36) + '_' + Math.floor(Math.random() * 1000000).toString(36);
+    window.__odBridgeResolve = function(cbId, raw) {
+        var cb = window.__odBridgeCbs && window.__odBridgeCbs[cbId];
+        if (!cb) return;
+        delete window.__odBridgeCbs[cbId];
+        try { cb(raw); } catch(e) { console.error('AndroidBridge callback error:', e); }
+    };
     var _orig = window.fetch;
+    function toBridgeResponse(raw) {
+        var status = 200;
+        var bodyText = raw;
+        try {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && parsed._status !== undefined) {
+                status = Number(parsed._status);
+                if (typeof parsed._body === 'string') {
+                    bodyText = parsed._body;
+                } else {
+                    delete parsed._status;
+                    bodyText = JSON.stringify(parsed);
+                }
+            }
+        } catch(e) {}
+        if (typeof status !== 'number' || isNaN(status) || status < 200 || status > 599) {
+            status = 502;
+        }
+        var responseBody = (status === 204 || status === 205 || status === 304) ? null : bodyText;
+        return new Response(responseBody, { status: status, headers: { 'Content-Type': 'application/json' } });
+    }
     window.fetch = function(input, init) {
         init = init || {};
         var url = (typeof input === 'string') ? input : (input.url || '');
@@ -86,9 +125,7 @@ class WebViewFragment : Fragment() {
 
         var method = (init.method || 'GET').toUpperCase();
 
-        // Only use synchronous AndroidBridge for POST/PUT/DELETE (writes).
         // GET requests go through normal async WebView path (shouldInterceptRequest handles proxy bypass).
-        // This prevents the synchronous bridge from blocking the JS thread during polling/config loads.
         if (method === 'GET') return _orig.call(window, input, init);
         var body = init.body || '';
         var headers = {};
@@ -107,20 +144,28 @@ class WebViewFragment : Fragment() {
 
         return new Promise(function(resolve) {
             try {
-                var raw = AndroidBridge.httpRequest(fullUrl, method, body, JSON.stringify(headers));
-                var status = 200;
-                try {
-                    var parsed = JSON.parse(raw);
-                    if (parsed._status) { status = parsed._status; delete parsed._status; raw = JSON.stringify(parsed); }
-                } catch(e) {}
-                resolve(new Response(raw, { status: status, headers: { 'Content-Type': 'application/json' } }));
+                if (typeof AndroidBridge.httpRequestBridgeAsync === 'function') {
+                    var cbId = 'b_' + _bridgePageId + '_' + (++window.__odBridgeSeq);
+                    window.__odBridgeCbs[cbId] = function(raw) {
+                        try {
+                            resolve(toBridgeResponse(raw));
+                        } catch(e) {
+                            console.error('AndroidBridge response error:', e);
+                            resolve(new Response('{"error":"bridge_error"}', { status: 500 }));
+                        }
+                    };
+                    AndroidBridge.httpRequestBridgeAsync(fullUrl, method, body, JSON.stringify(headers), cbId);
+                } else {
+                    var raw = AndroidBridge.httpRequest(fullUrl, method, body, JSON.stringify(headers));
+                    resolve(toBridgeResponse(raw));
+                }
             } catch(e) {
                 console.error('AndroidBridge error:', e);
                 resolve(new Response('{"error":"bridge_error"}', { status: 500 }));
             }
         });
     };
-    console.log('[OverDrive] fetch() patched to bypass proxy');
+    console.log('[OverDrive] fetch() patched to bypass proxy (async write bridge)');
 })();
 """
         private const val EMBED_CHROME =
@@ -1710,22 +1755,68 @@ class WebViewFragment : Fragment() {
                 val responseBody = stream.bufferedReader(Charsets.UTF_8).readText()
                 stream.close()
 
-                // Wrap response with status code so JS can check it
-                return if (responseBody.startsWith("{") || responseBody.startsWith("[")) {
-                    // JSON response — inject status
-                    if (responseBody.startsWith("{")) {
-                        "{\"_status\":$code," + responseBody.substring(1)
-                    } else {
-                        "{\"_status\":$code,\"data\":$responseBody}"
-                    }
-                } else {
-                    "{\"_status\":$code,\"body\":${org.json.JSONObject.quote(responseBody)}}"
-                }
+                // Wrap response with status code cleanly (OPT-04: no fragile substring(1) concat)
+                val envelope = org.json.JSONObject()
+                envelope.put("_status", code)
+                envelope.put("_body", responseBody)
+                return envelope.toString()
             } catch (e: Exception) {
                 android.util.Log.e("WebViewBridge", "Request failed: $method $urlStr — ${e.message}")
-                return "{\"_status\":0,\"error\":\"${e.message?.replace("\"", "'") ?: "unknown"}\"}"
+                val err = org.json.JSONObject()
+                err.put("_status", 0)
+                err.put("error", e.message ?: "unknown")
+                return err.toString()
             } finally {
                 conn?.disconnect()
+            }
+        }
+
+        /**
+         * OPT-04: Asynchronous write bridge backed by a bounded 4-thread pool so POST/PUT/DELETE
+         * calls never block Chrome 58's JavaScript main thread for 10–60 s.
+         */
+        @android.webkit.JavascriptInterface
+        fun httpRequestBridgeAsync(
+            urlStr: String,
+            method: String,
+            body: String,
+            headers: String,
+            callbackId: String
+        ) {
+            if (!callbackId.matches(Regex("[A-Za-z0-9_-]{1,64}"))) return
+            try {
+                bridgeHttpExecutor.execute {
+                    val raw = httpRequest(urlStr, method, body, headers)
+                    deliverBridgeHttpResponse(callbackId, raw)
+                }
+            } catch (e: Exception) {
+                deliverBridgeHttpResponse(
+                    callbackId,
+                    "{\"_status\":500,\"error\":\"bridge_executor_rejected\"}"
+                )
+            }
+        }
+
+        private fun quoteForJs(value: String): String {
+            // Chrome 58 (< ES2019) rejects raw U+2028 / U+2029 inside JS string literals.
+            return org.json.JSONObject.quote(value)
+                .replace("\u2028", "\\u2028")
+                .replace("\u2029", "\\u2029")
+        }
+
+        private fun deliverBridgeHttpResponse(callbackId: String, raw: String) {
+            val wv = webView ?: return
+            if (!isAdded) return
+            val script = "window.__odBridgeResolve&&window.__odBridgeResolve(" +
+                quoteForJs(callbackId) + "," +
+                quoteForJs(raw) + ");"
+            wv.post {
+                if (!isAdded || webView !== wv) return@post
+                try {
+                    wv.evaluateJavascript(script, null)
+                } catch (_: Throwable) {
+                    // Page was closed while the request was in flight.
+                }
             }
         }
 
@@ -1771,8 +1862,8 @@ class WebViewFragment : Fragment() {
 
         private fun deliverAsyncHttpResponse(callbackId: String, raw: String) {
             val script = "window.GenAI&&GenAI.onNativeResponse(" +
-                org.json.JSONObject.quote(callbackId) + "," +
-                org.json.JSONObject.quote(raw) + ");"
+                quoteForJs(callbackId) + "," +
+                quoteForJs(raw) + ");"
             webView?.post {
                 try {
                     webView?.evaluateJavascript(script, null)
@@ -1792,6 +1883,7 @@ class WebViewFragment : Fragment() {
     // own persistence, so a stale JWT here outlives the in-process cache.
     private var cachedJwtStateVersion: Long = -1
 
+    @Synchronized
     private fun getAuthJwt(): String? {
         // Cache JWT for 5 minutes to avoid spamming auth state saves
         val now = System.currentTimeMillis()
@@ -2161,6 +2253,9 @@ class WebViewFragment : Fragment() {
         pendingAudioPermissionRequest = null
 
         webView?.let { wv ->
+            try {
+                wv.evaluateJavascript("if(window.__odBridgeCbs){window.__odBridgeCbs={};}", null)
+            } catch (_: Throwable) {}
             // Stop any media playback and clear content before destroying
             wv.loadUrl("about:blank")
             wv.stopLoading()

@@ -376,6 +376,20 @@
     public static void checkNotNullExpressionValue(...);
 }
 
+# ==================== Fork Modules & Reflection Safety ====================
+# Keep CN-fork modules that use JNI, reflection, Binder/AIDL, or cross-UID entrypoints
+# so future R8 release/braveheart builds preserve them cleanly.
+-keep class com.overdrive.app.wecom.** { *; }
+-keep class com.overdrive.app.notifications.sinks.WeComSink { *; }
+-keep class com.overdrive.app.launcher.RuntimeBinaryManager { *; }
+-keep class com.overdrive.app.camera.dilink5.** { *; }
+-keep class com.overdrive.app.byd.cloud.** { *; }
+-keep class com.overdrive.app.logging.LogUploader { *; }
+-keep class com.overdrive.app.power.Low12vGuard { *; }
+-keep class com.overdrive.app.power.ParkedVoltageProbe { *; }
+-keep class com.overdrive.app.power.PowerNotice { *; }
+-keep class com.overdrive.app.surveillance.ClusterProjectionSafetyPolicy { *; }
+
 # ==================== General Safety ====================
 -dontwarn sun.misc.Unsafe
 -dontwarn java.nio.file.**

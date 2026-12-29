@@ -379,10 +379,41 @@ public class RecordingsApiHandler {
         return recordingId != null && recordingId.matches("[0-9a-f]{32}");
     }
     
-    // Background thumbnail generator
-    private static final java.util.concurrent.ExecutorService thumbExecutor = 
-        java.util.concurrent.Executors.newSingleThreadExecutor();
+    // Background thumbnail generator (OPT-08: 5 s timeout per decode + 5 min bad-file negative cache)
+    private static final java.util.concurrent.ExecutorService thumbExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "ThumbGenDispatcher");
+            t.setDaemon(true);
+            return t;
+        });
+    private static final java.util.concurrent.ExecutorService thumbDecodeWorker =
+        new java.util.concurrent.ThreadPoolExecutor(
+            0, 2, 60L, java.util.concurrent.TimeUnit.SECONDS,
+            new java.util.concurrent.SynchronousQueue<>(),
+            r -> {
+                Thread t = new Thread(r, "ThumbDecodeWorker");
+                t.setDaemon(true);
+                return t;
+            },
+            new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+    private static final long THUMB_DECODE_TIMEOUT_MS = 5_000L;
+    private static final long THUMB_NEGATIVE_TTL_MS = 5 * 60_000L;
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> failedThumbUntilMs =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private static final Set<String> pendingThumbs = java.util.Collections.synchronizedSet(new HashSet<>());
+
+    private static boolean isThumbNegativelyCached(String key) {
+        Long until = failedThumbUntilMs.get(key);
+        if (until == null) return false;
+        if (android.os.SystemClock.elapsedRealtime() < until) return true;
+        failedThumbUntilMs.remove(key, until);
+        return false;
+    }
+
+    private static void markThumbFailed(String key) {
+        if (failedThumbUntilMs.size() > 512) failedThumbUntilMs.clear();
+        failedThumbUntilMs.put(key, android.os.SystemClock.elapsedRealtime() + THUMB_NEGATIVE_TTL_MS);
+    }
     
     /**
      * Serve a cached thumbnail for a video file.
@@ -456,6 +487,11 @@ public class RecordingsApiHandler {
             return;
         }
 
+        if (isThumbNegativelyCached(cacheKey)) {
+            HttpResponse.sendError(out, 404,
+                Messages.get("errors.recordings_thumbnail_not_found_with_filename", filename));
+            return;
+        }
         // Queue background generation if not already pending. add() returns
         // false when the element was already present, so a single atomic
         // call avoids the check-then-act race where two concurrent requests
@@ -467,13 +503,16 @@ public class RecordingsApiHandler {
             final String pendingKey = cacheKey;
             thumbExecutor.submit(() -> {
                 try {
-                    byte[] data = generateThumbnail(vf);
+                    byte[] data = generateThumbnailWithTimeout(vf);
                     if (data != null) {
                         try (FileOutputStream fos = new FileOutputStream(tf)) {
                             fos.write(data);
                         }
+                    } else {
+                        markThumbFailed(pendingKey);
                     }
                 } catch (Exception e) {
+                    markThumbFailed(pendingKey);
                     CameraDaemon.log("Background thumb gen failed: " + e.getMessage());
                 } finally {
                     pendingThumbs.remove(pendingKey);
@@ -524,16 +563,24 @@ public class RecordingsApiHandler {
             HttpResponse.sendImage(out, thumbFile, "image/jpeg");
             return;
         }
+        if (isThumbNegativelyCached(recordingId)) {
+            HttpResponse.sendError(out, 404,
+                Messages.get("errors.recordings_thumbnail_not_found_with_filename", recordingId));
+            return;
+        }
         if (pendingThumbs.add(recordingId)) {
             thumbExecutor.submit(() -> {
                 try {
-                    byte[] data = generateThumbnail(videoFile);
+                    byte[] data = generateThumbnailWithTimeout(videoFile);
                     if (data != null) {
                         try (FileOutputStream output = new FileOutputStream(thumbFile)) {
                             output.write(data);
                         }
+                    } else {
+                        markThumbFailed(recordingId);
                     }
                 } catch (Exception failure) {
+                    markThumbFailed(recordingId);
                     CameraDaemon.log("ID thumbnail generation failed: " + failure.getMessage());
                 } finally {
                     pendingThumbs.remove(recordingId);
@@ -552,10 +599,33 @@ public class RecordingsApiHandler {
         out.write("{\"status\":\"generating\"}".getBytes());
         out.flush();
     }
-    
+
+    /** Runs {@link #generateThumbnail(File)} with a 5 s timeout so corrupted MP4s never wedge thumbExecutor. */
+    private static byte[] generateThumbnailWithTimeout(File videoFile) {
+        java.util.concurrent.Future<byte[]> future;
+        try {
+            future = thumbDecodeWorker.submit(() -> generateThumbnail(videoFile));
+        } catch (java.util.concurrent.RejectedExecutionException ree) {
+            CameraDaemon.log("Thumbnail decode pool busy (wedged worker?); skipping: " + videoFile.getName());
+            return null;
+        }
+        try {
+            return future.get(THUMB_DECODE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException te) {
+            future.cancel(true);
+            CameraDaemon.log("Thumbnail generation timed out (>5s): " + videoFile.getName());
+            return null;
+        } catch (Exception e) {
+            future.cancel(true);
+            CameraDaemon.log("Thumbnail generation error: " + e.getMessage());
+            return null;
+        }
+    }
+
     /**
      * Generate a thumbnail from a video file using MediaMetadataRetriever.
-     * Extracts frame at 1 second mark, scales to 160x90 for efficiency.
+     * OPT-08: Uses API 27+ getScaledFrameAtTime(320, 180) first to avoid decoding full-resolution
+     * 1080p/4K bitmaps, falling back to getFrameAtTime when the codec returns null.
      */
     private static byte[] generateThumbnail(File videoFile) {
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
@@ -565,32 +635,45 @@ public class RecordingsApiHandler {
         try (FileInputStream fis = new FileInputStream(videoFile)) {
             retriever.setDataSource(fis.getFD());
 
-            // Get frame at 1 second (1000000 microseconds)
-            Bitmap frame = retriever.getFrameAtTime(1000000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-            if (frame == null) {
-                // Try frame at 0 if 1 second fails
-                frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+            int targetWidth = 320;
+            int targetHeight = 180;
+            Bitmap frame = null;
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                try {
+                    frame = retriever.getScaledFrameAtTime(
+                            1000000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                            targetWidth, targetHeight);
+                    if (frame == null) {
+                        frame = retriever.getScaledFrameAtTime(
+                                0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                                targetWidth, targetHeight);
+                    }
+                } catch (Throwable ignored) {
+                    frame = null;
+                }
             }
-            
+            if (frame == null) {
+                frame = retriever.getFrameAtTime(1000000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                if (frame == null) {
+                    frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                }
+            }
             if (frame == null) {
                 return null;
             }
-            
-            // Scale down to thumbnail size (320x180 for 16:9 aspect)
-            int targetWidth = 320;
-            int targetHeight = 180;
-            Bitmap scaled = Bitmap.createScaledBitmap(frame, targetWidth, targetHeight, true);
-            
-            // Compress to JPEG
+
+            Bitmap scaled = (frame.getWidth() > targetWidth || frame.getHeight() > targetHeight)
+                    ? Bitmap.createScaledBitmap(frame, targetWidth, targetHeight, true)
+                    : frame;
+
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
             scaled.compress(Bitmap.CompressFormat.JPEG, 75, baos);
-            
-            // Clean up
+
             if (scaled != frame) {
                 scaled.recycle();
             }
             frame.recycle();
-            
+
             return baos.toByteArray();
         } catch (Exception e) {
             CameraDaemon.log("Thumbnail generation failed: " + e.getMessage());

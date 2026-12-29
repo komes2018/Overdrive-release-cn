@@ -684,6 +684,9 @@ object UnifiedConfigManager {
         // whose data module sleeps a while after ACC OFF; elsewhere holding the bearer
         // up just costs battery and data. Read by AccSentryDaemon's keep-alive loop.
         if (!surveillance.has("mobileDataKeepAlive")) surveillance.put("mobileDataKeepAlive", false)
+        // Parked Wi-Fi rejoin (#1967). DEFAULT FALSE (opt-in): joining Wi-Fi can cut
+        // some vehicles' own cloud/T-Box link. Read by AccSentryDaemon's keep-alive loop.
+        if (!surveillance.has("parkedWifiRejoin")) surveillance.put("parkedWifiRejoin", false)
         // DiLink 5 parked cloud heartbeat. DEFAULT FALSE (experimental opt-in):
         // CameraDaemon asks BYD Cloud for realtime vehicle status every 15 seconds
         // while ACC is OFF. The server-side T-Box wake can keep DI5 from
@@ -2620,6 +2623,13 @@ object UnifiedConfigManager {
     @JvmStatic
     fun isMobileDataKeepAliveEnabled(): Boolean =
         try { (loadConfig().optJSONObject("surveillance")?.optBoolean("mobileDataKeepAlive", false)) ?: false }
+        catch (t: Throwable) { false }
+
+    /** Whether a parked car looks for its saved Wi-Fi networks (#1967). Off by default:
+     *  joining Wi-Fi cuts some cars' own link to BYD, and with it remote unlock. */
+    @JvmStatic
+    fun isParkedWifiRejoinEnabled(): Boolean =
+        try { (loadConfig().optJSONObject("surveillance")?.optBoolean("parkedWifiRejoin", false)) ?: false }
         catch (t: Throwable) { false }
 
     /** Whether the experimental DiLink 5 BYD-cloud parked heartbeat is enabled.
