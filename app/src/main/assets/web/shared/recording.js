@@ -1412,6 +1412,7 @@ BYD.recording = {
     onModeChange(mode) {
         this.config.recordingMode = mode;
         this.updateProximitySettingsVisibility();
+        this.renderEcoPresetBanner();
         this.markChanged();
     },
     
@@ -2659,6 +2660,7 @@ BYD.recording = {
             const card = r.closest('.mode-option').querySelector('.mode-card');
             if (card) card.classList.toggle('mode-card-active', r.value === mode);
         });
+        this.renderEcoPresetBanner();
         this.markChanged();
     },
 
@@ -2883,29 +2885,147 @@ BYD.recording = {
         this.renderEcoPresetBanner();
     },
 
+    _ecoPresetAxisLabel(axis) {
+        var t = function (key, fallback) {
+            if (window.BYD && BYD.i18n && BYD.i18n.t) {
+                var val = BYD.i18n.t(key);
+                if (val && val !== key) return val;
+            }
+            return fallback;
+        };
+        if (axis === 'operating_mode') return t('surveillance.eco_preset_axis_operating_mode', '运行模式非全时常驻');
+        if (axis === 'surveillance_disabled') return t('surveillance.eco_preset_axis_surveillance_disabled', '驻车哨兵未开启');
+        if (axis === 'driving_recording') return t('surveillance.eco_preset_axis_driving_recording', '行车录像未关闭');
+        if (axis === 'oem_driving_recording') return t('surveillance.eco_preset_axis_oem_driving_recording', '原厂前视行车录制未关闭');
+        if (axis === 'blindspot') return t('surveillance.eco_preset_axis_blindspot', '转向盲区保活已开启');
+        if (axis === 'low_power') return t('surveillance.eco_preset_axis_low_power', '驻车低功耗模式未开启');
+        return '';
+    },
+
+    _computeEcoPresetState() {
+        var preset = this._ecoPreset;
+        if (!preset) return { hasPreset: false, active: false, missingAxes: [] };
+        var base = preset.components || {};
+        var hasComponents = Object.keys(base).length > 0;
+        var recMode = String((this.config && this.config.recordingMode) || base.recordingMode || 'NONE').toUpperCase();
+        var oemMode = String((this.config && this.config.oemRecordingMode) || base.oemRecordingMode || 'off').toLowerCase();
+        var missing = [];
+        if (hasComponents) {
+            var opMode = base.operatingMode || 'onAndOff';
+            if (opMode !== 'onAndOff') missing.push('operating_mode');
+            if (base.surveillanceEnabled === false) missing.push('surveillance_disabled');
+            if (recMode !== 'NONE') missing.push('driving_recording');
+            if (oemMode !== 'off') missing.push('oem_driving_recording');
+            if (base.blindSpotEnabled === true) missing.push('blindspot');
+            if (base.lowPowerWhileParked === false) missing.push('low_power');
+            return { hasPreset: true, active: missing.length === 0, missingAxes: missing };
+        }
+        if (Array.isArray(preset.missingAxes)) {
+            missing = preset.missingAxes.slice();
+        }
+        if (recMode !== 'NONE' && missing.indexOf('driving_recording') === -1) {
+            missing.push('driving_recording');
+        }
+        if (oemMode !== 'off' && missing.indexOf('oem_driving_recording') === -1) {
+            missing.push('oem_driving_recording');
+        }
+        var active = !!preset.active && recMode === 'NONE' && oemMode === 'off' && missing.length === 0;
+        return { hasPreset: true, active: active, missingAxes: missing };
+    },
+
     renderEcoPresetBanner() {
         var badge = document.getElementById('recEcoPresetBadge');
         var btn = document.getElementById('btnRecApplyEcoPreset');
+        var detail = document.getElementById('recEcoPresetStatusDetail');
         if (!badge || !btn) return;
-        var active = !!(this._ecoPreset && this._ecoPreset.active)
-            && ((this.config && this.config.recordingMode) || 'NONE') === 'NONE';
+        var state = this._computeEcoPresetState();
+        var active = state.active;
+        var t = function (key, fallback, params) {
+            if (window.BYD && BYD.i18n && BYD.i18n.t) {
+                var val = BYD.i18n.t(key, params);
+                if (val && val !== key) return val;
+            }
+            if (params && params.items != null) {
+                return fallback.replace('{items}', params.items);
+            }
+            return fallback;
+        };
         badge.classList.remove('active', 'inactive');
         badge.classList.add(active ? 'active' : 'inactive');
         var badgeKey = active ? 'surveillance.eco_preset_active' : 'surveillance.eco_preset_inactive';
         badge.setAttribute('data-i18n', badgeKey);
-        badge.textContent = (window.BYD && BYD.i18n && BYD.i18n.t)
-            ? BYD.i18n.t(badgeKey) : (active ? '已启用' : '未启用');
+        badge.textContent = t(badgeKey, active ? '● 已生效' : '未启用');
+        btn.classList.toggle('btn-primary', !active);
+        btn.classList.toggle('btn-secondary', active);
         var btnKey = active ? 'surveillance.eco_preset_reapply' : 'surveillance.eco_preset_apply';
         btn.setAttribute('data-i18n', btnKey);
-        btn.textContent = (window.BYD && BYD.i18n && BYD.i18n.t)
-            ? BYD.i18n.t(btnKey) : (active ? '已启用（再次校准）' : '一键应用');
+        btn.textContent = t(btnKey, active ? '重新校准' : '一键应用');
+
+        if (detail) {
+            if (!state.hasPreset) {
+                detail.style.display = 'none';
+                detail.textContent = '';
+            } else if (active) {
+                detail.style.display = '';
+                detail.setAttribute('data-i18n', 'surveillance.eco_preset_status_ready');
+                detail.textContent = t(
+                    'surveillance.eco_preset_status_ready',
+                    '当前各项设置均已就绪（行车录像/前视/盲区保活已关闭，驻车低功耗哨兵已开启）');
+            } else {
+                var labels = [];
+                for (var i = 0; i < state.missingAxes.length; i++) {
+                    var label = this._ecoPresetAxisLabel(state.missingAxes[i]);
+                    if (label) labels.push(label);
+                }
+                if (labels.length > 0) {
+                    var isEn = (window.BYD && BYD.i18n && BYD.i18n.lang === 'en');
+                    var joined = labels.join(isEn ? ', ' : '、');
+                    detail.style.display = '';
+                    detail.removeAttribute('data-i18n');
+                    detail.textContent = t(
+                        'surveillance.eco_preset_status_missing',
+                        '未满足项：{items}',
+                        { items: joined });
+                } else {
+                    detail.style.display = 'none';
+                    detail.textContent = '';
+                }
+            }
+        }
     },
 
     async applyParkedSentryOnlyPreset() {
-        var confirmMsg = (window.BYD && BYD.i18n && BYD.i18n.t)
-            ? BYD.i18n.t('surveillance.eco_preset_confirm')
-            : '将一键执行以下调整：\n1. 关闭行车录像与原厂前视行车录制\n2. 关闭转向盲区影像保活\n3. 开启全时常驻与驻车低功耗哨兵\n\n是否立即应用？';
-        if (typeof window.confirm === 'function' && !window.confirm(confirmMsg)) {
+        var t = function (key, fallback) {
+            if (window.BYD && BYD.i18n && BYD.i18n.t) {
+                var val = BYD.i18n.t(key);
+                if (val && val !== key) return val;
+            }
+            return fallback;
+        };
+        var wasActive = this._computeEcoPresetState().active;
+        var confirmTitle = wasActive
+            ? t('surveillance.eco_preset_reapply_confirm_title', '重新校准仅驻车哨兵方案')
+            : t('surveillance.eco_preset_confirm_title', '应用仅驻车哨兵方案');
+        var confirmMsg = t(
+            'surveillance.eco_preset_confirm',
+            '将一键执行以下调整：\n1. 关闭行车录像与原厂前视行车录制\n2. 关闭转向盲区影像保活\n3. 开启全时常驻与驻车低功耗哨兵\n\n采用安全切换策略，不会强杀相机进程。');
+        var confirmLabel = wasActive
+            ? t('surveillance.eco_preset_reapply_confirm_ok', '重新校准')
+            : t('surveillance.eco_preset_confirm_ok', '立即应用');
+        var cancelLabel = t('common.cancel', '取消');
+        var confirmed = true;
+        if (window.BYD && BYD.utils && typeof BYD.utils.confirmDialog === 'function') {
+            confirmed = await BYD.utils.confirmDialog({
+                title: confirmTitle,
+                body: confirmMsg,
+                confirmLabel: confirmLabel,
+                cancelLabel: cancelLabel,
+                danger: false
+            });
+        } else if (typeof window.confirm === 'function') {
+            confirmed = window.confirm(confirmTitle + '\n\n' + confirmMsg);
+        }
+        if (!confirmed) {
             return;
         }
         var btn = document.getElementById('btnRecApplyEcoPreset');
@@ -2920,7 +3040,10 @@ BYD.recording = {
             if (!resp.ok || !data || data.success !== true) {
                 throw new Error((data && data.error) || 'Apply preset failed');
             }
-            this._ecoPreset = data.preset || { active: true };
+            if (typeof data.lastModified === 'number' && data.lastModified > 0) {
+                this.lastConfigTimestamp = data.lastModified;
+            }
+            this._ecoPreset = data.preset || { active: true, missingAxes: [] };
             this.config.recordingMode = 'NONE';
             this.config.oemRecordingMode = 'off';
             if (this.savedConfig) {
@@ -2929,7 +3052,10 @@ BYD.recording = {
             }
             this.updateUI();
             if (BYD.utils && BYD.utils.toast) {
-                BYD.utils.toast(BYD.i18n.t('surveillance.eco_preset_applied'), 'success');
+                var okKey = data.deferred
+                    ? 'surveillance.eco_preset_applied_deferred'
+                    : 'surveillance.eco_preset_applied';
+                BYD.utils.toast(BYD.i18n.t(okKey), 'success');
             }
         } catch (e) {
             console.warn('Failed to apply eco preset from recording page:', e);

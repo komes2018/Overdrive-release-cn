@@ -2852,6 +2852,14 @@ public class SurveillanceApiHandler {
             JSONObject resp = new JSONObject();
             resp.put("success", true);
             resp.put("deferred", accIsOn);
+            long lastModified;
+            try {
+                java.io.File unifiedFile = new java.io.File(UNIFIED_CONFIG_FILE);
+                lastModified = unifiedFile.exists() ? unifiedFile.lastModified() : System.currentTimeMillis();
+            } catch (Exception ignored) {
+                lastModified = System.currentTimeMillis();
+            }
+            resp.put("lastModified", lastModified);
             resp.put("preset", presetStatus);
             HttpResponse.sendJson(out, resp.toString());
         } catch (Exception e) {

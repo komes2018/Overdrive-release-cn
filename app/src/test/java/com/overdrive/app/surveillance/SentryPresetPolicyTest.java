@@ -45,29 +45,34 @@ public class SentryPresetPolicyTest {
     }
 
     @Test
-    public void isParkedSentryOnlyActiveRequiresAllFiveCoreAxes() {
+    public void isParkedSentryOnlyActiveRequiresAllSixCoreAxes() {
         // Exact eco preset configuration
         assertTrue(SentryPresetPolicy.isParkedSentryOnlyActive(
-                "onAndOff", true, "NONE", "off", false));
+                "onAndOff", true, "NONE", "off", false, true));
         // Null/empty recording mode / oem mode treated as OFF
         assertTrue(SentryPresetPolicy.isParkedSentryOnlyActive(
-                "onAndOff", true, null, "", false));
+                "onAndOff", true, null, "", false, true));
         assertTrue(SentryPresetPolicy.isParkedSentryOnlyActive(
-                "onAndOff", true, "none", "OFF", false));
+                "onAndOff", true, "none", "OFF", false, true));
+        // Backward-compatible 5-arg overload assumes low-power is enabled
+        assertTrue(SentryPresetPolicy.isParkedSentryOnlyActive(
+                "onAndOff", true, "NONE", "off", false));
 
         // Any single deviating axis makes the preset inactive
         assertFalse(SentryPresetPolicy.isParkedSentryOnlyActive(
-                "onlyWhenOn", true, "NONE", "off", false));
+                "onlyWhenOn", true, "NONE", "off", false, true));
         assertFalse(SentryPresetPolicy.isParkedSentryOnlyActive(
-                "onAndOff", false, "NONE", "off", false));
+                "onAndOff", false, "NONE", "off", false, true));
         assertFalse(SentryPresetPolicy.isParkedSentryOnlyActive(
-                "onAndOff", true, "CONTINUOUS", "off", false));
+                "onAndOff", true, "CONTINUOUS", "off", false, true));
         assertFalse(SentryPresetPolicy.isParkedSentryOnlyActive(
-                "onAndOff", true, "DRIVE_MODE", "off", false));
+                "onAndOff", true, "DRIVE_MODE", "off", false, true));
         assertFalse(SentryPresetPolicy.isParkedSentryOnlyActive(
-                "onAndOff", true, "NONE", "continuous", false));
+                "onAndOff", true, "NONE", "continuous", false, true));
         assertFalse(SentryPresetPolicy.isParkedSentryOnlyActive(
-                "onAndOff", true, "NONE", "off", true));
+                "onAndOff", true, "NONE", "off", true, true));
+        assertFalse(SentryPresetPolicy.isParkedSentryOnlyActive(
+                "onAndOff", true, "NONE", "off", false, false));
     }
 
     @Test
@@ -80,6 +85,7 @@ public class SentryPresetPolicyTest {
         assertEquals("default", legacyActive.getString("cameraMode"));
         assertEquals(SentryPresetPolicy.HANDOVER_ACC_AUTO_RELEASE, legacyActive.getString("handoverPolicy"));
         assertTrue(legacyActive.getBoolean("safeSwitchOnly"));
+        assertEquals(0, legacyActive.getJSONArray("missingAxes").length());
 
         JSONObject components = legacyActive.getJSONObject("components");
         assertEquals("onAndOff", components.getString("operatingMode"));
@@ -89,7 +95,7 @@ public class SentryPresetPolicyTest {
         assertFalse(components.getBoolean("blindSpotEnabled"));
         assertTrue(components.getBoolean("lowPowerWhileParked"));
 
-        // DiLink 4 active state must declare no_force_release
+        // DiLink 4 active state must declare no_force_release and report missing axes
         JSONObject d4Status = SentryPresetPolicy.buildStatusJson(
                 "dilink4", "onAndOff", true, "CONTINUOUS", "off", false, false);
         assertFalse(d4Status.getBoolean("active"));
@@ -97,6 +103,10 @@ public class SentryPresetPolicyTest {
         assertEquals("dilink4", d4Status.getString("cameraMode"));
         assertEquals(SentryPresetPolicy.HANDOVER_NO_FORCE_RELEASE, d4Status.getString("handoverPolicy"));
         assertTrue(d4Status.getBoolean("safeSwitchOnly"));
+        org.json.JSONArray missing = d4Status.getJSONArray("missingAxes");
+        assertEquals(2, missing.length());
+        assertEquals("driving_recording", missing.getString(0));
+        assertEquals("low_power", missing.getString(1));
     }
 
     @Test
@@ -153,13 +163,36 @@ public class SentryPresetPolicyTest {
 
         assertTrue(survHtml.contains("id=\"parkedSentryPresetCard\""));
         assertTrue(survHtml.contains("id=\"btnApplyEcoPreset\""));
+        assertTrue(survHtml.contains("id=\"ecoPresetStatusDetail\""));
         assertTrue(survJs.contains("applyParkedSentryOnlyPreset"));
         assertTrue(survJs.contains("/api/surveillance/preset"));
+        int survApplyStart = survJs.indexOf("async applyParkedSentryOnlyPreset()");
+        int survApplyEnd = survJs.indexOf("renderQuadRemapUI()", survApplyStart);
+        assertTrue(survApplyStart > 0 && survApplyEnd > survApplyStart);
+        String survApplyBody = survJs.substring(survApplyStart, survApplyEnd);
+        assertTrue("surveillance.js preset apply must use themed BYD.utils.confirmDialog",
+                survApplyBody.contains("BYD.utils.confirmDialog({"));
 
         assertTrue(recHtml.contains("id=\"recSentryOnlyPresetBanner\""));
         assertTrue(recHtml.contains("id=\"btnRecApplyEcoPreset\""));
+        assertTrue(recHtml.contains("id=\"recEcoPresetStatusDetail\""));
         assertTrue(recJs.contains("applyParkedSentryOnlyPreset"));
         assertTrue(recJs.contains("/api/surveillance/preset"));
+        int recApplyStart = recJs.indexOf("async applyParkedSentryOnlyPreset()");
+        assertTrue(recApplyStart > 0);
+        String recApplyBody = recJs.substring(recApplyStart);
+        assertTrue("recording.js preset apply must use themed BYD.utils.confirmDialog",
+                recApplyBody.contains("BYD.utils.confirmDialog({"));
+
+        String webView = readRepoFile("app/src/main/java/com/overdrive/app/ui/fragment/WebViewFragment.kt");
+        assertTrue("WebViewFragment must override onJsAlert with MaterialAlertDialogBuilder",
+                webView.contains("override fun onJsAlert("));
+        assertTrue("WebViewFragment must override onJsConfirm with MaterialAlertDialogBuilder",
+                webView.contains("override fun onJsConfirm("));
+        assertTrue("WebViewFragment JS dialog fallback must use app_name title",
+                webView.contains(".setTitle(getString(R.string.app_name))"));
+        assertTrue("WebViewFragment JS dialog fallback must use Theme_Overdrive_M3_Dialog",
+                webView.contains("MaterialAlertDialogBuilder(ctx, R.style.Theme_Overdrive_M3_Dialog)"));
 
         int reloadStart = recJs.indexOf("async reloadConfig()");
         int reloadEnd = recJs.indexOf("async loadConfig()", reloadStart);
@@ -173,7 +206,12 @@ public class SentryPresetPolicyTest {
         String[] survKeys = {
             "eco_preset_title", "eco_preset_desc", "eco_preset_apply",
             "eco_preset_active", "eco_preset_inactive", "eco_preset_policy_legacy",
-            "eco_preset_policy_di45", "quad_remap_title", "quad_remap_save", "quad_remap_reset"
+            "eco_preset_policy_di45", "eco_preset_confirm_title", "eco_preset_reapply_confirm_title",
+            "eco_preset_confirm_ok", "eco_preset_reapply_confirm_ok", "eco_preset_status_ready",
+            "eco_preset_status_missing", "eco_preset_axis_operating_mode",
+            "eco_preset_axis_surveillance_disabled", "eco_preset_axis_driving_recording",
+            "eco_preset_axis_oem_driving_recording", "eco_preset_axis_blindspot",
+            "eco_preset_axis_low_power", "quad_remap_title", "quad_remap_save", "quad_remap_reset"
         };
         for (String key : survKeys) {
             assertTrue("zh-CN missing surveillance." + key, zhCn.getJSONObject("surveillance").has(key));

@@ -10,6 +10,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -20,9 +21,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.overdrive.app.R
 import com.overdrive.app.ui.util.navigateDrillDown
 import com.overdrive.app.daemon.CameraDaemon
@@ -418,6 +421,11 @@ class WebViewFragment : Fragment() {
     // Pending callback from onShowFileChooser — must be invoked exactly once,
     // with either the selected URIs or null on cancel.
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+
+    // Pending native fallback dialog for window.alert / window.confirm so we
+    // never leak the loopback origin header and always resolve JsResult once.
+    private var activeJsDialog: AlertDialog? = null
+    private var pendingJsResult: JsResult? = null
 
     // Single-flight guard for openEventByFilename: a deep-link tap that resolves
     // slowly (the scan is a sync HTTP round-trip to a warming daemon) invites a
@@ -1111,6 +1119,83 @@ class WebViewFragment : Fragment() {
             }
 
             webChromeClient = object : WebChromeClient() {
+                override fun onJsAlert(
+                    view: WebView?,
+                    url: String?,
+                    message: String?,
+                    result: JsResult?
+                ): Boolean {
+                    val ctx = context
+                    if (!isAdded || ctx == null || result == null) {
+                        result?.cancel()
+                        return true
+                    }
+                    dismissPendingJsDialog()
+                    var handled = false
+                    fun finishConfirm() {
+                        if (handled) return
+                        handled = true
+                        if (pendingJsResult === result) pendingJsResult = null
+                        result.confirm()
+                    }
+                    pendingJsResult = result
+                    val dialog = MaterialAlertDialogBuilder(ctx, R.style.Theme_Overdrive_M3_Dialog)
+                        .setTitle(getString(R.string.app_name))
+                        .setMessage(message ?: "")
+                        .setPositiveButton(android.R.string.ok) { _, _ -> finishConfirm() }
+                        .setOnCancelListener { finishConfirm() }
+                        .create()
+                    dialog.setOnDismissListener {
+                        if (activeJsDialog === dialog) activeJsDialog = null
+                        finishConfirm()
+                    }
+                    activeJsDialog = dialog
+                    dialog.show()
+                    return true
+                }
+
+                override fun onJsConfirm(
+                    view: WebView?,
+                    url: String?,
+                    message: String?,
+                    result: JsResult?
+                ): Boolean {
+                    val ctx = context
+                    if (!isAdded || ctx == null || result == null) {
+                        result?.cancel()
+                        return true
+                    }
+                    dismissPendingJsDialog()
+                    var handled = false
+                    fun finishConfirm() {
+                        if (handled) return
+                        handled = true
+                        if (pendingJsResult === result) pendingJsResult = null
+                        result.confirm()
+                    }
+                    fun finishCancel() {
+                        if (handled) return
+                        handled = true
+                        if (pendingJsResult === result) pendingJsResult = null
+                        result.cancel()
+                    }
+                    pendingJsResult = result
+                    val dialog = MaterialAlertDialogBuilder(ctx, R.style.Theme_Overdrive_M3_Dialog)
+                        .setTitle(getString(R.string.app_name))
+                        .setMessage(message ?: "")
+                        .setPositiveButton(android.R.string.ok) { _, _ -> finishConfirm() }
+                        .setNegativeButton(android.R.string.cancel) { _, _ -> finishCancel() }
+                        .setOnCancelListener { finishCancel() }
+                        .create()
+                    dialog.setOnDismissListener {
+                        if (activeJsDialog === dialog) activeJsDialog = null
+                        finishCancel()
+                    }
+                    activeJsDialog = dialog
+                    dialog.show()
+                    return true
+                }
+
                 override fun onConsoleMessage(
                     consoleMessage: android.webkit.ConsoleMessage?
                 ): Boolean {
@@ -2053,7 +2138,21 @@ class WebViewFragment : Fragment() {
         super.onPause()
     }
 
+    private fun dismissPendingJsDialog() {
+        val result = pendingJsResult
+        pendingJsResult = null
+        val dialog = activeJsDialog
+        activeJsDialog = null
+        try {
+            result?.cancel()
+        } catch (_: Throwable) {}
+        try {
+            dialog?.dismiss()
+        } catch (_: Throwable) {}
+    }
+
     override fun onDestroyView() {
+        dismissPendingJsDialog()
         // If a file picker is pending, release its callback so the WebView
         // doesn't hang onto a dangling handle.
         pendingFileCallback?.onReceiveValue(null)

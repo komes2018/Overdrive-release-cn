@@ -424,6 +424,12 @@ BYD.surveillance = {
 
                     this.savedConfig = JSON.parse(JSON.stringify(this.config));
                     this.updateUI();
+                } else if (!this.hasUnsavedChanges && data.config.parkedSentryOnlyPreset) {
+                    this.config.parkedSentryOnlyPreset = data.config.parkedSentryOnlyPreset;
+                    if (this.savedConfig) {
+                        this.savedConfig.parkedSentryOnlyPreset = data.config.parkedSentryOnlyPreset;
+                    }
+                    this.renderParkedSentryPresetUI();
                 }
             }
         } catch (e) {
@@ -1660,9 +1666,7 @@ BYD.surveillance = {
         } finally {
             this._surveillanceTogglePending = false;
             this.applyOperatingModeUI();
-            if (this.config && this.config.parkedSentryOnlyPreset && !this.config.enabled) {
-                this.config.parkedSentryOnlyPreset.active = false;
-            }
+            this._recomputeLocalEcoPreset();
             this.renderParkedSentryPresetUI();
         }
     },
@@ -1965,9 +1969,7 @@ BYD.surveillance = {
         document.querySelectorAll('#operatingModeBtns .btn-toggle').forEach(btn =>
             btn.classList.toggle('active', btn.dataset.value === mode));
         this.applyOperatingModeUI();
-        if (this.config && this.config.parkedSentryOnlyPreset && mode !== 'onAndOff') {
-            this.config.parkedSentryOnlyPreset.active = false;
-        }
+        this._recomputeLocalEcoPreset();
         this.renderParkedSentryPresetUI();
 
         const self = this;
@@ -2338,6 +2340,8 @@ BYD.surveillance = {
         const t = (k, fb) => (BYD.i18n && BYD.i18n.t ? (BYD.i18n.t(k) || fb) : fb);
 
         this.config.lowPowerWhileParked = on;
+        this._recomputeLocalEcoPreset();
+        this.renderParkedSentryPresetUI();
 
         const request = this._enqueueWrite(async () => {
             await this._fetchJson('/api/settings/unified', {
@@ -2365,6 +2369,8 @@ BYD.surveillance = {
             if (!self._isLatestImmediateWrite('lowPowerWhileParked', writeVersion)) return;
             self.config.lowPowerWhileParked = on;
             if (el) el.checked = on;
+            self._recomputeLocalEcoPreset();
+            self.renderParkedSentryPresetUI();
             if (BYD.utils && BYD.utils.toast) {
                 const msg = on
                     ? t('surveillance.low_power_saved_on', 'Low-power mode on — camera idles at a low frame rate while parked')
@@ -2379,6 +2385,8 @@ BYD.surveillance = {
                 ? self.savedConfig.lowPowerWhileParked : previous;
             self.config.lowPowerWhileParked = persisted;
             if (el) el.checked = persisted;
+            self._recomputeLocalEcoPreset();
+            self.renderParkedSentryPresetUI();
             if (BYD.utils && BYD.utils.toast) {
                 BYD.utils.toast(t('surveillance.low_power_save_failed', 'Could not save low-power mode'), 'error');
             }
@@ -5898,47 +5906,176 @@ BYD.surveillance = {
 
     // ==================== PARKED SENTRY ONLY (ECO) PRESET ====================
 
+    _ecoPresetAxisLabel(axis) {
+        var t = function (key, fallback) {
+            if (window.BYD && BYD.i18n && BYD.i18n.t) {
+                var val = BYD.i18n.t(key);
+                if (val && val !== key) return val;
+            }
+            return fallback;
+        };
+        if (axis === 'operating_mode') return t('surveillance.eco_preset_axis_operating_mode', '运行模式非全时常驻');
+        if (axis === 'surveillance_disabled') return t('surveillance.eco_preset_axis_surveillance_disabled', '驻车哨兵未开启');
+        if (axis === 'driving_recording') return t('surveillance.eco_preset_axis_driving_recording', '行车录像未关闭');
+        if (axis === 'oem_driving_recording') return t('surveillance.eco_preset_axis_oem_driving_recording', '原厂前视行车录制未关闭');
+        if (axis === 'blindspot') return t('surveillance.eco_preset_axis_blindspot', '转向盲区保活已开启');
+        if (axis === 'low_power') return t('surveillance.eco_preset_axis_low_power', '驻车低功耗模式未开启');
+        return '';
+    },
+
+    _deriveEcoPresetMissingAxes(components) {
+        var c = components || {};
+        var missing = [];
+        var opMode = c.operatingMode || 'onAndOff';
+        var recMode = String(c.recordingMode || 'NONE').toUpperCase();
+        var oemMode = String(c.oemRecordingMode || 'off').toLowerCase();
+        if (opMode !== 'onAndOff') missing.push('operating_mode');
+        if (c.surveillanceEnabled === false) missing.push('surveillance_disabled');
+        if (recMode !== 'NONE') missing.push('driving_recording');
+        if (oemMode !== 'off') missing.push('oem_driving_recording');
+        if (c.blindSpotEnabled === true) missing.push('blindspot');
+        if (c.lowPowerWhileParked === false) missing.push('low_power');
+        return missing;
+    },
+
+    _recomputeLocalEcoPreset() {
+        var preset = this.config && this.config.parkedSentryOnlyPreset;
+        if (!preset) return;
+        var base = preset.components || {};
+        var components = {
+            operatingMode: this.config.operatingMode || base.operatingMode || 'onAndOff',
+            surveillanceEnabled: (typeof this.config.enabled === 'boolean')
+                ? this.config.enabled
+                : (base.surveillanceEnabled === true),
+            recordingMode: base.recordingMode || 'NONE',
+            oemRecordingMode: base.oemRecordingMode || 'off',
+            blindSpotEnabled: base.blindSpotEnabled === true,
+            lowPowerWhileParked: (typeof this.config.lowPowerWhileParked === 'boolean')
+                ? this.config.lowPowerWhileParked
+                : (base.lowPowerWhileParked === true)
+        };
+        var missing = this._deriveEcoPresetMissingAxes(components);
+        preset.components = components;
+        preset.missingAxes = missing;
+        preset.lowPowerActive = components.lowPowerWhileParked;
+        preset.active = missing.length === 0;
+    },
+
     renderParkedSentryPresetUI() {
         var preset = this.config && this.config.parkedSentryOnlyPreset;
         var badge = document.getElementById('ecoPresetBadge');
         var btn = document.getElementById('btnApplyEcoPreset');
+        var detail = document.getElementById('ecoPresetStatusDetail');
         var policyText = document.getElementById('ecoPresetPolicyText');
         if (!badge || !btn) return;
         var active = !!(preset && preset.active);
         var handover = (preset && preset.handoverPolicy) || 'acc_auto_release';
+        var t = function (key, fallback, params) {
+            if (window.BYD && BYD.i18n && BYD.i18n.t) {
+                var val = BYD.i18n.t(key, params);
+                if (val && val !== key) return val;
+            }
+            if (params && params.items != null) {
+                return fallback.replace('{items}', params.items);
+            }
+            return fallback;
+        };
 
         badge.classList.remove('active', 'inactive');
         badge.classList.add(active ? 'active' : 'inactive');
         badge.setAttribute('data-i18n', active
             ? 'surveillance.eco_preset_active'
             : 'surveillance.eco_preset_inactive');
-        badge.textContent = (window.BYD && BYD.i18n && BYD.i18n.t)
-            ? BYD.i18n.t(active ? 'surveillance.eco_preset_active' : 'surveillance.eco_preset_inactive')
-            : (active ? '已启用' : '未启用');
+        badge.textContent = t(
+            active ? 'surveillance.eco_preset_active' : 'surveillance.eco_preset_inactive',
+            active ? '● 已生效' : '未启用');
 
+        btn.classList.toggle('btn-primary', !active);
+        btn.classList.toggle('btn-secondary', active);
         btn.setAttribute('data-i18n', active
             ? 'surveillance.eco_preset_reapply'
             : 'surveillance.eco_preset_apply');
-        btn.textContent = (window.BYD && BYD.i18n && BYD.i18n.t)
-            ? BYD.i18n.t(active ? 'surveillance.eco_preset_reapply' : 'surveillance.eco_preset_apply')
-            : (active ? '已启用（再次校准）' : '一键应用');
+        btn.textContent = t(
+            active ? 'surveillance.eco_preset_reapply' : 'surveillance.eco_preset_apply',
+            active ? '重新校准' : '一键应用');
+
+        if (detail) {
+            if (!preset) {
+                detail.style.display = 'none';
+                detail.textContent = '';
+            } else if (active) {
+                detail.style.display = '';
+                detail.setAttribute('data-i18n', 'surveillance.eco_preset_status_ready');
+                detail.textContent = t(
+                    'surveillance.eco_preset_status_ready',
+                    '当前各项设置均已就绪（行车录像/前视/盲区保活已关闭，驻车低功耗哨兵已开启）');
+            } else {
+                var axes = Array.isArray(preset.missingAxes)
+                    ? preset.missingAxes
+                    : this._deriveEcoPresetMissingAxes(preset.components);
+                var labels = [];
+                for (var i = 0; i < axes.length; i++) {
+                    var label = this._ecoPresetAxisLabel(axes[i]);
+                    if (label) labels.push(label);
+                }
+                if (labels.length > 0) {
+                    var isEn = (window.BYD && BYD.i18n && BYD.i18n.lang === 'en');
+                    var joined = labels.join(isEn ? ', ' : '、');
+                    detail.style.display = '';
+                    detail.removeAttribute('data-i18n');
+                    detail.textContent = t(
+                        'surveillance.eco_preset_status_missing',
+                        '未满足项：{items}',
+                        { items: joined });
+                } else {
+                    detail.style.display = 'none';
+                    detail.textContent = '';
+                }
+            }
+        }
 
         if (policyText) {
             var policyKey = (handover === 'no_force_release')
                 ? 'surveillance.eco_preset_policy_di45'
                 : 'surveillance.eco_preset_policy_legacy';
             policyText.setAttribute('data-i18n', policyKey);
-            policyText.textContent = (window.BYD && BYD.i18n && BYD.i18n.t)
-                ? BYD.i18n.t(policyKey)
-                : policyText.textContent;
+            policyText.textContent = t(policyKey, policyText.textContent);
         }
     },
 
     async applyParkedSentryOnlyPreset() {
-        var confirmMsg = (window.BYD && BYD.i18n && BYD.i18n.t)
-            ? BYD.i18n.t('surveillance.eco_preset_confirm')
-            : '将一键执行以下调整：\n1. 关闭行车录像与原厂前视行车录制\n2. 关闭转向盲区影像保活\n3. 开启全时常驻与驻车低功耗哨兵\n\n是否立即应用？';
-        if (typeof window.confirm === 'function' && !window.confirm(confirmMsg)) {
+        var t = function (key, fallback) {
+            if (window.BYD && BYD.i18n && BYD.i18n.t) {
+                var val = BYD.i18n.t(key);
+                if (val && val !== key) return val;
+            }
+            return fallback;
+        };
+        var wasActive = !!(this.config && this.config.parkedSentryOnlyPreset
+            && this.config.parkedSentryOnlyPreset.active);
+        var confirmTitle = wasActive
+            ? t('surveillance.eco_preset_reapply_confirm_title', '重新校准仅驻车哨兵方案')
+            : t('surveillance.eco_preset_confirm_title', '应用仅驻车哨兵方案');
+        var confirmMsg = t(
+            'surveillance.eco_preset_confirm',
+            '将一键执行以下调整：\n1. 关闭行车录像与原厂前视行车录制\n2. 关闭转向盲区影像保活\n3. 开启全时常驻与驻车低功耗哨兵\n\n采用安全切换策略，不会强杀相机进程。');
+        var confirmLabel = wasActive
+            ? t('surveillance.eco_preset_reapply_confirm_ok', '重新校准')
+            : t('surveillance.eco_preset_confirm_ok', '立即应用');
+        var cancelLabel = t('common.cancel', '取消');
+        var confirmed = true;
+        if (window.BYD && BYD.utils && typeof BYD.utils.confirmDialog === 'function') {
+            confirmed = await BYD.utils.confirmDialog({
+                title: confirmTitle,
+                body: confirmMsg,
+                confirmLabel: confirmLabel,
+                cancelLabel: cancelLabel,
+                danger: false
+            });
+        } else if (typeof window.confirm === 'function') {
+            confirmed = window.confirm(confirmTitle + '\n\n' + confirmMsg);
+        }
+        if (!confirmed) {
             return;
         }
         var btn = document.getElementById('btnApplyEcoPreset');
@@ -5952,6 +6089,9 @@ BYD.surveillance = {
             var data = await resp.json();
             if (!resp.ok || !data || data.success !== true) {
                 throw new Error((data && data.error) || 'Apply preset failed');
+            }
+            if (typeof data.lastModified === 'number' && data.lastModified > 0) {
+                this.lastConfigTimestamp = data.lastModified;
             }
             if (data.preset) {
                 this.config.parkedSentryOnlyPreset = data.preset;

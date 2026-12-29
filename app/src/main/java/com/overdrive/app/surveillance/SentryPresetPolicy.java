@@ -1,5 +1,6 @@
 package com.overdrive.app.surveillance;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -58,10 +59,28 @@ public final class SentryPresetPolicy {
     }
 
     /**
-     * Returns true when all five core axes match the "Parked Sentry Only (Eco)"
+     * Returns true when all six core axes match the "Parked Sentry Only (Eco)"
      * configuration: ACC-OFF keep-awake enabled, parked surveillance enabled,
-     * ACC-ON panoramic recording NONE, OEM forward driving recording off, and
-     * blind-spot keep-warm disabled.
+     * ACC-ON panoramic recording NONE, OEM forward driving recording off,
+     * blind-spot keep-warm disabled, and parked low-power idle throttling enabled.
+     */
+    public static boolean isParkedSentryOnlyActive(
+            String operatingMode,
+            boolean surveillanceEnabled,
+            String recordingMode,
+            String oemRecordingMode,
+            boolean blindSpotEnabled,
+            boolean lowPowerWhileParked) {
+        boolean opOk = "onAndOff".equals(operatingMode);
+        boolean recOk = recordingMode == null || recordingMode.trim().isEmpty()
+                || "NONE".equalsIgnoreCase(recordingMode.trim());
+        boolean oemOk = oemRecordingMode == null || oemRecordingMode.trim().isEmpty()
+                || "off".equalsIgnoreCase(oemRecordingMode.trim());
+        return opOk && surveillanceEnabled && recOk && oemOk && !blindSpotEnabled && lowPowerWhileParked;
+    }
+
+    /**
+     * Backward-compatible 5-axis overload; assumes parked low-power mode is enabled.
      */
     public static boolean isParkedSentryOnlyActive(
             String operatingMode,
@@ -69,12 +88,47 @@ public final class SentryPresetPolicy {
             String recordingMode,
             String oemRecordingMode,
             boolean blindSpotEnabled) {
-        boolean opOk = "onAndOff".equals(operatingMode);
-        boolean recOk = recordingMode == null || recordingMode.trim().isEmpty()
-                || "NONE".equalsIgnoreCase(recordingMode.trim());
-        boolean oemOk = oemRecordingMode == null || oemRecordingMode.trim().isEmpty()
-                || "off".equalsIgnoreCase(oemRecordingMode.trim());
-        return opOk && surveillanceEnabled && recOk && oemOk && !blindSpotEnabled;
+        return isParkedSentryOnlyActive(
+                operatingMode, surveillanceEnabled, recordingMode, oemRecordingMode, blindSpotEnabled, true);
+    }
+
+    /**
+     * Returns missing/conflicting axes in stable UI order for the preset status card.
+     */
+    public static JSONArray collectMissingAxes(
+            String operatingMode,
+            boolean surveillanceEnabled,
+            String recordingMode,
+            String oemRecordingMode,
+            boolean blindSpotEnabled,
+            boolean lowPowerWhileParked) {
+        String normOp = (operatingMode == null || operatingMode.trim().isEmpty())
+                ? "onAndOff" : operatingMode.trim();
+        String normRec = (recordingMode == null || recordingMode.trim().isEmpty())
+                ? "NONE" : recordingMode.trim().toUpperCase(Locale.US);
+        String normOem = (oemRecordingMode == null || oemRecordingMode.trim().isEmpty())
+                ? "off" : oemRecordingMode.trim().toLowerCase(Locale.US);
+
+        JSONArray missing = new JSONArray();
+        if (!"onAndOff".equals(normOp)) {
+            missing.put("operating_mode");
+        }
+        if (!surveillanceEnabled) {
+            missing.put("surveillance_disabled");
+        }
+        if (!"NONE".equals(normRec)) {
+            missing.put("driving_recording");
+        }
+        if (!"off".equals(normOem)) {
+            missing.put("oem_driving_recording");
+        }
+        if (blindSpotEnabled) {
+            missing.put("blindspot");
+        }
+        if (!lowPowerWhileParked) {
+            missing.put("low_power");
+        }
+        return missing;
     }
 
     /**
@@ -99,7 +153,9 @@ public final class SentryPresetPolicy {
                 ? "off" : oemRecordingMode.trim().toLowerCase(Locale.US);
 
         boolean active = isParkedSentryOnlyActive(
-                normOp, surveillanceEnabled, normRec, normOem, blindSpotEnabled);
+                normOp, surveillanceEnabled, normRec, normOem, blindSpotEnabled, lowPowerWhileParked);
+        JSONArray missingAxes = collectMissingAxes(
+                normOp, surveillanceEnabled, normRec, normOem, blindSpotEnabled, lowPowerWhileParked);
 
         JSONObject components = new JSONObject();
         putSafely(components, "operatingMode", normOp);
@@ -116,6 +172,7 @@ public final class SentryPresetPolicy {
         putSafely(out, "cameraMode", normalizedCam);
         putSafely(out, "handoverPolicy", handover);
         putSafely(out, "safeSwitchOnly", true);
+        putSafely(out, "missingAxes", missingAxes);
         putSafely(out, "components", components);
         return out;
     }
