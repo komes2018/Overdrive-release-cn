@@ -6128,13 +6128,51 @@ BYD.surveillance = {
         }
     },
 
-    refreshQuadPreview() {
-        var ts = Date.now();
-        for (var q = 0; q < 4; q++) {
-            var img = document.getElementById('quadPreview' + q);
-            if (img) {
-                img.src = '/api/surveillance/snapshot/' + q + '?t=' + ts;
+    _applyQuadPreviewRatio(pct) {
+        var grid = document.getElementById('quadPreviewGrid');
+        if (!grid || typeof grid.querySelectorAll !== 'function') return;
+        var frames = grid.querySelectorAll('.quad-preview-frame');
+        var value = pct.toFixed(2) + '%';
+        for (var i = 0; i < frames.length; i++) {
+            if (frames[i] && frames[i].style) {
+                frames[i].style.paddingBottom = value;
             }
+        }
+    },
+
+    refreshQuadPreview() {
+        var self = this;
+        var gen = (this._quadPreviewGen || 0) + 1;
+        this._quadPreviewGen = gen;
+        var ratioApplied = false;
+        var ts = Date.now();
+
+        for (var q = 0; q < 4; q++) {
+            (function (idx) {
+                var img = document.getElementById('quadPreview' + idx);
+                if (!img) return;
+                img.onload = function () {
+                    if (self._quadPreviewGen !== gen) return;
+                    if (img.classList) {
+                        img.classList.add('is-loaded');
+                        img.classList.remove('is-error');
+                    }
+                    if (!ratioApplied && img.naturalWidth > 0 && img.naturalHeight > 0) {
+                        var pct = (img.naturalHeight / img.naturalWidth) * 100;
+                        var clamped = Math.max(56.25, Math.min(75, pct));
+                        ratioApplied = true;
+                        self._applyQuadPreviewRatio(clamped);
+                    }
+                };
+                img.onerror = function () {
+                    if (self._quadPreviewGen !== gen) return;
+                    if (img.classList) {
+                        img.classList.remove('is-loaded');
+                        img.classList.add('is-error');
+                    }
+                };
+                img.src = '/api/surveillance/snapshot/' + idx + '?t=' + ts;
+            })(q);
         }
     },
 

@@ -53,6 +53,194 @@
             .byd-input { max-width: none !important; width: 100%; }
             .byd-pin-input { max-width: 100% !important; }
         }
+        /* 4-way surround quadrant remap preview (Chrome 58 WebView safe:
+           padding-bottom ratio box, grid-gap fallback, no flex gap). */
+        .quad-remap-toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            margin: 0 -4px 12px;
+        }
+        .quad-remap-toolbar > #quadRemapModeHint {
+            margin: 4px 8px 4px 4px;
+            flex: 1 1 220px;
+            min-width: 0;
+        }
+        .quad-remap-toolbar > #quadRemapModeHint:empty {
+            display: none;
+        }
+        .quad-remap-toolbar > #btnQuadRefreshPreview {
+            margin: 4px 4px 4px auto;
+            padding: 6px 12px;
+            font-size: 12px;
+            flex: 0 0 auto;
+        }
+        .quad-remap-workspace {
+            display: grid;
+            grid-template-columns: 1fr;
+            grid-gap: 14px;
+            gap: 14px;
+            align-items: start;
+        }
+        .quad-preview-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-gap: 10px;
+            gap: 10px;
+            width: 100%;
+            max-width: 680px;
+            margin: 0 auto;
+            min-width: 0;
+        }
+        .quad-preview-tile {
+            position: relative;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid var(--border-subtle);
+            background: #111;
+            min-width: 0;
+        }
+        .quad-preview-frame {
+            position: relative;
+            width: 100%;
+            height: 0;
+            padding-bottom: 75%;
+            background: #111;
+        }
+        .quad-preview-placeholder {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 28px;
+            height: 28px;
+            margin: -14px 0 0 -14px;
+            color: rgba(255, 255, 255, 0.25);
+            pointer-events: none;
+            z-index: 0;
+        }
+        .quad-preview-img {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+            background: #111;
+            opacity: 0;
+            transition: opacity 0.15s ease;
+            z-index: 1;
+        }
+        .quad-preview-img.is-loaded {
+            opacity: 1;
+        }
+        .quad-preview-badge {
+            position: absolute;
+            top: 6px;
+            left: 6px;
+            padding: 2px 7px;
+            border-radius: 4px;
+            background: rgba(0, 0, 0, 0.68);
+            color: #fff;
+            font-size: 11px;
+            font-weight: 500;
+            line-height: 1.4;
+            pointer-events: none;
+            z-index: 2;
+        }
+        .quad-remap-controls {
+            min-width: 0;
+        }
+        .quad-select-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-gap: 12px;
+            gap: 12px;
+        }
+        .quad-select-card {
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-elevated);
+            min-width: 0;
+        }
+        .quad-select-title {
+            font-size: 13px;
+            font-weight: 600;
+            margin-bottom: 6px;
+        }
+        .quad-select-card .select-input,
+        .quad-select-card .text-input {
+            min-width: 0;
+            width: 100%;
+        }
+        .quad-flip-row {
+            margin-top: 6px;
+            font-size: 12px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .quad-flip-row label {
+            display: inline-flex;
+            align-items: center;
+            margin-right: 12px;
+        }
+        .quad-flip-row label:last-child {
+            margin-right: 0;
+        }
+        .quad-flip-row input {
+            margin-right: 4px;
+        }
+        .quad-remap-actions {
+            display: flex;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+            margin: 4px -5px 0;
+        }
+        .quad-remap-actions > .btn {
+            margin: 8px 5px 0;
+        }
+        @media (min-width: 1200px) {
+            .quad-remap-workspace {
+                grid-template-columns: minmax(380px, 680px) minmax(410px, 1fr);
+                grid-gap: 16px;
+                gap: 16px;
+            }
+            .quad-preview-grid {
+                max-width: none;
+                margin: 0;
+            }
+            .quad-select-grid {
+                grid-template-columns: 1fr 1fr;
+                grid-gap: 10px;
+                gap: 10px;
+            }
+            .quad-select-card {
+                padding: 8px 10px;
+            }
+            .quad-select-card .select-input {
+                padding: 8px 10px;
+                font-size: 13px;
+            }
+        }
+        @media (max-width: 540px) {
+            .quad-preview-grid {
+                grid-gap: 6px;
+                gap: 6px;
+            }
+            .quad-preview-badge {
+                top: 4px;
+                left: 4px;
+                padding: 1px 5px;
+                font-size: 10px;
+            }
+            .quad-select-grid {
+                grid-template-columns: 1fr;
+                grid-gap: 8px;
+                gap: 8px;
+            }
+        }
     </style>
     <script src="../shared/jmuxer.min.js?v=2.0.4"></script>
     <link rel="stylesheet" href="../shared/leaflet.css" />
@@ -1522,72 +1710,100 @@
                     <div class="card-body">
                         <div class="setting-desc" style="margin-bottom:12px;" data-i18n="surveillance.quad_remap_desc">若四宫格录像或实时画面的前/右/后/左顺序错乱，可在此重新指定每路对应的原始画面（选择已占用的画面会自动互换，避免重复）。标准输出网格：左上=前、右上=右、左下=后、右下=左。</div>
 
-                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-                            <span class="setting-hint" id="quadRemapModeHint" style="margin:0;"></span>
-                            <button type="button" class="btn btn-secondary" id="btnQuadRefreshPreview" onclick="SurvSettings.refreshQuadPreview()" style="padding:6px 12px;font-size:12px;" data-i18n="surveillance.quad_remap_refresh">刷新四路预览</button>
+                        <div class="quad-remap-toolbar">
+                            <span class="setting-hint" id="quadRemapModeHint"></span>
+                            <button type="button" class="btn btn-secondary" id="btnQuadRefreshPreview" onclick="SurvSettings.refreshQuadPreview()" data-i18n="surveillance.quad_remap_refresh">刷新四路预览</button>
                         </div>
 
-                        <div class="surv-camera-grid" id="quadPreviewGrid" style="padding-bottom:12px;">
-                            <div style="position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--border-subtle);background:var(--bg-elevated);min-height:92px;">
-                                <img id="quadPreview0" alt="前视" data-i18n-attr="alt:parking.side_front" style="width:100%;height:110px;object-fit:cover;display:block;background:#111;">
-                                <div style="position:absolute;top:6px;left:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;" data-i18n="surveillance.quad_pos_front">左上 · 前视</div>
+                        <div class="quad-remap-workspace">
+                            <div class="quad-preview-grid" id="quadPreviewGrid">
+                                <div class="quad-preview-tile">
+                                    <div class="quad-preview-frame">
+                                        <svg class="quad-preview-placeholder" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <path d="m22 8-6 4 6 4V8Z"/>
+                                            <rect width="14" height="12" x="2" y="6" rx="2"/>
+                                        </svg>
+                                        <img id="quadPreview0" class="quad-preview-img" alt="前视" data-i18n-attr="alt:parking.side_front">
+                                        <div class="quad-preview-badge" data-i18n="surveillance.quad_pos_front">左上 · 前视</div>
+                                    </div>
+                                </div>
+                                <div class="quad-preview-tile">
+                                    <div class="quad-preview-frame">
+                                        <svg class="quad-preview-placeholder" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <path d="m22 8-6 4 6 4V8Z"/>
+                                            <rect width="14" height="12" x="2" y="6" rx="2"/>
+                                        </svg>
+                                        <img id="quadPreview1" class="quad-preview-img" alt="右视" data-i18n-attr="alt:parking.side_right">
+                                        <div class="quad-preview-badge" data-i18n="surveillance.quad_pos_right">右上 · 右视</div>
+                                    </div>
+                                </div>
+                                <div class="quad-preview-tile">
+                                    <div class="quad-preview-frame">
+                                        <svg class="quad-preview-placeholder" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <path d="m22 8-6 4 6 4V8Z"/>
+                                            <rect width="14" height="12" x="2" y="6" rx="2"/>
+                                        </svg>
+                                        <img id="quadPreview2" class="quad-preview-img" alt="后视" data-i18n-attr="alt:parking.side_rear">
+                                        <div class="quad-preview-badge" data-i18n="surveillance.quad_pos_rear">左下 · 后视</div>
+                                    </div>
+                                </div>
+                                <div class="quad-preview-tile">
+                                    <div class="quad-preview-frame">
+                                        <svg class="quad-preview-placeholder" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <path d="m22 8-6 4 6 4V8Z"/>
+                                            <rect width="14" height="12" x="2" y="6" rx="2"/>
+                                        </svg>
+                                        <img id="quadPreview3" class="quad-preview-img" alt="左视" data-i18n-attr="alt:parking.side_left">
+                                        <div class="quad-preview-badge" data-i18n="surveillance.quad_pos_left">右下 · 左视</div>
+                                    </div>
+                                </div>
                             </div>
-                            <div style="position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--border-subtle);background:var(--bg-elevated);min-height:92px;">
-                                <img id="quadPreview1" alt="右视" data-i18n-attr="alt:parking.side_right" style="width:100%;height:110px;object-fit:cover;display:block;background:#111;">
-                                <div style="position:absolute;top:6px;left:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;" data-i18n="surveillance.quad_pos_right">右上 · 右视</div>
-                            </div>
-                            <div style="position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--border-subtle);background:var(--bg-elevated);min-height:92px;">
-                                <img id="quadPreview2" alt="后视" data-i18n-attr="alt:parking.side_rear" style="width:100%;height:110px;object-fit:cover;display:block;background:#111;">
-                                <div style="position:absolute;top:6px;left:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;" data-i18n="surveillance.quad_pos_rear">左下 · 后视</div>
-                            </div>
-                            <div style="position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--border-subtle);background:var(--bg-elevated);min-height:92px;">
-                                <img id="quadPreview3" alt="左视" data-i18n-attr="alt:parking.side_left" style="width:100%;height:110px;object-fit:cover;display:block;background:#111;">
-                                <div style="position:absolute;top:6px;left:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;" data-i18n="surveillance.quad_pos_left">右下 · 左视</div>
-                            </div>
-                        </div>
 
-                        <div class="surv-camera-grid" id="quadSelectGrid" style="padding-bottom:8px;">
-                            <div style="padding:10px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-elevated);">
-                                <div style="font-size:13px;font-weight:600;margin-bottom:6px;" data-i18n="surveillance.quad_role_front">前视画面 (左上)</div>
-                                <select class="select-input" id="quadSelectFront" style="width:100%;" onchange="SurvSettings.onQuadOrderChange('front', this.value)"></select>
-                                <input type="number" class="text-input" id="quadInputFront" min="0" max="255" style="width:100%;display:none;" placeholder="ID">
-                                <div class="quad-flip-row" id="quadFlipFrontRow" style="display:none;margin-top:6px;font-size:12px;gap:12px;">
-                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipFrontX"> <span data-i18n="surveillance.quad_flip_x">水平镜像</span></label>
-                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipFrontY"> <span data-i18n="surveillance.quad_flip_y">上下翻转</span></label>
+                            <div class="quad-remap-controls">
+                                <div class="quad-select-grid" id="quadSelectGrid">
+                                    <div class="quad-select-card">
+                                        <div class="quad-select-title" data-i18n="surveillance.quad_role_front">前视画面 (左上)</div>
+                                        <select class="select-input" id="quadSelectFront" style="width:100%;" onchange="SurvSettings.onQuadOrderChange('front', this.value)"></select>
+                                        <input type="number" class="text-input" id="quadInputFront" min="0" max="255" style="width:100%;display:none;" placeholder="ID">
+                                        <div class="quad-flip-row" id="quadFlipFrontRow" style="display:none;">
+                                            <label><input type="checkbox" id="quadFlipFrontX"> <span data-i18n="surveillance.quad_flip_x">水平镜像</span></label>
+                                            <label><input type="checkbox" id="quadFlipFrontY"> <span data-i18n="surveillance.quad_flip_y">上下翻转</span></label>
+                                        </div>
+                                    </div>
+                                    <div class="quad-select-card">
+                                        <div class="quad-select-title" data-i18n="surveillance.quad_role_right">右视画面 (右上)</div>
+                                        <select class="select-input" id="quadSelectRight" style="width:100%;" onchange="SurvSettings.onQuadOrderChange('right', this.value)"></select>
+                                        <input type="number" class="text-input" id="quadInputRight" min="0" max="255" style="width:100%;display:none;" placeholder="ID">
+                                        <div class="quad-flip-row" id="quadFlipRightRow" style="display:none;">
+                                            <label><input type="checkbox" id="quadFlipRightX"> <span data-i18n="surveillance.quad_flip_x">水平镜像</span></label>
+                                            <label><input type="checkbox" id="quadFlipRightY"> <span data-i18n="surveillance.quad_flip_y">上下翻转</span></label>
+                                        </div>
+                                    </div>
+                                    <div class="quad-select-card">
+                                        <div class="quad-select-title" data-i18n="surveillance.quad_role_rear">后视画面 (左下)</div>
+                                        <select class="select-input" id="quadSelectRear" style="width:100%;" onchange="SurvSettings.onQuadOrderChange('rear', this.value)"></select>
+                                        <input type="number" class="text-input" id="quadInputRear" min="0" max="255" style="width:100%;display:none;" placeholder="ID">
+                                        <div class="quad-flip-row" id="quadFlipRearRow" style="display:none;">
+                                            <label><input type="checkbox" id="quadFlipRearX"> <span data-i18n="surveillance.quad_flip_x">水平镜像</span></label>
+                                            <label><input type="checkbox" id="quadFlipRearY"> <span data-i18n="surveillance.quad_flip_y">上下翻转</span></label>
+                                        </div>
+                                    </div>
+                                    <div class="quad-select-card">
+                                        <div class="quad-select-title" data-i18n="surveillance.quad_role_left">左视画面 (右下)</div>
+                                        <select class="select-input" id="quadSelectLeft" style="width:100%;" onchange="SurvSettings.onQuadOrderChange('left', this.value)"></select>
+                                        <input type="number" class="text-input" id="quadInputLeft" min="0" max="255" style="width:100%;display:none;" placeholder="ID">
+                                        <div class="quad-flip-row" id="quadFlipLeftRow" style="display:none;">
+                                            <label><input type="checkbox" id="quadFlipLeftX"> <span data-i18n="surveillance.quad_flip_x">水平镜像</span></label>
+                                            <label><input type="checkbox" id="quadFlipLeftY"> <span data-i18n="surveillance.quad_flip_y">上下翻转</span></label>
+                                        </div>
+                                    </div>
                                 </div>
-                            </div>
-                            <div style="padding:10px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-elevated);">
-                                <div style="font-size:13px;font-weight:600;margin-bottom:6px;" data-i18n="surveillance.quad_role_right">右视画面 (右上)</div>
-                                <select class="select-input" id="quadSelectRight" style="width:100%;" onchange="SurvSettings.onQuadOrderChange('right', this.value)"></select>
-                                <input type="number" class="text-input" id="quadInputRight" min="0" max="255" style="width:100%;display:none;" placeholder="ID">
-                                <div class="quad-flip-row" id="quadFlipRightRow" style="display:none;margin-top:6px;font-size:12px;gap:12px;">
-                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipRightX"> <span data-i18n="surveillance.quad_flip_x">水平镜像</span></label>
-                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipRightY"> <span data-i18n="surveillance.quad_flip_y">上下翻转</span></label>
-                                </div>
-                            </div>
-                            <div style="padding:10px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-elevated);">
-                                <div style="font-size:13px;font-weight:600;margin-bottom:6px;" data-i18n="surveillance.quad_role_rear">后视画面 (左下)</div>
-                                <select class="select-input" id="quadSelectRear" style="width:100%;" onchange="SurvSettings.onQuadOrderChange('rear', this.value)"></select>
-                                <input type="number" class="text-input" id="quadInputRear" min="0" max="255" style="width:100%;display:none;" placeholder="ID">
-                                <div class="quad-flip-row" id="quadFlipRearRow" style="display:none;margin-top:6px;font-size:12px;gap:12px;">
-                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipRearX"> <span data-i18n="surveillance.quad_flip_x">水平镜像</span></label>
-                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipRearY"> <span data-i18n="surveillance.quad_flip_y">上下翻转</span></label>
-                                </div>
-                            </div>
-                            <div style="padding:10px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-elevated);">
-                                <div style="font-size:13px;font-weight:600;margin-bottom:6px;" data-i18n="surveillance.quad_role_left">左视画面 (右下)</div>
-                                <select class="select-input" id="quadSelectLeft" style="width:100%;" onchange="SurvSettings.onQuadOrderChange('left', this.value)"></select>
-                                <input type="number" class="text-input" id="quadInputLeft" min="0" max="255" style="width:100%;display:none;" placeholder="ID">
-                                <div class="quad-flip-row" id="quadFlipLeftRow" style="display:none;margin-top:6px;font-size:12px;gap:12px;">
-                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipLeftX"> <span data-i18n="surveillance.quad_flip_x">水平镜像</span></label>
-                                    <label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="quadFlipLeftY"> <span data-i18n="surveillance.quad_flip_y">上下翻转</span></label>
-                                </div>
-                            </div>
-                        </div>
 
-                        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px;flex-wrap:wrap;">
-                            <button type="button" class="btn btn-secondary" id="btnQuadReset" onclick="SurvSettings.resetQuadRemap()" data-i18n="surveillance.quad_remap_reset">恢复默认</button>
-                            <button type="button" class="btn btn-primary" id="btnQuadSave" onclick="SurvSettings.saveQuadRemap()" data-i18n="surveillance.quad_remap_save">保存方位校准</button>
+                                <div class="quad-remap-actions">
+                                    <button type="button" class="btn btn-secondary" id="btnQuadReset" onclick="SurvSettings.resetQuadRemap()" data-i18n="surveillance.quad_remap_reset">恢复默认</button>
+                                    <button type="button" class="btn btn-primary" id="btnQuadSave" onclick="SurvSettings.saveQuadRemap()" data-i18n="surveillance.quad_remap_save">保存方位校准</button>
+                                </div>
+                            </div>
                         </div>
 
                         <div id="dilink4CenterCropRow" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle);">
@@ -1919,7 +2135,7 @@
     <script src="../shared/update-flow.js?v=2"></script>
     <script src="../shared/storage-budget.js?v=8"></script>
     <script src="../shared/settings-hydration.js?v=1"></script>
-    <script src="../shared/surveillance.js?v=survtoggle13"></script>
+    <script src="../shared/surveillance.js?v=survtoggle14"></script>
     <script src="../shared/safe-locations.js?v=4"></script>
     <script src="../shared/roi-schedule.js?v=5"></script>
     <script src="../shared/parking-settings.js?v=5"></script>
