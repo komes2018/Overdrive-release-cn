@@ -52,8 +52,10 @@ public class GenAiInsightsTest {
 
     @Test
     public void insightOutputIsStructuredAndLanguageIsNormalized() {
-        assertEquals("de",
+        assertEquals("en",
                 GenAiInsights.normalizeLanguage("de-DE"));
+        assertEquals("zh-TW",
+                GenAiInsights.normalizeLanguage("zh-Hant"));
         assertEquals("zh-CN",
                 GenAiInsights.normalizeLanguage("zh-Hans"));
 

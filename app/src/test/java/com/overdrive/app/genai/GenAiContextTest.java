@@ -69,16 +69,16 @@ public class GenAiContextTest {
 
     @Test
     public void responseLanguageIsNormalizedWithoutTranslatingMachineValues() {
-        String french = GenAiContext.withResponseLanguage(
-                "Return structured data.", "fr-CA");
-        assertTrue(french.contains("OverDrive language (fr)"));
-        assertTrue(french.contains(
+        String chinese = GenAiContext.withResponseLanguage(
+                "Return structured data.", "zh-Hans");
+        assertTrue(chinese.contains("OverDrive language (zh-CN)"));
+        assertTrue(chinese.contains(
                 "latest message or speech is clearly in another language"));
-        assertTrue(french.contains(
+        assertTrue(chinese.contains(
                 "identifiers, JSON keys, enum values"));
 
         String unsupported = GenAiContext.withResponseLanguage(
-                "", "xx-YY");
+                "", "fr-CA");
         assertTrue(unsupported.contains("OverDrive language (en)"));
     }
 

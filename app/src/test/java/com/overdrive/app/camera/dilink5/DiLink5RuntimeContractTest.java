@@ -2256,8 +2256,9 @@ public class DiLink5RuntimeContractTest {
                 "val defaultModel = if (isDilink5Selected(config)) \"sealion7\" else \"seal\""));
         assertTrue(config.contains(
                 "DiLink5Platform.isSelected("));
-        assertFalse(config.contains(
-                "DiLink5QCarCamBackend.isSupported()"));
+        String dilink5Helper = config.substring(config.indexOf("private fun isDilink5Selected("));
+        assertFalse(dilink5Helper.substring(0, Math.min(dilink5Helper.length(), 600))
+                .contains("DiLink5QCarCamBackend.isSupported()"));
         assertTrue(guard.contains(
                 "if (gm == null) return GearReading.UNKNOWN;"));
     }

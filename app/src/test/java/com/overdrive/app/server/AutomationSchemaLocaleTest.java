@@ -32,7 +32,7 @@ public class AutomationSchemaLocaleTest {
                 (Map<String, JSONObject>) catalogsField.get(null);
         synchronized (Messages.class) {
             catalogs.put("en", readCatalog("en"));
-            catalogs.put("pt-BR", readCatalog("pt-BR"));
+            catalogs.put("zh-CN", readCatalog("zh-CN"));
         }
 
         // The delay schema used to cache Messages.get(...) as its Label key. Reset it so
@@ -49,11 +49,11 @@ public class AutomationSchemaLocaleTest {
 
     @Test
     public void schemaUsesRequestedLocaleAcrossPortugueseToEnglishSwitch() throws Exception {
-        JSONArray portuguese = requestSchema("pt-BR");
-        assertEquals("Atraso (segundos)",
-                findSection(portuguese, "delay").getString("label"));
-        assertEquals("Enviar Notificação",
-                findOption(portuguese, "actions", "notification").getString("label"));
+        JSONArray chinese = requestSchema("zh-CN");
+        assertEquals("延迟（秒）",
+                findSection(chinese, "delay").getString("label"));
+        assertEquals("发送通知",
+                findOption(chinese, "actions", "notification").getString("label"));
 
         JSONArray english = requestSchema("en");
         assertEquals("Delay (seconds)",
@@ -64,13 +64,13 @@ public class AutomationSchemaLocaleTest {
 
     @Test
     public void nestedLocaleOverridesRestoreTheOuterRequest() {
-        String rendered = Messages.withLocale("pt-BR", () ->
+        String rendered = Messages.withLocale("zh-CN", () ->
                 Messages.get("automation.action") + "|"
                         + Messages.withLocale("en",
                                 () -> Messages.get("automation.action"))
                         + "|" + Messages.get("automation.action"));
 
-        assertEquals("Ação|Action|Ação", rendered);
+        assertEquals("操作|Action|操作", rendered);
     }
 
     @Test
@@ -87,7 +87,7 @@ public class AutomationSchemaLocaleTest {
         assertTrue(script.contains("this.renderGroupList();"));
         assertTrue(script.contains("AudioLibrary.refresh();"));
         assertTrue(script.contains("CommunityAutomations.loadPage("));
-        assertTrue(page.contains("automations.js?v=av70"));
+        assertTrue(page.contains("automations.js?v=av72"));
     }
 
     private static JSONArray requestSchema(String lang) throws Exception {

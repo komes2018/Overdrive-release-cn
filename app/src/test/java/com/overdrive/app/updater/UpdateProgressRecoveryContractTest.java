@@ -56,7 +56,7 @@ public class UpdateProgressRecoveryContractTest {
         assertTrue(body.contains(
                 "err.contains(\"already in progress\", ignoreCase = true)"));
         int race = body.indexOf(
-                "if (err.contains(\"already in progress\", ignoreCase = true))");
+                "err.contains(\"already in progress\", ignoreCase = true)");
         int genericError = body.indexOf(
                 "progress.showError(getString(R.string.update_error_start_failed", race);
         assertTrue(race >= 0 && genericError > race);

@@ -9,7 +9,7 @@
 - 仅修改 `edge-worker/` 或 `fnos-app/` 时，只跑对应子项目的快速检查，不触碰 Android 单测。
 - 仅修改 `app/`、`stubs-bydauto/` 或 Gradle 配置时，按需并行运行：
   - `web-js-checks`（全部 `web/shared/*.js` 语法检查 + 全部 `app/src/test/js/*.js` harness）
-  - `android-unit-tests`（172 个定向 JVM 单测，去重维护于 `scripts/ci/run-targeted-unit-tests.sh`）
+  - `android-unit-tests`（全量 JVM 单测 `./gradlew testDebugUnitTest`，约 619 个测试类 / 4,270+ 用例；本地快速抽检仍可用 `scripts/ci/run-targeted-unit-tests.sh`）
 - `i18n-check.yml` 与 `secrets-scan.yml` 保持独立运行，均已启用 `concurrency` 自动取消旧任务。
 
 ### 按需跳过检查

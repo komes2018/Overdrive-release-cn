@@ -130,7 +130,7 @@ public class ParkingHooksContractTest {
 
     @Test
     public void serverCatalogsCarryTheNotifierKeysInEnglishAndHebrew() throws Exception {
-        for (String lang : new String[] {"en", "he"}) {
+        for (String lang : new String[] {"en", "zh-CN"}) {
             JSONObject cat = new JSONObject(read("app/src/main/assets/server-i18n/" + lang + ".json"));
             JSONObject notify = cat.getJSONObject("parking").getJSONObject("notify");
             for (String k : new String[] {"started_title", "ended_title", "ended_body", "nothing_critical",
@@ -146,7 +146,7 @@ public class ParkingHooksContractTest {
             }
             assertTrue(cat.getJSONObject("telegram").getJSONObject("help").getString("text").contains("/where"));
         }
-        for (String lang : new String[] {"en", "he"}) {
+        for (String lang : new String[] {"en", "zh-CN"}) {
             JSONObject web = new JSONObject(read("app/src/main/assets/web/i18n/" + lang + ".json"));
             assertTrue(web.getJSONObject("nav").has("parking"));
             assertTrue(web.getJSONObject("parking").has("settings_enabled"));

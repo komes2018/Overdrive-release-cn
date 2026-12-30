@@ -359,7 +359,7 @@ public class DiLink5VehicleBoundaryContractTest {
                 legacyProjection.indexOf(
                         "private void doCloseSequence(int epoch)"),
                 legacyProjection.indexOf(
-                        "private boolean isCurrentCloseEpoch(int epoch)"));
+                        "private int nativeProfile()"));
         assertOrdered(
                 legacyClose,
                 "sendInfoResult(OP_CLOSE)",

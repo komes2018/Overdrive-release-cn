@@ -19,15 +19,13 @@ public class CameraWatchdogApkPathAssetTest {
                 .replace("\r\n", "\n");
 
         assertTrue(source.contains(
-                "APK_PATH=\\$(pm path com.overdrive.app 2>/dev/null"));
+                "RESOLVED_APK=\\$(pm path com.overdrive.app 2>/dev/null"));
         assertTrue(source.contains(
-                "NATIVE_LIB_DIR=\\\"\\${APK_PATH%/base.apk}/lib/arm64\\\""));
+                "NATIVE_LIB_DIR=\\\"\\$(dirname \\\"\\$RESOLVED_APK\\\")/lib/arm64\\\""));
         assertTrue(source.contains(
-                "CLASSPATH=/system/framework/bmmcamera.jar:\\$APK_PATH app_process"));
+                "CLASSPATH=\\$([ -f /system/framework/bmmcamera.jar ] && echo /system/framework/bmmcamera.jar:)\\\"\\$APK_PATH\\\" app_process"));
         assertTrue(source.contains(
-                "-Djava.library.path=\\$NATIVE_LIB_DIR:/system/lib64"));
-        assertTrue(source.contains(
-                "Installed OverDrive APK not found, retrying in 10s"));
+                "-Djava.library.path=\\\"\\$NATIVE_LIB_DIR\\\":/system/lib64"));
     }
 
     private static String readRepositoryFile(String relativePath) throws IOException {

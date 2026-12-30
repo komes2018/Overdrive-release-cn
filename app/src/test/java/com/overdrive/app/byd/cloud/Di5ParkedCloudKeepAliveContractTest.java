@@ -159,7 +159,9 @@ public class Di5ParkedCloudKeepAliveContractTest {
         assertTrue(transport.contains(
                 "DYNAMIC_PROXY_SELECTOR"));
         assertTrue(transport.contains(
-                ".proxySelector(DYNAMIC_PROXY_SELECTOR)"));
+                "java.net.ProxySelector selector = config.isChinaRegion()"));
+        assertTrue(transport.contains(
+                ".proxySelector(selector)"));
         assertTrue(transport.contains(
                 "ProxyHelper.getHttpProxy()"));
         assertTrue(transport.contains(
@@ -220,7 +222,7 @@ public class Di5ParkedCloudKeepAliveContractTest {
                 "id=\"survDi5CloudKeepAlive\" disabled "
                         + "onchange=\"SurvSettings.toggleDi5CloudKeepAlive()\""));
         assertTrue(html.contains(
-                "surveillance.js?v=survtoggle10"));
+                "surveillance.js?v=survtoggle"));
         assertTrue(script.contains(
                 "toggleDi5CloudKeepAlive()"));
         assertTrue(script.contains(

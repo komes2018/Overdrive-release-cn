@@ -93,10 +93,14 @@ public class CloudFallbackContractTest {
 
     @Test
     public void cloudOnlyRemotePhysicalControlsRequireKnownCapabilities() {
-        assertTrue(new VehicleCommandRouter.LockCommand().requiresKnownCloudFeature());
-        assertTrue(new VehicleCommandRouter.UnlockCommand().requiresKnownCloudFeature());
-        assertTrue(new VehicleCommandRouter.FindCarCommand().requiresKnownCloudFeature());
-        assertTrue(new VehicleCommandRouter.FlashLightsCommand().requiresKnownCloudFeature());
+        assertEquals(CloudCapabilities.Feature.LOCK,
+                new VehicleCommandRouter.LockCommand().cloudFeature());
+        assertEquals(CloudCapabilities.Feature.UNLOCK,
+                new VehicleCommandRouter.UnlockCommand().cloudFeature());
+        assertEquals(CloudCapabilities.Feature.FIND_CAR,
+                new VehicleCommandRouter.FindCarCommand().cloudFeature());
+        assertEquals(CloudCapabilities.Feature.FLASH_LIGHTS,
+                new VehicleCommandRouter.FlashLightsCommand().cloudFeature());
         assertTrue(new VehicleCommandRouter.BatteryHeatCommand(true).requiresKnownCloudFeature());
     }
 
@@ -106,8 +110,8 @@ public class CloudFallbackContractTest {
                 new VehicleCommandRouter.FindCarCommand().cloudFeature());
         assertEquals(CloudCapabilities.Feature.FLASH_LIGHTS,
                 new VehicleCommandRouter.FlashLightsCommand().cloudFeature());
-        assertTrue(new VehicleCommandRouter.FindCarCommand().requiresKnownCloudFeature());
-        assertTrue(new VehicleCommandRouter.FlashLightsCommand().requiresKnownCloudFeature());
+        assertFalse(new VehicleCommandRouter.FindCarCommand().isLatencySensitive());
+        assertFalse(new VehicleCommandRouter.FlashLightsCommand().isLatencySensitive());
     }
 
     @Test

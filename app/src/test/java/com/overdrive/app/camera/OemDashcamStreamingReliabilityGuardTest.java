@@ -149,7 +149,7 @@ public class OemDashcamStreamingReliabilityGuardTest {
         int capture = source.indexOf(
                 "long expectedRevision = lifecycleRevision.get();", resolver);
         int apply = source.indexOf(
-                "applyTriggerLifecycle(recordingDesired, keepWarm, expectedRevision);", capture);
+                "applyTriggerLifecycle(recordingDesired, keepWarm, surveillanceAxis, expectedRevision);", capture);
         assertTrue(capture > resolver && apply > capture);
 
         int lifecycle = source.indexOf("private static void applyTriggerLifecycle(");
@@ -161,7 +161,7 @@ public class OemDashcamStreamingReliabilityGuardTest {
                 "lifecycle superseded during encoder warmup", pipelineWarmup);
         int encoderGuard = source.lastIndexOf(
                 "if (!isLifecycleRevisionCurrent(expectedRevision))", encoderWarmup);
-        int startRecording = source.indexOf("current.startRecording()", encoderWarmup);
+        int startRecording = source.indexOf("current.startRecording(0L, surveillanceAxis)", encoderWarmup);
         assertTrue(lifecycle >= 0);
         assertTrue(pipelineGuard > lifecycle && pipelineWarmup > pipelineGuard);
         assertTrue(encoderGuard > pipelineWarmup && encoderWarmup > encoderGuard);
@@ -185,7 +185,7 @@ public class OemDashcamStreamingReliabilityGuardTest {
         int trustworthy = resolver.indexOf(
                 "AccMonitor.wasLastProbeTrustworthy()", authoritative);
         int unknownApply = resolver.indexOf(
-                "applyTriggerLifecycle(false, streamingDesired, expectedRevision)",
+                "applyTriggerLifecycle(false, streamingDesired, false, expectedRevision)",
                 trustworthy);
         int configRead = resolver.indexOf(
                 "UnifiedConfigManager.forceReload()", unknownApply);

@@ -424,9 +424,17 @@ public final class AutomationApiHandler {
             });
     private static volatile long lastBtProbeNudgeMs = 0L;
 
+    private static long monotonicNowMs() {
+        try {
+            return android.os.SystemClock.elapsedRealtime();
+        } catch (RuntimeException notMockedInJvmTest) {
+            return System.nanoTime() / 1_000_000L;
+        }
+    }
+
     /** Nudge app-process BluetoothStateMonitor asynchronously when rules/editor seed state change. */
     private static void notifyBtProbeChanged(boolean rateLimit) {
-        long now = android.os.SystemClock.elapsedRealtime();
+        long now = monotonicNowMs();
         if (rateLimit && now - lastBtProbeNudgeMs < 4000L) return;
         lastBtProbeNudgeMs = now;
         BT_PROBE_NOTIFY_EXECUTOR.submit(() -> {

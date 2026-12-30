@@ -181,10 +181,10 @@ public class VehicleControlAssetTest {
 
         assertTrue(html.contains("m801-458-66-44 13-21"));
         assertTrue(html.contains("m561-458-66-44 13-21"));
-        assertTrue(html.contains(">Left heat</span>"));
-        assertTrue(html.contains(">Left cool</span>"));
-        assertTrue(html.contains(">Right heat</span>"));
-        assertTrue(html.contains(">Right cool</span>"));
+        assertTrue(html.contains("data-i18n=\"vehicle.driver_heat\">"));
+        assertTrue(html.contains("data-i18n=\"vehicle.driver_cool\">"));
+        assertTrue(html.contains("data-i18n=\"vehicle.passenger_heat\">"));
+        assertTrue(html.contains("data-i18n=\"vehicle.passenger_cool\">"));
         assertTrue(en.contains("\"driver_heat\": \"Left heat\""));
         assertFalse(html.contains("D.Heat"));
         assertFalse(html.contains("P.Cool"));

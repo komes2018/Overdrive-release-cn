@@ -165,7 +165,7 @@ public class CameraDaemonRestartSafetyContractTest {
         assertOrdered(
                 hookBody,
                 "shutdownTripAnalyticsBeforeBlockingCleanup();",
-                "ScreenDeterrent.getInstance().cancel();",
+                "ScreenDeterrent.cancelIfInitialized();",
                 "ClusterProjectionController.shutdownIfActive();",
                 "detachRoadSenseAndRecordingMode();",
                 "gpuPipeline.stop();");

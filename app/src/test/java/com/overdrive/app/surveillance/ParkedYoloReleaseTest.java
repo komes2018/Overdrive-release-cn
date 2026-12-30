@@ -42,7 +42,7 @@ public class ParkedYoloReleaseTest {
         // A detector loaded at boot while parked (sentry never armed) starts its idle window here.
         String schedule = after(src, "private void scheduleYoloIdleCheck(long delayMs) {", 500);
         assertTrue(schedule.contains("if (!active && yoloIdleSinceMs == 0L) {"));
-        String arm = after(src, "private void reloadYoloForArm() {", 300);
+        String arm = after(src, "private void ensureYoloForArm(boolean preloadTried) {", 300);
         assertTrue(arm.contains("yoloIdleSinceMs = 0L;"));
         String tick = after(src, "private void yoloIdleCheckTick() {", 3000);
         assertTrue(tick.contains("if (parkedYoloIdleExpired(yoloIdleSinceMs, now)) {"));

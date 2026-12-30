@@ -322,7 +322,7 @@ class DashboardFragment : Fragment() {
                 else -> getString(R.string.dashboard_network_offline)
             }
             val toastMsg = msg
-            appToast?.show(toastMsg) ?: android.widget.Toast.makeText(ctx, toastMsg, android.widget.Toast.LENGTH_SHORT).show()
+            appToast?.show(toastMsg)
         }
         heroChipTunnel = view.findViewById(R.id.heroChipTunnel)
         heroChipServices = view.findViewById(R.id.heroChipServices)

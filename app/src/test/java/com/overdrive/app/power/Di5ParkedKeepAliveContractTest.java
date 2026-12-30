@@ -270,7 +270,7 @@ public class Di5ParkedKeepAliveContractTest {
         String html = read("app/src/main/assets/web/local/surveillance.html");
         String script = read("app/src/main/assets/web/shared/surveillance.js");
         String english = read("app/src/main/assets/web/i18n/en.json");
-        String hebrew = read("app/src/main/assets/web/i18n/he.json");
+        String zhCn = read("app/src/main/assets/web/i18n/zh-CN.json");
 
         // Always visible (no display:none on the row): not tied to the camera-mode
         // selection nor to the DI5 cloud row. Hydration lock on the input stays.
@@ -302,7 +302,7 @@ public class Di5ParkedKeepAliveContractTest {
                 "\"di5_parked_keepalive_saved_on\"",
                 "\"di5_parked_keepalive_saved_off\""}) {
             assertTrue("en.json missing " + key, english.contains(key));
-            assertTrue("he.json missing " + key, hebrew.contains(key));
+            assertTrue("zh-CN.json missing " + key, zhCn.contains(key));
         }
     }
 

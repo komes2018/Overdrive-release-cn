@@ -261,7 +261,7 @@ public class RecordingModernizationContractTest {
                 "previewInsightsToggle?.visibility = if (fullscreen) View.GONE else View.VISIBLE"));
         assertTrue(host.contains("params.weight = if (fullscreen) 0f else 11f"));
         assertTrue(player.contains(
-                "val chrome = listOfNotNull(topBar, quadrantBar, bottomControls)"));
+                "val chrome = listOfNotNull(topBar, quadrantBar.takeIf { !playingFront }, bottomControls)"));
         assertTrue(player.contains(
                 "handler.postDelayed(hideOverlayRunnable, OVERLAY_HIDE_DELAY)"));
     }

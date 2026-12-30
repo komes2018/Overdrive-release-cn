@@ -35,7 +35,7 @@ public class TelegramCatalogParityTest {
     @BeforeClass
     public static void loadCatalogs() throws IOException, JSONException {
         english = loadTelegramCatalog("en");
-        portuguese = loadTelegramCatalog("pt-BR");
+        portuguese = loadTelegramCatalog("zh-CN");
     }
 
     @Test
@@ -46,7 +46,7 @@ public class TelegramCatalogParityTest {
         Set<String> onlyPortuguese = new TreeSet<>(portuguese.keySet());
         onlyPortuguese.removeAll(english.keySet());
 
-        assertTrue("Telegram keys missing from pt-BR: " + onlyEnglish, onlyEnglish.isEmpty());
+        assertTrue("Telegram keys missing from zh-CN: " + onlyEnglish, onlyEnglish.isEmpty());
         assertTrue("Telegram keys missing from en: " + onlyPortuguese, onlyPortuguese.isEmpty());
         assertFalse("Telegram catalogs must contain at least one leaf", english.isEmpty());
     }
@@ -54,7 +54,7 @@ public class TelegramCatalogParityTest {
     @Test
     public void everyTelegramLeafIsANonemptyString() {
         assertNonemptyStrings("en", english);
-        assertNonemptyStrings("pt-BR", portuguese);
+        assertNonemptyStrings("zh-CN", portuguese);
     }
 
     @Test
@@ -64,9 +64,9 @@ public class TelegramCatalogParityTest {
 
         for (String key : english.keySet()) {
             String enTemplate = requireString("en", key, english.get(key));
-            String ptTemplate = requireString("pt-BR", key, portuguese.get(key));
+            String zhTemplate = requireString("zh-CN", key, portuguese.get(key));
             assertEquals("Placeholder mismatch for telegram." + key,
-                    placeholders(enTemplate), placeholders(ptTemplate));
+                    placeholders(enTemplate), placeholders(zhTemplate));
         }
     }
 
@@ -88,11 +88,11 @@ public class TelegramCatalogParityTest {
     @Test
     public void portugueseHelpHeadingIsLocalized() {
         Object help = portuguese.get("help.text");
-        assertNotNull("pt-BR must define telegram.help.text", help);
-        String text = requireString("pt-BR", "help.text", help);
-        assertTrue("pt-BR help must contain the Portuguese heading",
-                text.contains("*Comandos*"));
-        assertFalse("pt-BR help must not retain the English heading",
+        assertNotNull("zh-CN must define telegram.help.text", help);
+        String text = requireString("zh-CN", "help.text", help);
+        assertTrue("zh-CN help must contain the Chinese heading",
+                text.contains("*命令*"));
+        assertFalse("zh-CN help must not retain the English heading",
                 text.contains("*Commands*"));
     }
 

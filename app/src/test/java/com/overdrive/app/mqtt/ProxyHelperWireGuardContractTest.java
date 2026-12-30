@@ -26,13 +26,13 @@ public class ProxyHelperWireGuardContractTest {
     public void probeOrderIsTailscaleThenWireGuardThenSingBox() throws Exception {
         String source = read("app/src/main/java/com/overdrive/app/mqtt/ProxyHelper.java");
 
-        int tailscale = source.indexOf("if (probePort(TAILSCALE_PROXY_PORT))");
-        int wireGuard = source.indexOf("probePort(WIREGUARD_PROXY_PORT)");
-        int singBox = source.indexOf("probePort(PROXY_PORT)", wireGuard);
+        int singBox = source.indexOf("if (singboxAvailable)");
+        int wireGuard = source.indexOf("else if (wireguardAvailable)", singBox);
+        int tailscale = source.indexOf("else if (tailscaleAvailable)", wireGuard);
 
-        assertTrue(tailscale >= 0);
-        assertTrue(wireGuard > tailscale);
-        assertTrue(singBox > wireGuard);
+        assertTrue(singBox >= 0);
+        assertTrue(wireGuard > singBox);
+        assertTrue(tailscale > wireGuard);
     }
 
     @Test
