@@ -1644,7 +1644,8 @@ public class VehicleControlApiHandler {
                                 + com.overdrive.app.byd.AcAutoOffTimer.MAX_MINUTES);
                         return;
                     }
-                    cmd = new VehicleCommandRouter.ClimateOnCommand(t, remoteDuration.intValue());
+                    cmd = new VehicleCommandRouter.ClimateOnCommand(
+                            t, remoteDuration.intValue(), isChinaCloudRegion());
                     break;
                 }
                 case "power_off":
@@ -1990,11 +1991,14 @@ public class VehicleControlApiHandler {
                     HttpResponse.sendJson(out, response.toString());
                     return;
                 }
+                boolean cn = isChinaCloudRegion();
+                int minTemp = com.overdrive.app.byd.cloud.BydCloudClient.climateCloudMinTempC(cn);
+                int maxTemp = com.overdrive.app.byd.cloud.BydCloudClient.climateCloudMaxTempC(cn);
                 temp = req.has("temp") ? jsonNumber(req, "temp") : Double.valueOf(22D);
                 if (temp == null || temp.doubleValue() != Math.rint(temp.doubleValue())
-                        || temp.doubleValue() < 15D || temp.doubleValue() > 31D) {
+                        || temp.doubleValue() < minTemp || temp.doubleValue() > maxTemp) {
                     response.put("success", false);
-                    response.put("error", "temp must be a whole number from 15 to 31 C");
+                    response.put("error", "temp must be a whole number from " + minTemp + " to " + maxTemp + " C");
                     HttpResponse.sendJson(out, response.toString());
                     return;
                 }
@@ -2070,6 +2074,13 @@ public class VehicleControlApiHandler {
             response.put("success", true);
             response.put("supported", true);
             response.put("source", "cloud");
+            boolean cn = cfg.isChinaRegion();
+            response.put("climateTempOffset",
+                    com.overdrive.app.byd.cloud.BydCloudClient.climateCloudTempOffset(cn));
+            response.put("climateMinTempC",
+                    com.overdrive.app.byd.cloud.BydCloudClient.climateCloudMinTempC(cn));
+            response.put("climateMaxTempC",
+                    com.overdrive.app.byd.cloud.BydCloudClient.climateCloudMaxTempC(cn));
             try {
                 JSONObject bookings = client.fetchClimateBookingList(cfg.vin);
                 response.put("bookings", bookingIdsAsDecimalStrings(bookings));
@@ -3877,6 +3888,16 @@ public class VehicleControlApiHandler {
      * The union lets an explicit 15/16 request route cloud-only and 32/33 route
      * SDK-only, without ever silently clamping the caller's target.
      */
+    private static boolean isChinaCloudRegion() {
+        try {
+            com.overdrive.app.byd.cloud.BydCloudConfig cfg =
+                    com.overdrive.app.byd.cloud.BydCloudConfig.fromUnifiedConfig();
+            return cfg != null && cfg.isChinaRegion();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private static boolean isValidClimateStartTemperature(double temp) {
         return !Double.isNaN(temp) && !Double.isInfinite(temp) && temp >= 15D && temp <= 33D;
     }

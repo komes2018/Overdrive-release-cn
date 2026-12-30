@@ -603,15 +603,20 @@ public final class VehicleCommandRouter {
         public final double tempCelsius;
         /** Requested cloud preconditioning duration; local HVAC ignores this setting. */
         public final int remoteDurationMinutes;
-        public ClimateOnCommand(double t) { this(t, 20); }
+        public final boolean chinaCloudScale;
+        public ClimateOnCommand(double t) { this(t, 20, false); }
         public ClimateOnCommand(double t, int remoteDurationMinutes) {
+            this(t, remoteDurationMinutes, false);
+        }
+        public ClimateOnCommand(double t, int remoteDurationMinutes, boolean chinaCloudScale) {
             this.tempCelsius = t;
             this.remoteDurationMinutes = remoteDurationMinutes;
+            this.chinaCloudScale = chinaCloudScale;
         }
         public String name() { return "climate-on"; }
         public Capability cloudCapability() {
-            // OPENAIR accepts whole 15..31 C values. Do not use it as a
-            // fallback when it would clamp a valid local 32/33 C request.
+            // OPENAIR accepts whole 15..31 C overseas or 17..33 C in China. Do not use it as a
+            // fallback when it would clamp a valid local request.
             return isCloudTemperatureRepresentable() && isCloudDurationRepresentable()
                     ? Capability.AVAILABLE : Capability.NONE;
         }
@@ -619,11 +624,12 @@ public final class VehicleCommandRouter {
         public RoutePreference defaultPreference() { return RoutePreference.SDK_FIRST; }
         @Override public long cloudTimeoutMs() { return 40_000L; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
-            if (!isCloudTemperatureRepresentable() || !isCloudDurationRepresentable()) {
+            boolean cn = client != null && client.isChinaRegion();
+            if (!isCloudTemperatureRepresentable(cn) || !isCloudDurationRepresentable()) {
                 return CloudOutcome.unsupported();
             }
             return remoteCommand(client, vin, "OPENAIR",
-                    BydCloudClient.climateStartParams(tempCelsius, remoteDurationMinutes));
+                    BydCloudClient.climateStartParams(tempCelsius, remoteDurationMinutes, cn));
         }
         public boolean executeViaSdk(BydDataCollector c) {
             // 15/16 C are valid OPENAIR targets but the local dial cannot represent them.
@@ -643,9 +649,15 @@ public final class VehicleCommandRouter {
         public boolean allowCloudFallbackFromMqtt() { return true; }
 
         private boolean isCloudTemperatureRepresentable() {
+            return isCloudTemperatureRepresentable(chinaCloudScale);
+        }
+
+        private boolean isCloudTemperatureRepresentable(boolean isChinaRegion) {
+            int minC = BydCloudClient.climateCloudMinTempC(isChinaRegion);
+            int maxC = BydCloudClient.climateCloudMaxTempC(isChinaRegion);
             return !Double.isNaN(tempCelsius) && !Double.isInfinite(tempCelsius)
                     && tempCelsius == Math.rint(tempCelsius)
-                    && tempCelsius >= 15D && tempCelsius <= 31D;
+                    && tempCelsius >= minC && tempCelsius <= maxC;
         }
 
         private boolean isSdkTemperatureRepresentable() {
@@ -711,9 +723,10 @@ public final class VehicleCommandRouter {
         public CloudCapabilities.Feature cloudFeature() { return CloudCapabilities.Feature.CLIMATE; }
         public boolean requiresKnownCloudFeature() { return true; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
+            boolean cn = client != null && client.isChinaRegion();
             return remoteCommand(client, vin, "BOOKINGAIR",
                     BydCloudClient.climateScheduleParams(mode, bookingId, bookingTimeSeconds,
-                            tempCelsius, durationMinutes));
+                            tempCelsius, durationMinutes, cn));
         }
         public boolean allowCloudFallbackFromMqtt() { return true; }
     }

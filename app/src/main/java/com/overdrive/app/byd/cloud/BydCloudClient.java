@@ -89,6 +89,29 @@ public final class BydCloudClient {
         return extra;
     }
 
+    public static int climateCloudMinTempC(boolean isChinaRegion) {
+        return isChinaRegion ? 17 : 15;
+    }
+
+    public static int climateCloudMaxTempC(boolean isChinaRegion) {
+        return isChinaRegion ? 33 : 31;
+    }
+
+    public static int climateCloudTempOffset(boolean isChinaRegion) {
+        return isChinaRegion ? 16 : 14;
+    }
+
+    public static int celsiusToCloudRawTemp(double tempCelsius, boolean isChinaRegion) {
+        int minC = climateCloudMinTempC(isChinaRegion);
+        int maxC = climateCloudMaxTempC(isChinaRegion);
+        int celsius = (int) Math.round(Math.max(minC, Math.min(maxC, tempCelsius)));
+        return celsius - climateCloudTempOffset(isChinaRegion);
+    }
+
+    public static int cloudRawTempToCelsius(int rawTemp, boolean isChinaRegion) {
+        return rawTemp + climateCloudTempOffset(isChinaRegion);
+    }
+
     public String getTargetBrand() {
         return (targetBrand != null && !targetBrand.trim().isEmpty())
                 ? targetBrand.trim() : BydCloudConfig.CN_TARGET_BRAND;
@@ -600,7 +623,8 @@ public final class BydCloudClient {
      * remote_mode=4 (cool/heat auto), default time_span=3 (20 min).
      */
     public boolean startClimate(String vin, double tempCelsius) throws IOException {
-        return executeRemoteCommand(vin, "OPENAIR", climateStartParams(tempCelsius), true).success;
+        return executeRemoteCommand(vin, "OPENAIR",
+                climateStartParams(tempCelsius, 20, isChinaRegion()), true).success;
     }
 
     /**
@@ -638,19 +662,28 @@ public final class BydCloudClient {
 
     /** Build pyBYD-compatible OPENAIR controlParamsMap with the OEM default 20-minute session. */
     public static JSONObject climateStartParams(double tempCelsius) throws IOException {
-        return climateStartParams(tempCelsius, 20);
+        return climateStartParams(tempCelsius, 20, false);
     }
 
     /**
-     * Build pyBYD-compatible OPENAIR controlParamsMap.
+     * Build pyBYD-compatible OPENAIR controlParamsMap using the overseas scale (15..31 C).
      *
      * <p>The remote app exposes five fixed session lengths. Keep that discrete BYD
      * wire contract rather than accepting a minute count that would be rounded or ignored.
      */
     public static JSONObject climateStartParams(double tempCelsius, int durationMinutes)
             throws IOException {
-        int celsius = (int) Math.round(Math.max(15, Math.min(31, tempCelsius)));
-        int rawTemp = celsius - 14; // BYD raw HVAC scale: 15C=1 .. 31C=17
+        return climateStartParams(tempCelsius, durationMinutes, false);
+    }
+
+    /**
+     * Build OPENAIR controlParamsMap for either China (17..33 C, offset 16) or overseas
+     * (15..31 C, offset 14) raw HVAC temperature scales.
+     */
+    public static JSONObject climateStartParams(double tempCelsius, int durationMinutes,
+                                                boolean isChinaRegion)
+            throws IOException {
+        int rawTemp = celsiusToCloudRawTemp(tempCelsius, isChinaRegion);
         int timeSpan = climateDurationToTimeSpan(durationMinutes);
         JSONObject params = new JSONObject();
         try {
@@ -669,7 +702,7 @@ public final class BydCloudClient {
     }
 
     /**
-     * Build a pyBYD-compatible BOOKINGAIR payload.
+     * Build a pyBYD-compatible BOOKINGAIR payload using the overseas scale (15..31 C).
      *
      * <p>{@code remoteMode}: 1=create, 2=modify, 3=remove. The cloud expects the
      * normal HVAC defaults even for a removal, while temperature/time-span are meaningful only
@@ -679,6 +712,20 @@ public final class BydCloudClient {
                                                     Long bookingTimeSeconds,
                                                     Double tempCelsius,
                                                     Integer durationMinutes)
+            throws IOException {
+        return climateScheduleParams(remoteMode, bookingId, bookingTimeSeconds,
+                tempCelsius, durationMinutes, false);
+    }
+
+    /**
+     * Build a BOOKINGAIR payload for either China (17..33 C, offset 16) or overseas
+     * (15..31 C, offset 14) raw HVAC temperature scales.
+     */
+    public static JSONObject climateScheduleParams(int remoteMode, Long bookingId,
+                                                    Long bookingTimeSeconds,
+                                                    Double tempCelsius,
+                                                    Integer durationMinutes,
+                                                    boolean isChinaRegion)
             throws IOException {
         if (remoteMode < 1 || remoteMode > 3) {
             throw new IOException("BOOKINGAIR remoteMode must be 1, 2, or 3");
@@ -708,11 +755,13 @@ public final class BydCloudClient {
             if (bookingId != null) params.put("bookingId", bookingId.longValue());
             if (bookingTimeSeconds != null) params.put("bookingTime", bookingTimeSeconds.longValue());
             if (remoteMode != 3) {
+                int minC = climateCloudMinTempC(isChinaRegion);
+                int maxC = climateCloudMaxTempC(isChinaRegion);
                 int celsius = (int) Math.round(tempCelsius.doubleValue());
-                if (celsius < 15 || celsius > 31) {
-                    throw new IOException("BOOKINGAIR temperature must be 15..31 C");
+                if (celsius < minC || celsius > maxC) {
+                    throw new IOException("BOOKINGAIR temperature must be " + minC + ".." + maxC + " C");
                 }
-                int rawTemp = celsius - 14;
+                int rawTemp = celsius - climateCloudTempOffset(isChinaRegion);
                 params.put("mainSettingTemp", rawTemp);
                 params.put("copilotSettingTemp", rawTemp);
                 params.put("timeSpan", timeSpan);

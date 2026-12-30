@@ -3136,14 +3136,16 @@ var VC = {
         this.bindBtn('btnBookingTempUp', function() {
             if (self._climateSchedulePending) return;
             var s = self.vehicleState.climateSchedule;
-            s.temp = Math.min(31, (s.temp || 22) + 1);
+            var maxTemp = typeof s.maxTemp === 'number' ? s.maxTemp : 31;
+            s.temp = Math.min(maxTemp, (s.temp || 22) + 1);
             self._climateScheduleDirty = true;
             self.updateClimateScheduleUI();
         });
         this.bindBtn('btnBookingTempDown', function() {
             if (self._climateSchedulePending) return;
             var s = self.vehicleState.climateSchedule;
-            s.temp = Math.max(15, (s.temp || 22) - 1);
+            var minTemp = typeof s.minTemp === 'number' ? s.minTemp : 15;
+            s.temp = Math.max(minTemp, (s.temp || 22) - 1);
             self._climateScheduleDirty = true;
             self.updateClimateScheduleUI();
         });
@@ -5203,6 +5205,15 @@ var VC = {
             }
             if (!self.vehicleState.climateSchedule) self.vehicleState.climateSchedule = {};
             var s = self.vehicleState.climateSchedule;
+            s.tempOffset = (data.climateTempOffset === 14 || data.climateTempOffset === 16)
+                ? data.climateTempOffset : 14;
+            s.minTemp = (data.climateMinTempC === 15 || data.climateMinTempC === 17)
+                ? data.climateMinTempC : 15;
+            s.maxTemp = (data.climateMaxTempC === 31 || data.climateMaxTempC === 33)
+                ? data.climateMaxTempC : 31;
+            if (typeof s.temp === 'number') {
+                s.temp = Math.max(s.minTemp, Math.min(s.maxTemp, s.temp));
+            }
             s.supported = data.supported !== false;
             if (data.supported === false) {
                 console.debug('[VC] climate-schedule cloud not ready — reason:',
@@ -5265,7 +5276,7 @@ var VC = {
                 // never turn a 17C booking into 31C.
                 var rawTemp = self._positiveInteger(first.mainSettingTemp);
                 if (rawTemp !== null && rawTemp >= 1 && rawTemp <= 17) {
-                    s.reportedTemp = rawTemp + 14;
+                    s.reportedTemp = rawTemp + (typeof s.tempOffset === 'number' ? s.tempOffset : 14);
                     s.temp = s.reportedTemp;
                 }
                 var span = self._positiveInteger(

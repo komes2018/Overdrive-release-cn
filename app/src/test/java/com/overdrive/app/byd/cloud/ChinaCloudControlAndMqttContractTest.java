@@ -269,6 +269,27 @@ public class ChinaCloudControlAndMqttContractTest {
         assertTrue(proximity.contains("new VehicleCommandRouter.LockCommand(false)"));
     }
 
+    @Test
+    public void climateOnCommandAndRouterWireChinaVsOverseasScale() throws IOException {
+        assertTrue(new com.overdrive.app.byd.routing.VehicleCommandRouter.ClimateOnCommand(17, 10, true).hasCloudPath());
+        assertTrue(new com.overdrive.app.byd.routing.VehicleCommandRouter.ClimateOnCommand(22, 10, true).hasCloudPath());
+        assertTrue(new com.overdrive.app.byd.routing.VehicleCommandRouter.ClimateOnCommand(33, 10, true).hasCloudPath());
+        assertFalse(new com.overdrive.app.byd.routing.VehicleCommandRouter.ClimateOnCommand(15, 10, true).hasCloudPath());
+        assertFalse(new com.overdrive.app.byd.routing.VehicleCommandRouter.ClimateOnCommand(16, 10, true).hasCloudPath());
+
+        assertTrue(new com.overdrive.app.byd.routing.VehicleCommandRouter.ClimateOnCommand(15, 10, false).hasCloudPath());
+        assertTrue(new com.overdrive.app.byd.routing.VehicleCommandRouter.ClimateOnCommand(22, 10, false).hasCloudPath());
+        assertTrue(new com.overdrive.app.byd.routing.VehicleCommandRouter.ClimateOnCommand(31, 10, false).hasCloudPath());
+        assertFalse(new com.overdrive.app.byd.routing.VehicleCommandRouter.ClimateOnCommand(32, 10, false).hasCloudPath());
+        assertFalse(new com.overdrive.app.byd.routing.VehicleCommandRouter.ClimateOnCommand(33, 10, false).hasCloudPath());
+
+        String router = read("app/src/main/java/com/overdrive/app/byd/routing/VehicleCommandRouter.java");
+        assertTrue(router.contains("BydCloudClient.climateStartParams(tempCelsius, remoteDurationMinutes, cn)"));
+        assertTrue(router.contains("BydCloudClient.climateScheduleParams(mode, bookingId, bookingTimeSeconds,\n"
+                + "                            tempCelsius, durationMinutes, cn)"));
+        assertTrue(router.contains("boolean cn = client != null && client.isChinaRegion();"));
+    }
+
     private static String read(String relativePath) throws IOException {
         Path current = Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize();
         while (current != null) {
