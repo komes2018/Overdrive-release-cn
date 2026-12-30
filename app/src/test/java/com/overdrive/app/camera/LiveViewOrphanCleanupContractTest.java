@@ -161,7 +161,7 @@ public class LiveViewOrphanCleanupContractTest {
         assertTrue(countOccurrences(
                 source, "android.os.SystemClock.elapsedRealtime()") >= 5);
         assertTrue(source.contains(
-                "long now = android.os.SystemClock.elapsedRealtime()"));
+                "now = android.os.SystemClock.elapsedRealtime()"));
         assertFalse(source.contains("lastClientDisconnectTime"));
     }
 

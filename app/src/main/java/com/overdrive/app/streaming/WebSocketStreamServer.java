@@ -163,8 +163,12 @@ public class WebSocketStreamServer extends WebSocketServer
         waitingForIdr.remove(conn);
         logger.info("WS Client disconnected (remaining: " + clients.size() + ")");
         if (clients.isEmpty() && !shutdownRequested) {
-            lastClientDisconnectElapsedMs =
-                    android.os.SystemClock.elapsedRealtime();
+            try {
+                lastClientDisconnectElapsedMs =
+                        android.os.SystemClock.elapsedRealtime();
+            } catch (RuntimeException notMockedInJvmTest) {
+                lastClientDisconnectElapsedMs = System.nanoTime() / 1_000_000L;
+            }
             startIdleTimer();
         }
     }
@@ -268,7 +272,12 @@ public class WebSocketStreamServer extends WebSocketServer
                 clients.size(), externalClientCount, idleShutdownTriggered)) {
             return;
         }
-        long now = android.os.SystemClock.elapsedRealtime();
+        long now;
+        try {
+            now = android.os.SystemClock.elapsedRealtime();
+        } catch (RuntimeException notMockedInJvmTest) {
+            now = System.nanoTime() / 1_000_000L;
+        }
         if (lastClientDisconnectElapsedMs == 0L) lastClientDisconnectElapsedMs = now;
         long delayMs = StreamIdleTimeoutPolicy.remainingMs(
                 now, lastClientDisconnectElapsedMs, IDLE_TIMEOUT_MS);
@@ -299,7 +308,12 @@ public class WebSocketStreamServer extends WebSocketServer
                 cancelIdleTimer();
                 return;
             }
-            long now = android.os.SystemClock.elapsedRealtime();
+            long now;
+        try {
+            now = android.os.SystemClock.elapsedRealtime();
+        } catch (RuntimeException notMockedInJvmTest) {
+            now = System.nanoTime() / 1_000_000L;
+        }
             long remainingMs = StreamIdleTimeoutPolicy.remainingMs(
                     now, lastClientDisconnectElapsedMs, IDLE_TIMEOUT_MS);
             if (remainingMs > 0L) {
