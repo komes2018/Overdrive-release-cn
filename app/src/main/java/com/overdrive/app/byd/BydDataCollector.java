@@ -14121,7 +14121,28 @@ public class BydDataCollector {
 
     // --- Climate Control ---
 
+    static boolean isVehiclePoweredOffForLocalAc(
+            int powerLevel, boolean accAuthoritative, boolean accOn) {
+        if (powerLevel >= 0 && powerLevel <= 3) {
+            return powerLevel < 2;
+        }
+        return accAuthoritative && !accOn;
+    }
+
     public boolean setAcPower(boolean on) {
+        int powerLevel = readPowerLevelNow();
+        boolean accAuth = false;
+        boolean accOn = false;
+        try {
+            accAuth = com.overdrive.app.monitor.AccMonitor.isAccStateAuthoritative();
+            accOn = com.overdrive.app.monitor.AccMonitor.isAccOn();
+        } catch (Throwable ignored) {}
+        if (isVehiclePoweredOffForLocalAc(powerLevel, accAuth, accOn)) {
+            logger.warn("AC " + (on ? "start" : "stop")
+                    + " refused locally: vehicle is powered off (powerLevel="
+                    + powerLevel + ", accAuth=" + accAuth + ", accOn=" + accOn + ")");
+            return false;
+        }
         // Use the named start()/stop() methods on BYDAutoAcDevice — these actually
         // turn the AC system on/off. The previous implementation used AC_AUTO_MODE_SET
         // which only toggles AUTO mode (automatic climate control) without stopping the

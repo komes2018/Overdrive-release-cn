@@ -59,6 +59,36 @@ public final class BydCloudClient {
         return isShared;
     }
 
+    public boolean isChinaRegion() {
+        return config != null && config.isChinaRegion();
+    }
+
+    public static String powerOffCommandType(boolean isChinaRegion) {
+        return isChinaRegion ? "CLOSEAIR" : "TURNOFFENGINE";
+    }
+
+    public static String climateOffCommandType(boolean isChinaRegion) {
+        return isChinaRegion ? "TURNOFFAIR" : "CLOSEAIR";
+    }
+
+    public static String windowVentCommandType(boolean isChinaRegion) {
+        return isChinaRegion ? "DOWNWINDOW" : "OPENWINDOW";
+    }
+
+    public static String batteryHeatCommandType(boolean isChinaRegion) {
+        return isChinaRegion ? "WARMBATTERY" : "BATTERYHEAT";
+    }
+
+    public static JSONObject batteryHeatParams(boolean isChinaRegion, boolean enabled) throws Exception {
+        JSONObject extra = new JSONObject();
+        if (isChinaRegion) {
+            extra.put("warmStat", enabled ? 1 : 2);
+        } else {
+            extra.put("batteryHeatSwitch", enabled ? 1 : 0);
+        }
+        return extra;
+    }
+
     public String getTargetBrand() {
         return (targetBrand != null && !targetBrand.trim().isEmpty())
                 ? targetBrand.trim() : BydCloudConfig.CN_TARGET_BRAND;
@@ -955,38 +985,129 @@ public final class BydCloudClient {
         return false;
     }
 
+    static JSONObject populateStartChargingNowInner(JSONObject inner, boolean isChinaRegion,
+                                                    String vin, int cnVersion) throws Exception {
+        inner.put("vin", vin);
+        inner.put("status", "1");
+        if (isChinaRegion) {
+            inner.put("version", String.valueOf(cnVersion));
+        } else {
+            inner.put("timeZone", "");
+        }
+        return inner;
+    }
+
+    static JSONObject populateSmartChargeResultInner(JSONObject inner, boolean isChinaRegion,
+                                                     String vin, String token) throws Exception {
+        inner.put("vin", vin);
+        if (isChinaRegion) {
+            inner.put("smartChargeUuid", token);
+        } else {
+            inner.put("requestSerial", token);
+        }
+        return inner;
+    }
+
+    static String extractSmartChargeToken(JSONObject response, String contentKey,
+                                          boolean isChinaRegion) {
+        if (response == null) return null;
+        JSONObject decoded = decodeRespondData(response, contentKey);
+        String[] keys = isChinaRegion
+                ? new String[] { "smartChargeUuid", "smartChargeUUID", "uuid", "requestSerial" }
+                : new String[] { "requestSerial", "smartChargeUuid", "smartChargeUUID", "uuid" };
+        String token = findTokenInJson(decoded, keys, 0);
+        if (token != null) return token;
+        if (isChinaRegion) {
+            return bareRespondDataText(response.optString("respondData", ""), contentKey);
+        }
+        return null;
+    }
+
+    private static String findTokenInJson(JSONObject obj, String[] keys, int depth) {
+        if (obj == null || depth > 3) return null;
+        for (String key : keys) {
+            String value = obj.optString(key, "").trim();
+            if (!value.isEmpty() && !"null".equalsIgnoreCase(value)) {
+                return value;
+            }
+        }
+        String nestedData = findTokenInJson(obj.optJSONObject("data"), keys, depth + 1);
+        if (nestedData != null) return nestedData;
+        return findTokenInJson(obj.optJSONObject("respondData"), keys, depth + 1);
+    }
+
+    /** 0=pending/unknown, 1=success, 2=failure. Supports nested CN payloads and smartChargeResult. */
+    static int smartChargeTerminalState(JSONObject decoded, boolean isChinaRegion) {
+        return smartChargeTerminalState(decoded, isChinaRegion, 0);
+    }
+
+    private static int smartChargeTerminalState(JSONObject decoded, boolean isChinaRegion, int depth) {
+        if (decoded == null || depth > 3) return 0;
+        boolean hasRes = decoded.has("res") && !decoded.isNull("res");
+        boolean hasResult = decoded.has("smartChargeResult") && !decoded.isNull("smartChargeResult");
+        if (!hasRes && !hasResult) {
+            int nested = smartChargeTerminalState(decoded.optJSONObject("respondData"), isChinaRegion, depth + 1);
+            if (nested != 0) return nested;
+            return smartChargeTerminalState(decoded.optJSONObject("data"), isChinaRegion, depth + 1);
+        }
+        String field = hasRes ? "res" : "smartChargeResult";
+        int value = decoded.optInt(field, -1);
+        if (value == 1) return 0;
+        if (value == 2 || (isChinaRegion && value == 4)) return 1;
+        return 2;
+    }
+
     /**
      * Start charging now. The cloud's status="0" counterpart is not exposed:
      * it can report success while leaving the vehicle charging.
      */
     public boolean startChargingNow(String vin) throws IOException {
         BydCloudSession s = ensureSession();
+        boolean cn = config.isChinaRegion();
+        return attemptStartChargingNow(s, vin,
+                "/control/smartCharge/changeChargeStatue",
+                "/control/smartCharge/changeResult",
+                0, cn);
+    }
+
+    private boolean attemptStartChargingNow(BydCloudSession s, String vin,
+                                            String startEndpoint, String resultEndpoint,
+                                            int cnVersion, boolean allowV2Fallback) throws IOException {
+        boolean cn = config.isChinaRegion();
         long nowMs = System.currentTimeMillis();
         JSONObject inner = buildInner(nowMs);
         try {
-            inner.put("vin", vin);
-            inner.put("timeZone", "");
-            inner.put("status", "1");
+            populateStartChargingNowInner(inner, cn, vin, cnVersion);
         } catch (Exception e) {
             throw new IOException("Failed to build immediate-charge request", e);
         }
         TokenEnvelope env = buildTokenOuterEnvelope(nowMs, s, inner);
-        JSONObject response = transport.postSecure("/control/smartCharge/changeChargeStatue", env.outer);
+        JSONObject response = transport.postSecure(startEndpoint, env.outer);
         String code = response.optString("code", "");
         if (!"0".equals(code)) {
             String msg = response.optString("message", "");
-            logger.warn("Immediate charge start failed: code=" + code + " message=" + msg);
+            logger.warn("Immediate charge start failed (" + startEndpoint + "): code=" + code + " message=" + msg);
             if (CLOUD_CODE_VEHICLE_UNREACHABLE.equals(code)) {
                 throw new SmartChargeVehicleUnreachableException("immediate charge start", msg);
             }
+            if (allowV2Fallback && !"20".equals(code) && !"22".equals(code)) {
+                logger.info("China smartCharge v1 rejected (code=" + code
+                        + "); retrying v2 endpoint /control/smartCharge/changeChargeStatue2");
+                return attemptStartChargingNow(s, vin,
+                        "/control/smartCharge/changeChargeStatue2",
+                        "/control/smartCharge/changeResult2",
+                        1, false);
+            }
             return false;
         }
-        String requestSerial = extractRequestSerial(response, env.contentKey);
-        if (requestSerial == null) {
-            logger.warn("Immediate charge start accepted without requestSerial; cannot confirm completion");
+        String token = extractSmartChargeToken(response, env.contentKey, cn);
+        if (token == null) {
+            logger.warn("Immediate charge start accepted (" + startEndpoint
+                    + ") without token; cannot confirm completion respondData="
+                    + decodeRespondDataSafe(response, env.contentKey));
             return false;
         }
-        boolean confirmed = pollSmartChargeResult(vin, requestSerial,
+        boolean confirmed = pollSmartChargeResult(vin, token, resultEndpoint,
                 SMART_CHARGE_CONFIRM_ATTEMPTS, SMART_CHARGE_CONFIRM_SLEEP_MS);
         if (confirmed) {
             try {
@@ -1092,7 +1213,7 @@ public final class BydCloudClient {
             return false;
         }
 
-        String requestSerial = extractRequestSerial(response, env.contentKey);
+        String requestSerial = extractSmartChargeToken(response, env.contentKey, config.isChinaRegion());
         if (requestSerial == null || requestSerial.isEmpty()) {
             logger.warn("smartCharge save accepted without requestSerial; cannot confirm completion");
             return false;
@@ -1137,9 +1258,16 @@ public final class BydCloudClient {
      * Poll /control/smartCharge/changeResult until res != 1 (terminal).
      * Per pyBYD: res == 2 is success; any other terminal int is failure.
      */
-    private boolean pollSmartChargeResult(String vin, String requestSerial,
+    private boolean pollSmartChargeResult(String vin, String token,
+                                          int attempts, long sleepMs) throws IOException {
+        return pollSmartChargeResult(vin, token, "/control/smartCharge/changeResult",
+                attempts, sleepMs);
+    }
+
+    private boolean pollSmartChargeResult(String vin, String token, String resultEndpoint,
                                           int attempts, long sleepMs) throws IOException {
         BydCloudSession s = ensureSession();
+        boolean cn = config.isChinaRegion();
         // The BYD app typically resolves changeResult within ~5–10s. Callers pass
         // a bounded attempts × sleep budget; for the save path this is kept well
         // under the router's cloud timeout since the result is already accepted.
@@ -1147,38 +1275,37 @@ public final class BydCloudClient {
             long nowMs = System.currentTimeMillis();
             JSONObject inner = buildInner(nowMs);
             try {
-                inner.put("vin", vin);
-                inner.put("requestSerial", requestSerial);
+                populateSmartChargeResultInner(inner, cn, vin, token);
             } catch (Exception e) {
                 throw new IOException("Failed to build changeResult request", e);
             }
             TokenEnvelope env = buildTokenOuterEnvelope(nowMs, s, inner);
-            JSONObject response = transport.postSecure("/control/smartCharge/changeResult", env.outer);
+            JSONObject response = transport.postSecure(resultEndpoint, env.outer);
             String code = response.optString("code", "");
             if (!"0".equals(code)) {
                 String msg = response.optString("message", "");
                 String detail = decodeRespondDataSafe(response, env.contentKey);
-                logger.warn("smartCharge changeResult failed: attempt=" + attempt
+                logger.warn("smartCharge changeResult failed (" + resultEndpoint + "): attempt=" + attempt
                         + " code=" + code + " message=" + msg + " respondData=" + detail);
                 return false;
             }
             JSONObject decoded = decodeRespondData(response, env.contentKey);
             if (decoded == null) {
-                logger.info("smartCharge changeResult: empty respondData attempt=" + attempt);
+                logger.info("smartCharge changeResult (" + resultEndpoint + "): empty respondData attempt=" + attempt);
             } else {
-                int res = decoded.optInt("res", -1);
-                if (res != 1) {
-                    boolean success = (res == 2);
-                    logger.info("smartCharge changeResult terminal: res=" + res
-                            + " success=" + success + " attempts=" + (attempt + 1));
+                int terminalState = smartChargeTerminalState(decoded, cn);
+                if (terminalState != 0) {
+                    boolean success = (terminalState == 1);
+                    logger.info("smartCharge changeResult terminal (" + resultEndpoint + "): state="
+                            + terminalState + " success=" + success + " attempts=" + (attempt + 1));
                     return success;
                 }
             }
             try { Thread.sleep(sleepMs); }
             catch (InterruptedException ie) { Thread.currentThread().interrupt(); return false; }
         }
-        logger.warn("smartCharge changeResult: timed out after " + attempts
-                + " polls (requestSerial=" + requestSerial + ")");
+        logger.warn("smartCharge changeResult (" + resultEndpoint + "): timed out after " + attempts
+                + " polls (token=" + token + ")");
         return false;
     }
 
@@ -1466,7 +1593,7 @@ public final class BydCloudClient {
         if ("OPENTRUNK".equals(commandType) || "CLOSETRUNK".equals(commandType)) {
             return DrivingSafetyGuard.GUARD_TRUNK;
         }
-        if ("TURNOFFENGINE".equals(commandType)) {
+        if ("TURNOFFENGINE".equals(commandType) || "CLOSEAIR".equals(commandType)) {
             return DrivingSafetyGuard.GUARD_VEHICLE_POWER;
         }
         return null;
@@ -1526,17 +1653,22 @@ public final class BydCloudClient {
         return inner;
     }
 
+    static int remoteControlPollMaxAttempts(String commandType) {
+        return "OPENAIR".equals(commandType) ? 16 : 10;
+    }
+
     private boolean pollRemoteControlResult(String vin, String requestSerial, boolean ownSerial,
                                             String commandType, BydCloudSession s) throws IOException {
         String lastReply = "none";
         String lastError = null;
-        for (int attempt = 1; attempt <= 10; attempt++) {
+        int maxAttempts = remoteControlPollMaxAttempts(commandType);
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
                 Thread.sleep(1500L);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 if (attempt > 1) {
-                    logger.warn("Remote command polling cancelled without terminal success ("
+                    logger.warn("Remote command " + commandType + " polling cancelled without terminal success ("
                             + pollContext(ownSerial, attempt - 1, lastReply, lastError) + ")");
                 }
                 return false;
@@ -1573,10 +1705,10 @@ public final class BydCloudClient {
                 JSONObject result = BydCloudTransport.decryptRespondData(rd, env.contentKey);
                 int terminalState = remoteControlTerminalState(result);
                 if (terminalState == 1) {
-                    logger.info("Remote command succeeded (attempt " + attempt + ")");
+                    logger.info("Remote command " + commandType + " succeeded (attempt " + attempt + ")");
                     return true;
                 } else if (terminalState == 2) {
-                    logger.warn("Remote command failed with terminal result: "
+                    logger.warn("Remote command " + commandType + " failed with terminal result: "
                             + clipForLog(redactVin(result).toString()));
                     return false;
                 }
@@ -1590,8 +1722,8 @@ public final class BydCloudClient {
             }
         }
 
-        logger.warn("Remote command polling timed out without terminal success ("
-                + pollContext(ownSerial, 10, lastReply, lastError) + ")");
+        logger.warn("Remote command " + commandType + " polling timed out without terminal success ("
+                + pollContext(ownSerial, maxAttempts, lastReply, lastError) + ")");
         return false;
     }
 

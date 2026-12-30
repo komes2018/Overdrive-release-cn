@@ -108,8 +108,9 @@ public final class CloudCapabilities {
             case SMART_CHARGING:
                 return hasFunction("1012");
             case POWER_OFF:
-                // The one-click shutdown (TURNOFFENGINE) is function 1031.
-                return hasFunction("1031");
+                // Overseas one-click shutdown (TURNOFFENGINE) is function 1031;
+                // domestic China shutdown (CLOSEAIR / CONTROL_SHUTDOWN) is function 1009.
+                return hasAnyFunction("1031", "1009");
             case NONE:
             default:
                 return true;
@@ -235,6 +236,7 @@ public final class CloudCapabilities {
                 "10030010", // SEAT_STEERING_WHEEL
                 "10300004", // SEAT_STEERING_WHEEL (alt)
                 "1012",     // SMART_CHARGING
+                "1009",     // POWER_OFF (CN CONTROL_SHUTDOWN / CLOSEAIR)
                 "1031"      // POWER_OFF (TURNOFFENGINE)
         );
         Map<String, Integer> learnInfo = new HashMap<>();

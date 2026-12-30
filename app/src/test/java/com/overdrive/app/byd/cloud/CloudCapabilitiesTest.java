@@ -164,6 +164,11 @@ public class CloudCapabilitiesTest {
         assertTrue(CloudCapabilities.fromResponses("VIN", supported, null, 1L)
                 .supports(CloudCapabilities.Feature.POWER_OFF));
 
+        JSONObject chinaFunction = new JSONObject().put("cfFixedList", new JSONArray()
+                .put(new JSONObject().put("functionNo", "1009")));
+        assertTrue(CloudCapabilities.fromResponses("VIN", chinaFunction, null, 1L)
+                .supports(CloudCapabilities.Feature.POWER_OFF));
+
         JSONObject unsupported = new JSONObject().put("cfFixedList", new JSONArray()
                 .put(new JSONObject().put("functionNo", "1005")));
         assertFalse(CloudCapabilities.fromResponses("VIN", unsupported, null, 1L)

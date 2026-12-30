@@ -6,11 +6,13 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.overdrive.app.byd.cloud.crypto.BydCryptoUtils;
+import com.overdrive.app.byd.routing.DrivingSafetyGuard;
 
 import org.json.JSONObject;
 import org.junit.Test;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -128,6 +130,111 @@ public class ChinaCloudControlAndMqttContractTest {
         assertTrue(BydCloudMqttSubscriber.isGenuineAuthFailure("HTTP 401 Unauthorized"));
         assertTrue(BydCloudMqttSubscriber.isGenuineAuthFailure("HTTP 403 Forbidden"));
         assertTrue(BydCloudMqttSubscriber.isGenuineAuthFailure("Not authorized to connect"));
+    }
+
+    @Test
+    public void chinaRemoteCommandTypesPayloadsAndPowerOffSafetyGuardMatchOceanApk() throws Exception {
+        assertEquals("CLOSEAIR", BydCloudClient.powerOffCommandType(true));
+        assertEquals("TURNOFFENGINE", BydCloudClient.powerOffCommandType(false));
+        assertEquals("TURNOFFAIR", BydCloudClient.climateOffCommandType(true));
+        assertEquals("CLOSEAIR", BydCloudClient.climateOffCommandType(false));
+        assertEquals("DOWNWINDOW", BydCloudClient.windowVentCommandType(true));
+        assertEquals("OPENWINDOW", BydCloudClient.windowVentCommandType(false));
+        assertEquals("WARMBATTERY", BydCloudClient.batteryHeatCommandType(true));
+        assertEquals("BATTERYHEAT", BydCloudClient.batteryHeatCommandType(false));
+
+        JSONObject cnHeatOn = BydCloudClient.batteryHeatParams(true, true);
+        assertEquals(1, cnHeatOn.getInt("warmStat"));
+        assertFalse(cnHeatOn.has("batteryHeatSwitch"));
+        JSONObject cnHeatOff = BydCloudClient.batteryHeatParams(true, false);
+        assertEquals(2, cnHeatOff.getInt("warmStat"));
+        assertFalse(cnHeatOff.has("batteryHeatSwitch"));
+
+        JSONObject osHeatOn = BydCloudClient.batteryHeatParams(false, true);
+        assertEquals(1, osHeatOn.getInt("batteryHeatSwitch"));
+        assertFalse(osHeatOn.has("warmStat"));
+        JSONObject osHeatOff = BydCloudClient.batteryHeatParams(false, false);
+        assertEquals(0, osHeatOff.getInt("batteryHeatSwitch"));
+        assertFalse(osHeatOff.has("warmStat"));
+
+        Method guardMethod = BydCloudClient.class.getDeclaredMethod(
+                "drivingSafetyGuardForRemoteCommand", String.class);
+        guardMethod.setAccessible(true);
+        assertEquals(DrivingSafetyGuard.GUARD_VEHICLE_POWER,
+                guardMethod.invoke(null, "CLOSEAIR"));
+        assertEquals(DrivingSafetyGuard.GUARD_VEHICLE_POWER,
+                guardMethod.invoke(null, "TURNOFFENGINE"));
+        assertNull(guardMethod.invoke(null, "TURNOFFAIR"));
+    }
+
+    @Test
+    public void smartChargeImmediateStartAndPollingMatchChinaAndOverseasContracts() throws Exception {
+        JSONObject cnStartV1 = BydCloudClient.populateStartChargingNowInner(
+                new JSONObject(), true, "CN_VIN", 0);
+        assertEquals("CN_VIN", cnStartV1.getString("vin"));
+        assertEquals("1", cnStartV1.getString("status"));
+        assertEquals("0", cnStartV1.getString("version"));
+        assertFalse(cnStartV1.has("timeZone"));
+
+        JSONObject cnStartV2 = BydCloudClient.populateStartChargingNowInner(
+                new JSONObject(), true, "CN_VIN", 1);
+        assertEquals("1", cnStartV2.getString("version"));
+        assertFalse(cnStartV2.has("timeZone"));
+
+        JSONObject osStart = BydCloudClient.populateStartChargingNowInner(
+                new JSONObject(), false, "OS_VIN", 0);
+        assertEquals("OS_VIN", osStart.getString("vin"));
+        assertEquals("1", osStart.getString("status"));
+        assertEquals("", osStart.getString("timeZone"));
+        assertFalse(osStart.has("version"));
+
+        JSONObject cnPoll = BydCloudClient.populateSmartChargeResultInner(
+                new JSONObject(), true, "CN_VIN", "uuid-123");
+        assertEquals("CN_VIN", cnPoll.getString("vin"));
+        assertEquals("uuid-123", cnPoll.getString("smartChargeUuid"));
+        assertFalse(cnPoll.has("requestSerial"));
+
+        JSONObject osPoll = BydCloudClient.populateSmartChargeResultInner(
+                new JSONObject(), false, "OS_VIN", "serial-456");
+        assertEquals("OS_VIN", osPoll.getString("vin"));
+        assertEquals("serial-456", osPoll.getString("requestSerial"));
+        assertFalse(osPoll.has("smartChargeUuid"));
+
+        String cnUuidHex = BydCryptoUtils.aesEncryptHex(
+                "{\"smartChargeUuid\":\"cn-u1\",\"requestSerial\":\"cn-rs\"}", FIXTURE_AES_HEX);
+        assertEquals("cn-u1", BydCloudClient.extractSmartChargeToken(
+                new JSONObject().put("respondData", cnUuidHex), FIXTURE_AES_HEX, true));
+        assertEquals("cn-rs", BydCloudClient.extractSmartChargeToken(
+                new JSONObject().put("respondData", cnUuidHex), FIXTURE_AES_HEX, false));
+
+        String cnNestedHex = BydCryptoUtils.aesEncryptHex(
+                "{\"data\":{\"smartChargeUUID\":\"nested-u2\"}}", FIXTURE_AES_HEX);
+        assertEquals("nested-u2", BydCloudClient.extractSmartChargeToken(
+                new JSONObject().put("respondData", cnNestedHex), FIXTURE_AES_HEX, true));
+
+        String cnFallbackUuidHex = BydCryptoUtils.aesEncryptHex(
+                "{\"uuid\":\"plain-u3\"}", FIXTURE_AES_HEX);
+        assertEquals("plain-u3", BydCloudClient.extractSmartChargeToken(
+                new JSONObject().put("respondData", cnFallbackUuidHex), FIXTURE_AES_HEX, true));
+
+        String cnBareHex = BydCryptoUtils.aesEncryptHex("bare-token-9", FIXTURE_AES_HEX);
+        assertEquals("bare-token-9", BydCloudClient.extractSmartChargeToken(
+                new JSONObject().put("respondData", cnBareHex), FIXTURE_AES_HEX, true));
+        assertNull(BydCloudClient.extractSmartChargeToken(
+                new JSONObject().put("respondData", cnBareHex), FIXTURE_AES_HEX, false));
+
+        assertEquals(0, BydCloudClient.smartChargeTerminalState(null, true));
+        assertEquals(0, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", 1), true));
+        assertEquals(1, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", 2), true));
+        assertEquals(1, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", 4), true));
+        assertEquals(2, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", 4), false));
+        assertEquals(2, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", 3), true));
+        assertEquals(1, BydCloudClient.smartChargeTerminalState(
+                new JSONObject().put("data", new JSONObject().put("smartChargeResult", 2)), true));
+        assertEquals(1, BydCloudClient.smartChargeTerminalState(
+                new JSONObject().put("respondData", new JSONObject().put("res", 4)), true));
+        assertEquals(2, BydCloudClient.smartChargeTerminalState(
+                new JSONObject().put("respondData", new JSONObject().put("smartChargeResult", 3)), true));
     }
 
     @Test

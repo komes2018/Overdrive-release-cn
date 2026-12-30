@@ -362,6 +362,14 @@ public final class VehicleCommandRouter {
         public boolean localOnlyWhenAwake() { return false; }
 
         /**
+         * True for SDK_FIRST commands whose local HAL setter can silently return
+         * success (no-op) when the vehicle is confirmed powered off (ACC/powerLevel OFF),
+         * so {@link #runSdkFirst} should skip the local leg and route straight to BYD Cloud.
+         * Unlike {@link #localOnlyWhenAwake()}, this does NOT forbid cloud fallback when awake.
+         */
+        public boolean preferCloudWhenPoweredOff() { return localOnlyWhenAwake(); }
+
+        /**
          * Whether Home Assistant / MQTT may use this command's normal router path.
          *
          * <p>MQTT remains local by default. Commands must opt in only when their cloud leg is
@@ -559,9 +567,10 @@ public final class VehicleCommandRouter {
 
     /**
      * Vehicle power off. Default mode prefers BYD Cloud's terminally confirmed one-click shutdown
-     * (TURNOFFENGINE, function 1031, CLOUD_FIRST) and falls back to the local remote-key frame
-     * when cloud is offline or fails. Passing {@code cloudOnly=true} restricts execution to BYD
-     * Cloud only. Both paths share the permanent parked-only motion-safety guard.
+     * (China: CLOSEAIR / function 1009; overseas: TURNOFFENGINE / function 1031, CLOUD_FIRST)
+     * and falls back to the local remote-key frame when cloud is offline or fails. Passing
+     * {@code cloudOnly=true} restricts execution to BYD Cloud only. Both paths share the
+     * permanent parked-only motion-safety guard.
      */
     public static final class VehiclePowerOffCommand extends VehicleCommand {
         private final boolean cloudOnly;
@@ -574,10 +583,11 @@ public final class VehicleCommandRouter {
             return cloudOnly ? RoutePreference.CLOUD_ONLY : RoutePreference.CLOUD_FIRST;
         }
         // RemoteKeyControl HAL can return rc=0 even when the BCM ignores the fixed 26-byte frame,
-        // so awake vehicles must not short-circuit past terminally confirmed BYD Cloud TURNOFFENGINE.
+        // so awake vehicles must not short-circuit past terminally confirmed BYD Cloud shutdown.
         public boolean isLatencySensitive() { return false; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
-            return remoteCommand(client, vin, "TURNOFFENGINE", null);
+            boolean cn = client != null && client.isChinaRegion();
+            return remoteCommand(client, vin, BydCloudClient.powerOffCommandType(cn), null);
         }
         public boolean executeViaSdk(BydDataCollector c) {
             if (cloudOnly) return false;
@@ -607,6 +617,7 @@ public final class VehicleCommandRouter {
         }
         public Capability sdkCapability() { return Capability.AVAILABLE; }
         public RoutePreference defaultPreference() { return RoutePreference.SDK_FIRST; }
+        @Override public long cloudTimeoutMs() { return 40_000L; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
             if (!isCloudTemperatureRepresentable() || !isCloudDurationRepresentable()) {
                 return CloudOutcome.unsupported();
@@ -656,12 +667,15 @@ public final class VehicleCommandRouter {
         public Capability sdkCapability() { return Capability.AVAILABLE; }
         public RoutePreference defaultPreference() { return RoutePreference.SDK_FIRST; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
-            return remoteCommand(client, vin, "CLOSEAIR", null);
+            boolean cn = client != null && client.isChinaRegion();
+            return remoteCommand(client, vin, BydCloudClient.climateOffCommandType(cn), null);
         }
         public boolean executeViaSdk(BydDataCollector c) { return c.setAcPower(false); }
         public CloudCapabilities.Feature cloudFeature() { return CloudCapabilities.Feature.CLIMATE; }
-        // CLOSEAIR ends the REMOTE conditioning session — on an occupied, running car the
-        // vehicle responds by powering itself down. See localOnlyWhenAwake().
+        // On China, cloud sends TURNOFFAIR (function 1030, AC-only off without powering down the
+        // vehicle); full vehicle shutdown + AC off uses VehiclePowerOffCommand (CLOSEAIR / 1009).
+        // On overseas stacks, CLOSEAIR ends the REMOTE conditioning session — on an occupied,
+        // running car the vehicle responds by powering itself down. See localOnlyWhenAwake().
         public boolean localOnlyWhenAwake() { return true; }
         public boolean allowCloudFallbackFromMqtt() { return true; }
     }
@@ -709,6 +723,7 @@ public final class VehicleCommandRouter {
         public Capability cloudCapability() { return Capability.AVAILABLE; }
         public Capability sdkCapability() { return Capability.AVAILABLE; }
         public RoutePreference defaultPreference() { return RoutePreference.SDK_FIRST; }
+        @Override public boolean preferCloudWhenPoweredOff() { return true; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
             return remoteCommand(client, vin, "CLOSEWINDOW", null);
         }
@@ -745,7 +760,8 @@ public final class VehicleCommandRouter {
         public RoutePreference defaultPreference() { return RoutePreference.CLOUD_FIRST; }
         public boolean preferLocalWhenOccupiedOrAwake() { return true; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
-            return remoteCommand(client, vin, "OPENWINDOW", null);
+            boolean cn = client != null && client.isChinaRegion();
+            return remoteCommand(client, vin, BydCloudClient.windowVentCommandType(cn), null);
         }
         public boolean executeViaSdk(BydDataCollector c) {
             return c.moveAllSideWindowsToPercent(LOCAL_VENT_PERCENT);
@@ -768,9 +784,10 @@ public final class VehicleCommandRouter {
         public boolean preferLocalWhenOccupiedOrAwake() { return true; }
         public boolean executeViaSdk(BydDataCollector c) { return c.setBatteryPreheat(enabled); }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
-            JSONObject extra = new JSONObject();
-            extra.put("batteryHeatSwitch", enabled ? 1 : 0);
-            return remoteCommand(client, vin, "BATTERYHEAT", extra);
+            boolean cn = client != null && client.isChinaRegion();
+            return remoteCommand(client, vin,
+                    BydCloudClient.batteryHeatCommandType(cn),
+                    BydCloudClient.batteryHeatParams(cn, enabled));
         }
         public CloudCapabilities.Feature cloudFeature() { return CloudCapabilities.Feature.BATTERY_HEAT; }
         public boolean requiresKnownCloudFeature() { return true; }
@@ -812,6 +829,7 @@ public final class VehicleCommandRouter {
         public Capability cloudCapability() { return Capability.AVAILABLE; }
         public Capability sdkCapability() { return Capability.AVAILABLE; }
         public RoutePreference defaultPreference() { return RoutePreference.SDK_FIRST; }
+        @Override public boolean preferCloudWhenPoweredOff() { return true; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
             return remoteCommand(client, vin, "CLOSETRUNK", null);
         }
@@ -1100,6 +1118,7 @@ public final class VehicleCommandRouter {
         // the SDK path fixes the reported "driver seat heating turns on both seats" bug;
         // cloud stays as the fallback for when the local write is refused (e.g. parked).
         public RoutePreference defaultPreference() { return RoutePreference.SDK_FIRST; }
+        @Override public boolean preferCloudWhenPoweredOff() { return true; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) {
             // runCloudCall constructs a state-preserving composite, including
             // the current steering-wheel field, immediately before dispatch.
@@ -1156,6 +1175,7 @@ public final class VehicleCommandRouter {
         // (position,level) is per-seat; the cloud path is a composite that would drive
         // both seats. Prefer the per-seat SDK write; cloud is the fallback.
         public RoutePreference defaultPreference() { return RoutePreference.SDK_FIRST; }
+        @Override public boolean preferCloudWhenPoweredOff() { return true; }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) {
             // See SeatHeatCommand: bypassing runCloudCall would lose the
             // fresh full composite and could overwrite sibling controls.
@@ -1395,6 +1415,7 @@ public final class VehicleCommandRouter {
         public Capability cloudCapability() { return Capability.AVAILABLE; }
         public Capability sdkCapability() { return Capability.AVAILABLE; }
         public RoutePreference defaultPreference() { return RoutePreference.SDK_FIRST; }
+        @Override public boolean preferCloudWhenPoweredOff() { return true; }
         /**
          * runCloudCall handles all SeatClimateCommand instances together so
          * the full seat snapshot and explicit wheel target are sent atomically.
@@ -2097,7 +2118,7 @@ public final class VehicleCommandRouter {
      * is harmlessly idempotent (it has already cleared its state by this point).
      */
     private static void retireAcAutoOffWindow(VehicleCommand cmd, CommandResult result) {
-        if (!(cmd instanceof ClimateOffCommand)) return;
+        if (!(cmd instanceof ClimateOffCommand) && !(cmd instanceof VehiclePowerOffCommand)) return;
         if (result == null || result.outcome != Outcome.SUCCESS) return;
         try {
             com.overdrive.app.byd.AcAutoOffTimer.cancel();
@@ -2257,7 +2278,7 @@ public final class VehicleCommandRouter {
             ClimateOnCommand climateOn = (ClimateOnCommand) cmd;
             remoteClimateActiveUntilMs = System.currentTimeMillis()
                     + TimeUnit.MINUTES.toMillis(climateOn.remoteDurationMinutes);
-        } else if (cmd instanceof ClimateOffCommand) {
+        } else if (cmd instanceof ClimateOffCommand || cmd instanceof VehiclePowerOffCommand) {
             remoteClimateActiveUntilMs = 0L;
         }
     }
@@ -2392,8 +2413,11 @@ public final class VehicleCommandRouter {
      */
     private CommandResult runSdkFirst(VehicleCommand cmd) {
         long start = System.currentTimeMillis();
+        boolean skipLocalWhenPoweredOff = (cmd.localOnlyWhenAwake() || cmd.preferCloudWhenPoweredOff())
+                && cmd.hasCloudPath()
+                && isVehicleConfirmedPoweredOff();
         SdkLeg sdkLeg = null;
-        if (cmd.hasSdkPath()) {
+        if (cmd.hasSdkPath() && !skipLocalWhenPoweredOff) {
             sdkLeg = invokeSdk(cmd);
             if (sdkLeg.success) {
                 return CommandResult.success(Path.SDK, msg("local_sent"),
@@ -2425,9 +2449,11 @@ public final class VehicleCommandRouter {
         }
         CloudCallResult cr = runCloudCall(cmd);
         long elapsed = System.currentTimeMillis() - start;
+        Path cloudPath = (sdkLeg != null) ? Path.SDK_THEN_CLOUD : Path.CLOUD;
         if (cr.outcome == CloudOutcomeKind.SUCCESS) {
-            return CommandResult.success(Path.SDK_THEN_CLOUD,
-                    msg("local_unavailable_used_cloud"), elapsed);
+            return CommandResult.success(cloudPath,
+                    sdkLeg != null ? msg("local_unavailable_used_cloud") : msg("cloud_sent"),
+                    elapsed);
         }
         if (cr.outcome == CloudOutcomeKind.RATE_LIMITED) {
             return CommandResult.rateLimited(msg("rate_limited"), elapsed);
@@ -2441,7 +2467,7 @@ public final class VehicleCommandRouter {
             return CommandResult.notSupported(msg("not_supported"));
         }
         String failMsg = (cr.message != null && !cr.message.isEmpty()) ? cr.message : msg("cloud_failed");
-        return CommandResult.failed(Path.SDK_THEN_CLOUD, failMsg, elapsed, cr.error);
+        return CommandResult.failed(cloudPath, failMsg, elapsed, cr.error);
     }
 
     private CommandResult mapCloudOnlyResult(CloudCallResult cr, long elapsed) {
@@ -3111,8 +3137,45 @@ public final class VehicleCommandRouter {
     }
 
     private boolean isVehicleAwake() {
-        BydVehicleData d = BydDataCollector.getInstance().getData();
+        BydDataCollector collector = BydDataCollector.getInstance();
+        if (collector == null) return false;
+        try {
+            int live = collector.readPowerLevelNow();
+            if (live >= 0 && live <= 3) return live >= 2;
+        } catch (Throwable ignored) {}
+        BydVehicleData d = collector.getData();
         return d != null && d.powerLevel != BydVehicleData.UNAVAILABLE && d.powerLevel >= 2;
+    }
+
+    static boolean isVehiclePoweredOffState(int livePowerLevel, int snapshotPowerLevel,
+                                            boolean accAuthoritative, boolean accOn) {
+        if (livePowerLevel >= 0 && livePowerLevel <= 3) {
+            return livePowerLevel < 2;
+        }
+        if (accAuthoritative) {
+            return !accOn;
+        }
+        return snapshotPowerLevel >= 0 && snapshotPowerLevel < 2;
+    }
+
+    private boolean isVehicleConfirmedPoweredOff() {
+        BydDataCollector collector = BydDataCollector.getInstance();
+        int livePowerLevel = BydVehicleData.UNAVAILABLE;
+        int snapshotPowerLevel = BydVehicleData.UNAVAILABLE;
+        if (collector != null) {
+            try {
+                livePowerLevel = collector.readPowerLevelNow();
+            } catch (Throwable ignored) {}
+            BydVehicleData data = collector.getData();
+            if (data != null) snapshotPowerLevel = data.powerLevel;
+        }
+        boolean accAuth = false;
+        boolean accOn = false;
+        try {
+            accAuth = com.overdrive.app.monitor.AccMonitor.isAccStateAuthoritative();
+            accOn = com.overdrive.app.monitor.AccMonitor.isAccOn();
+        } catch (Throwable ignored) {}
+        return isVehiclePoweredOffState(livePowerLevel, snapshotPowerLevel, accAuth, accOn);
     }
 
     /**
