@@ -1103,7 +1103,7 @@
                         <div class="setting-row" style="border-bottom:none;">
                             <div class="setting-info">
                                 <div class="setting-name" data-i18n="surveillance.schedule_enable">启用定时计划</div>
-                                <div class="setting-desc" data-i18n="surveillance.schedule_enable_desc">仅在指定的日期和时段启用驻车监控。</div>
+                                <div class="setting-desc" data-i18n="surveillance.schedule_enable_desc">仅在指定的日期和时段启用驻车监控；关闭后按哨兵总开关全天生效。</div>
                             </div>
                             <div class="setting-control">
                                 <label class="toggle-switch">
@@ -1123,9 +1123,9 @@
                             <div style="margin-top:12px;">
                                 <button class="btn btn-primary" id="scheduleSaveBtn" style="width:100%;" onclick="ScheduleEditor.save()" data-i18n="surveillance.schedule_save">保存定时计划</button>
                             </div>
-                            
-                            <div style="margin-top:8px; font-size:12px; color:var(--text-muted);" id="scheduleSummary"></div>
                         </div>
+
+                        <div style="margin-top:8px; font-size:12px; color:var(--text-muted);" id="scheduleSummary"></div>
                     </div>
                 </div>
 
@@ -2225,7 +2225,7 @@
     <script src="../shared/settings-hydration.js?v=1"></script>
     <script src="../shared/surveillance.js?v=survtoggle14"></script>
     <script src="../shared/safe-locations.js?v=4"></script>
-    <script src="../shared/roi-schedule.js?v=5"></script>
+    <script src="../shared/roi-schedule.js?v=6"></script>
     <script src="../shared/parking-settings.js?v=5"></script>
     <script>
         function toggleSidebar() {

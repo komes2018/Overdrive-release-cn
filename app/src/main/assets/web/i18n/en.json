@@ -2492,7 +2492,7 @@
         "roi_status_off": "{camera}: Full frame (ROI off)",
         "schedule_title": "Surveillance Schedule",
         "schedule_enable": "Enable Schedule",
-        "schedule_enable_desc": "Only activate surveillance during specific days and hours",
+        "schedule_enable_desc": "Only activate surveillance during specific days and hours. When off, surveillance runs whenever enabled.",
         "schedule_hint": "Add time windows when surveillance should be active. Outside these windows, surveillance mode won't start even if ACC is off.",
         "schedule_add_window": "+ Add Time Window",
         "schedule_save": "Save Schedule",

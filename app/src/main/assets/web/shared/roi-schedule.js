@@ -401,11 +401,14 @@ var RoiEditor = (function() {
 
 
 // Schedule Editor — ES5 compatible
-// Toggle = UI only. Save = commits to backend.
+// Enabling opens the editor until Save commits; turning OFF immediately
+// persists scheduleEnabled=false (preserving saved rules for re-enable).
 
 var ScheduleEditor = (function() {
     'use strict';
     var rules = [];
+    var persistedEnabled = false;
+    var saving = false;
     // i18n: derive short weekday names lazily at render time from Intl using a known week (Sun..Sat).
     function getDayNames() {
         var lang = (window.BYD && BYD.i18n && BYD.i18n.getLang) ? String(BYD.i18n.getLang() || '') : 'zh-CN';
@@ -426,27 +429,76 @@ var ScheduleEditor = (function() {
         if (!_scheduleI18nHooked && window.BYD && BYD.i18n && typeof BYD.i18n.onChange === 'function') {
             _scheduleI18nHooked = true;
             BYD.i18n.onChange(function () {
-                if (document.getElementById('scheduleRules')) renderRules();
+                if (document.getElementById('scheduleRulesList')) renderRules();
                 else updateSummary();
             });
         }
         return loadConfig();
     }
     function pad(n) { return n < 10 ? '0'+n : ''+n; }
+    function setBadge(textKey, active) {
+        var badge = document.getElementById('scheduleBadge');
+        if (badge) {
+            badge.textContent = BYD.i18n.t(textKey);
+            badge.className = 'status-badge ' + (active ? 'active' : 'inactive');
+        }
+    }
+    function setContentVisible(visible) {
+        var content = document.getElementById('scheduleContent');
+        if (content) content.style.display = visible ? 'block' : 'none';
+    }
 
     function toggle() {
         var cb = document.getElementById('scheduleEnabled'), en = cb ? cb.checked : false;
-        document.getElementById('scheduleContent').style.display = en ? 'block' : 'none';
-        var badge = document.getElementById('scheduleBadge');
-        if (badge) { badge.textContent = en ? BYD.i18n.t('roi.editing') : BYD.i18n.t('status.off'); badge.className = 'status-badge '+(en?'active':'inactive'); }
+        if (saving) {
+            if (cb) cb.checked = !en;
+            return;
+        }
+        setContentVisible(en);
+        if (en) {
+            setBadge(persistedEnabled ? 'roi.badge_on' : 'roi.editing', true);
+            updateSaveBtn(); updateSummary();
+            return;
+        }
+        setBadge('roi.badge_off', false);
         updateSaveBtn(); updateSummary();
+        if (!persistedEnabled) return;
+
+        // Immediately persist OFF without sending rules so saved windows stay intact
+        // on the backend for re-enabling later.
+        saving = true;
+        if (cb) cb.disabled = true;
+        var saveBtn = document.getElementById('scheduleSaveBtn');
+        if (saveBtn) saveBtn.disabled = true;
+        fetch('/api/surveillance/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scheduleEnabled: false })
+        }).then(function(r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+        }).then(function(d) {
+            if (d && d.success === false) throw new Error(d.error || 'save_failed');
+            persistedEnabled = false;
+            setBadge('roi.badge_off', false);
+            _roiToast(BYD.i18n.t('roi.schedule_saved'), 'success');
+        }).catch(function() {
+            if (cb) cb.checked = true;
+            setContentVisible(true);
+            setBadge('roi.badge_on', true);
+            _roiToast(BYD.i18n.t('roi.save_failed'), 'error');
+        }).then(function() {
+            saving = false;
+            if (cb) cb.disabled = false;
+            if (saveBtn) saveBtn.disabled = false;
+            updateSaveBtn(); updateSummary();
+        });
     }
     function addRule() {
         rules.push({ days:[1,2,3,4,5], startHour:18, startMin:0, endHour:8, endMin:0 });
-        document.getElementById('scheduleContent').style.display = 'block';
+        setContentVisible(true);
         var cb = document.getElementById('scheduleEnabled'); if (cb) cb.checked = true;
-        var badge = document.getElementById('scheduleBadge');
-        if (badge) { badge.textContent = BYD.i18n.t('roi.editing'); badge.className = 'status-badge active'; }
+        setBadge('roi.editing', true);
         renderRules();
     }
     function removeRule(i) { rules.splice(i, 1); renderRules(); }
@@ -520,6 +572,7 @@ var ScheduleEditor = (function() {
         el.textContent = parts.join(' | '); el.style.color = '#22c55e';
     }
     function save() {
+        if (saving) return;
         var cb = document.getElementById('scheduleEnabled'), en = cb ? cb.checked : false;
         // If enabled with no rules, auto-disable instead of blocking save
         if (en && rules.length === 0) { en = false; if (cb) cb.checked = false; }
@@ -527,29 +580,37 @@ var ScheduleEditor = (function() {
         var payload = { scheduleEnabled: en, scheduleRules: [] };
         for (var i = 0; i < rules.length; i++) payload.scheduleRules.push({ days:rules[i].days, startHour:rules[i].startHour, startMin:rules[i].startMin, endHour:rules[i].endHour, endMin:rules[i].endMin });
         var saveBtn = document.getElementById('scheduleSaveBtn');
+        saving = true;
         if (saveBtn) saveBtn.disabled = true;
+        if (cb) cb.disabled = true;
         fetch('/api/surveillance/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)})
             .then(function(r){
                 if (!r.ok) throw new Error('HTTP ' + r.status);
                 return r.json();
             }).then(function(d){
                 if (d && d.success === false) throw new Error(d.error || 'save_failed');
+                persistedEnabled = en;
+                setContentVisible(en);
+                setBadge(en ? 'roi.badge_on' : 'roi.badge_off', en);
                 _roiToast(BYD.i18n.t('roi.schedule_saved'),'success');
-                var badge = document.getElementById('scheduleBadge');
-                if (badge) { badge.textContent = en ? BYD.i18n.t('roi.badge_on') : BYD.i18n.t('roi.badge_off'); badge.className = 'status-badge '+(en?'active':'inactive'); }
             }).catch(function(){ _roiToast(BYD.i18n.t('roi.save_failed'),'error'); })
-            .then(function(){ if (saveBtn) saveBtn.disabled = false; updateSaveBtn(); });
+            .then(function(){
+                saving = false;
+                if (saveBtn) saveBtn.disabled = false;
+                if (cb) cb.disabled = false;
+                updateSaveBtn(); updateSummary();
+            });
     }
     function loadConfig() {
         return fetch('/api/surveillance/config').then(function(r){return r.json();}).then(function(d) {
             var cfg = d.config || d;
             var en = cfg.scheduleEnabled || false; rules = [];
+            persistedEnabled = !!en;
             var arr = cfg.scheduleRules;
             if (arr && arr.length) { for (var i=0;i<arr.length;i++) rules.push({days:arr[i].days||[],startHour:arr[i].startHour||0,startMin:arr[i].startMin||0,endHour:arr[i].endHour||23,endMin:arr[i].endMin||59}); }
-            var cb = document.getElementById('scheduleEnabled'); if (cb) cb.checked = en;
-            document.getElementById('scheduleContent').style.display = (en || rules.length > 0) ? 'block' : 'none';
-            var badge = document.getElementById('scheduleBadge');
-            if (badge) { badge.textContent = en ? BYD.i18n.t('roi.badge_on') : BYD.i18n.t('roi.badge_off'); badge.className = 'status-badge '+(en?'active':'inactive'); }
+            var cb = document.getElementById('scheduleEnabled'); if (cb) cb.checked = persistedEnabled;
+            setContentVisible(persistedEnabled);
+            setBadge(persistedEnabled ? 'roi.badge_on' : 'roi.badge_off', persistedEnabled);
             renderRules();
         }).catch(function(){});
     }

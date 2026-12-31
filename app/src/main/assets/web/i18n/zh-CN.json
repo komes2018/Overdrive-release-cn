@@ -2179,7 +2179,7 @@
         "roi_status_off": "{camera}：全画幅检测（未限定防区）",
         "schedule_title": "监控定时计划",
         "schedule_enable": "启用定时计划",
-        "schedule_enable_desc": "仅在指定的日期和时段启用驻车监控。",
+        "schedule_enable_desc": "仅在指定的日期和时段启用驻车监控；关闭后按哨兵总开关全天生效。",
         "schedule_hint": "添加监控生效的时间段。在此之外，即使车辆熄火下电，监控也不会启动。",
         "schedule_add_window": "+ 添加时间窗口",
         "schedule_save": "保存定时计划",

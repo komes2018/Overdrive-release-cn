@@ -3927,7 +3927,6 @@ BYD.surveillance = {
     _tabFieldMap: {
         general: [
             'enabled',
-            'scheduleEnabled', 'scheduleRules',
             'deterrentAction', 'deterrentCooldownSeconds'
             // Screen deterrent fields (screenDeterrentEnabled / Duration /
             // Message / image) are intentionally OUT of the tab map: they
