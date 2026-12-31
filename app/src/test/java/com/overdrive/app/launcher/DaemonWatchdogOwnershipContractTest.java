@@ -66,15 +66,17 @@ public class DaemonWatchdogOwnershipContractTest {
                             pidFile.toString())
                     .replace("/data/local/tmp/cam_watchdog.lock",
                             lockDir.toString())
-                    // Make both contenders reach the atomic directory
-                    // acquisition together.
-                    .replace(
-                            "if mkdir \"$WATCHDOG_LOCK_DIR\" 2>/dev/null; then",
-                            "sleep 1\n"
-                                    + "  if mkdir \"$WATCHDOG_LOCK_DIR\" "
-                                    + "2>/dev/null; then")
+                    // Make both contenders reach the first atomic directory
+                    // acquisition together without delaying stale-lock retry.
+                    .replaceFirst(
+                            java.util.regex.Pattern.quote(
+                                    "if mkdir \"$WATCHDOG_LOCK_DIR\" 2>/dev/null; then"),
+                            java.util.regex.Matcher.quoteReplacement(
+                                    "sleep 1\n"
+                                            + "  if mkdir \"$WATCHDOG_LOCK_DIR\" "
+                                            + "2>/dev/null; then"))
                     + "\necho $$ >> \"" + owners + "\"\n"
-                    + "sleep 1\n";
+                    + "sleep 2\n";
             Files.write(scriptPath,
                     protocol.getBytes(StandardCharsets.UTF_8));
 
