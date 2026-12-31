@@ -142,17 +142,26 @@ public final class EncoderLane {
     public void initRecorder(GpuMosaicRecorder newRecorder,
                              HardwareEventRecorderGpu newEncoder,
                              Runnable onReady) {
+        initRecorder(newRecorder, newEncoder, onReady, null);
+    }
+
+    public void initRecorder(GpuMosaicRecorder newRecorder,
+                             HardwareEventRecorderGpu newEncoder,
+                             Runnable onReady,
+                             Runnable onCompleted) {
         if (shutdownRequested.get()) {
             logger.warn("initRecorder ignored — lane already shut down");
+            runCompletionQuietly(onCompleted);
             return;
         }
         ensureThreadStarted();
         Handler h = handler;
         if (h == null) {
             logger.error("initRecorder: lane thread unavailable");
+            runCompletionQuietly(onCompleted);
             return;
         }
-        h.post(() -> {
+        boolean posted = h.post(() -> {
             try {
                 if (!ensureLaneContextLocked()) {
                     logger.error("initRecorder: lane EGL context unavailable");
@@ -168,8 +177,21 @@ public final class EncoderLane {
                 }
             } catch (Exception e) {
                 logger.error("Failed to initialize recorder on EncoderLane", e);
+            } finally {
+                runCompletionQuietly(onCompleted);
             }
         });
+        if (!posted) {
+            logger.error("initRecorder: failed to post to lane thread");
+            runCompletionQuietly(onCompleted);
+        }
+    }
+
+    private static void runCompletionQuietly(Runnable onCompleted) {
+        if (onCompleted == null) return;
+        try {
+            onCompleted.run();
+        } catch (Throwable ignored) {}
     }
 
     /** Hands the newest published frame to the lane. Acquisition thread. */

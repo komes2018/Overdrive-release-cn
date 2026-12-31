@@ -310,7 +310,19 @@ public class AvcHalWarmup {
                 }
 
                 try {
-                    Thread.sleep(HAL_WARMUP_DELAY_MS);
+                    // The settle exists for a freshly launched AVC. When AVC was
+                    // already alive, only top up to HAL_WARMUP_DELAY_MS of its
+                    // process age (field: pid alive since boot still paid the
+                    // full 4 s on every Live View cold start). Unknown age keeps
+                    // the historical full wait.
+                    long settleMs = launchAttempted
+                            ? HAL_WARMUP_DELAY_MS
+                            : runningAvcSettleMs(beforeLaunch.pid);
+                    if (settleMs >= HAL_WARMUP_DELAY_MS) {
+                        Thread.sleep(HAL_WARMUP_DELAY_MS);
+                    } else if (settleMs > 0L) {
+                        Thread.sleep(settleMs);
+                    }
                     if (!isWarmupStillRequired(stillRequired)) {
                         logger.info("AVC warmup cancelled during HAL settle; "
                             + "suppressing recovery relaunch");
@@ -390,6 +402,87 @@ public class AvcHalWarmup {
             } finally {
                 coldOpenWarmupInProgress = false;
             }
+        }
+    }
+
+    /**
+     * HAL settle still owed for an AVC process that was already running before
+     * this warmup. Logs the decision; any probe failure returns the full delay.
+     */
+    private static long runningAvcSettleMs(int pid) {
+        long ageMs = readProcessAgeMs(pid);
+        long settleMs = remainingSettleMsForRunningAvc(ageMs);
+        if (ageMs < 0L) {
+            logger.info("AVC process age unavailable (pid=" + pid
+                    + "); keeping full " + HAL_WARMUP_DELAY_MS + "ms HAL settle");
+        } else if (settleMs == 0L) {
+            logger.info("AVC alive for " + ageMs + "ms (pid=" + pid
+                    + "); HAL already settled — skipping settle delay");
+        } else {
+            logger.info("AVC alive for " + ageMs + "ms (pid=" + pid
+                    + "); topping up HAL settle by " + settleMs + "ms");
+        }
+        return settleMs;
+    }
+
+    /** Remaining settle for a running AVC of the given age; negative age = unknown = full wait. */
+    static long remainingSettleMsForRunningAvc(long processAgeMs) {
+        if (processAgeMs < 0L) return HAL_WARMUP_DELAY_MS;
+        return Math.max(0L, HAL_WARMUP_DELAY_MS - processAgeMs);
+    }
+
+    /** Age of {@code pid} from /proc (shell UID has readproc); -1 when unavailable. */
+    private static long readProcessAgeMs(int pid) {
+        if (pid <= 0) return -1L;
+        try {
+            String stat = readFirstLine("/proc/" + pid + "/stat");
+            String uptime = readFirstLine("/proc/uptime");
+            long clkTck = 100L;
+            try {
+                long v = android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK);
+                if (v > 0L) clkTck = v;
+            } catch (Throwable ignored) {
+                // USER_HZ is 100 on every Android kernel ABI.
+            }
+            return parseProcessAgeMs(stat, uptime, clkTck);
+        } catch (Throwable t) {
+            return -1L;
+        }
+    }
+
+    private static String readFirstLine(String path) throws java.io.IOException {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(
+                new java.io.FileReader(path))) {
+            return r.readLine();
+        }
+    }
+
+    /**
+     * Parses process age from a {@code /proc/<pid>/stat} line (starttime = field
+     * 22, clock ticks since boot) and a {@code /proc/uptime} line. The comm field
+     * may contain spaces/parentheses, so fields are counted after the last ')'.
+     *
+     * @return age in ms, or -1 when either input is malformed
+     */
+    static long parseProcessAgeMs(String statLine, String uptimeLine, long clkTck) {
+        if (statLine == null || uptimeLine == null || clkTck <= 0L) return -1L;
+        int close = statLine.lastIndexOf(')');
+        if (close < 0 || close + 2 > statLine.length()) return -1L;
+        String[] rest = statLine.substring(close + 2).trim().split("\\s+");
+        // rest[0] is field 3 (state) → field 22 (starttime) is rest[19].
+        if (rest.length < 20) return -1L;
+        String[] up = uptimeLine.trim().split("\\s+");
+        if (up.length < 1) return -1L;
+        try {
+            long startTicks = Long.parseLong(rest[19]);
+            double uptimeSec = Double.parseDouble(up[0]);
+            if (startTicks < 0L || uptimeSec <= 0d) return -1L;
+            long startMs = startTicks * 1000L / clkTck;
+            long uptimeMs = (long) (uptimeSec * 1000d);
+            long age = uptimeMs - startMs;
+            return age >= 0L ? age : -1L;
+        } catch (NumberFormatException e) {
+            return -1L;
         }
     }
 

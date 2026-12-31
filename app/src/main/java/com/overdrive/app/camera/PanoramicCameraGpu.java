@@ -2285,8 +2285,15 @@ public class PanoramicCameraGpu {
      * @param encoder Hardware encoder providing the input surface
      */
     public void initRecorderOnGlThread(GpuMosaicRecorder recorder, HardwareEventRecorderGpu encoder) {
+        initRecorderOnGlThread(recorder, encoder, null);
+    }
+
+    public void initRecorderOnGlThread(GpuMosaicRecorder recorder,
+                                       HardwareEventRecorderGpu encoder,
+                                       Runnable onCompleted) {
         if (glHandler == null) {
             logger.error( "GL thread not started");
+            runCompletionQuietly(onCompleted);
             return;
         }
         
@@ -2301,17 +2308,18 @@ public class PanoramicCameraGpu {
             EncoderLane lane = ensureEncoderLane();
             if (lane == null) {
                 logger.error("Decoupled lane unavailable — recorder init skipped");
+                runCompletionQuietly(onCompleted);
                 return;
             }
             lane.initRecorder(recorder, encoder, () -> {
                 if (recorderInitCallback != null) {
                     recorderInitCallback.run();
                 }
-            });
+            }, onCompleted);
             return;
         }
 
-        glHandler.post(() -> {
+        boolean posted = glHandler.post(() -> {
             try {
                 recorder.init(eglCore, encoder);
                 // Wire the HAL-contention probe so the recorder's safety valve
@@ -2331,8 +2339,21 @@ public class PanoramicCameraGpu {
                 }
             } catch (Exception e) {
                 logger.error( "Failed to initialize recorder on GL thread", e);
+            } finally {
+                runCompletionQuietly(onCompleted);
             }
         });
+        if (!posted) {
+            logger.error("GL thread rejected recorder initialization");
+            runCompletionQuietly(onCompleted);
+        }
+    }
+
+    private static void runCompletionQuietly(Runnable onCompleted) {
+        if (onCompleted == null) return;
+        try {
+            onCompleted.run();
+        } catch (Throwable ignored) {}
     }
     
     // Callback for when recorder is initialized

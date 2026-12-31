@@ -420,6 +420,8 @@ public class GpuSurveillancePipeline {
     private static final long OWNER_RELEASE_AUDIT_DELAY_MS = 2_000L;
     private static final long OWNER_RELEASE_AUDIT_RETRY_MS = 250L;
     private static final long OWNER_RELEASE_AUDIT_MAX_WAIT_MS = 60_000L;
+    private static final long RECORDER_INIT_WAIT_MS = 2_000L;
+    private static final long ENCODER_FORMAT_READY_WAIT_MS = 1_500L;
     private final java.util.concurrent.ScheduledThreadPoolExecutor
         ownerReleaseAuditExecutor = newOwnerReleaseAuditExecutor();
     private final java.util.concurrent.atomic.AtomicLong ownerReleaseAuditSequence =
@@ -2954,14 +2956,12 @@ public class GpuSurveillancePipeline {
                 }
             });
             
-            // Wait for camera to fully initialize and GL context to be ready.
-            // This isn't an oem-parity concern — the sleep gives MediaCodec
-            // time to consume the first encoder input frame so the
-            // INFO_OUTPUT_FORMAT_CHANGED callback fires and the encoder format
-            // is saved for reuse. Field log (camera_daemon_20260604_120145.log)
-            // showed every startRecording() returning formatAvailable=false
-            // when this sleep was skipped on dilink4 — recording never started.
-            Thread.sleep(1500);
+            // Camera/GL readiness is now guaranteed synchronously by
+            // camera.start(startEpoch) (blocks on initDone.await until EGL,
+            // HAL open, running=true and renderLoop are published). Encoder
+            // format readiness (INFO_OUTPUT_FORMAT_CHANGED) is awaited
+            // event-driven right after recorder GL bind below instead of a
+            // blind 1500ms sleep here.
             requireCurrentCameraStartEpoch(startEpoch, "camera warmup");
 
             // Verify the camera GL-thread runnable actually completed without
@@ -3018,14 +3018,23 @@ public class GpuSurveillancePipeline {
             
             // Initialize recorder on GL thread (CRITICAL: must be on GL thread!)
             if (camera.getEglCore() != null) {
-                camera.initRecorderOnGlThread(recorder, encoder);
+                final java.util.concurrent.CountDownLatch recorderInitLatch =
+                    new java.util.concurrent.CountDownLatch(1);
+                camera.initRecorderOnGlThread(recorder, encoder, recorderInitLatch::countDown);
                 logger.info( "Recorder initialization scheduled on GL thread");
-                // Wait for recorder GL bind to complete on the GL thread —
-                // initRecorderOnGlThread schedules the bind via glHandler.post,
-                // and a downstream startRecording() before the bind completes
-                // fails with formatAvailable=false. Removing this sleep on
-                // dilink4 broke recording in the field log.
-                Thread.sleep(500);
+                // Wait event-driven for recorder GL bind to complete on the GL
+                // thread, then wait (event-driven) for the encoder's first
+                // INFO_OUTPUT_FORMAT_CHANGED so downstream startRecording()
+                // does not fail with formatAvailable=false while avoiding
+                // unnecessary blind sleeps on warm/fast cold starts.
+                recorderInitLatch.await(
+                    RECORDER_INIT_WAIT_MS,
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
+                requireCurrentCameraStartEpoch(startEpoch, "recorder init");
+                if (encoder != null && !encoder.isFormatAvailable()) {
+                    encoder.waitForFormat(ENCODER_FORMAT_READY_WAIT_MS);
+                    requireCurrentCameraStartEpoch(startEpoch, "encoder format warmup");
+                }
             }
             
             // DON'T auto-enable streaming - enable on-demand when client requests

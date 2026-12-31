@@ -179,6 +179,23 @@ public class StreamingApiHandler {
     // {success:false, starting:true} so the JS poll loop just waits.
     private static final java.util.concurrent.atomic.AtomicBoolean panoStartInFlight =
         new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static final Object panoStartWaitLock = new Object();
+    private static final long MAX_STREAM_VIEW_WAIT_MS = 3_000L;
+    private static volatile boolean pendingLiveViewStreamPreEnable = false;
+    private static volatile boolean pendingLiveViewBroadway = false;
+
+    public static long clampStreamViewWaitMs(String rawParam) {
+        if (rawParam == null) return 0L;
+        String trimmed = rawParam.trim();
+        if (trimmed.isEmpty()) return 0L;
+        try {
+            long parsed = Long.parseLong(trimmed);
+            if (parsed <= 0L) return 0L;
+            return Math.min(parsed, MAX_STREAM_VIEW_WAIT_MS);
+        } catch (NumberFormatException ignored) {
+            return 0L;
+        }
+    }
 
     // A Live View request can cold-start the pano pipeline, then disappear before
     // the follow-up poll enables streaming (for example, an auth redirect closes
@@ -403,6 +420,28 @@ public class StreamingApiHandler {
                     // only extends stale work and can launch AVC before the
                     // pipeline's lifecycle admission checks run.
                     pano.start();
+                    if (pendingLiveViewStreamPreEnable && pano.isRunning()) {
+                        try {
+                            int desiredView = getLastDesiredViewMode();
+                            if (desiredView >= 0 && desiredView <= 5) {
+                                if (!pano.isStreamingEnabled()) {
+                                    GpuPipelineConfig.StreamingQuality q =
+                                        effectiveStreamingQuality(pendingLiveViewBroadway);
+                                    pano.enableStreaming(q.width, q.height, q.fps, q.bitrate);
+                                }
+                                pano.setStreamViewMode(desiredView);
+                                try {
+                                    pano.reattachOwnStreamCallback();
+                                } catch (Throwable t) {
+                                    CameraDaemon.log("PanoColdStart reattachOwnStreamCallback failed: "
+                                        + t.getMessage());
+                                }
+                            }
+                        } catch (Throwable t) {
+                            CameraDaemon.log("PanoColdStart stream pre-enable failed: "
+                                + t.getMessage());
+                        }
+                    }
                     // This cold-start ran OUTSIDE RecordingModeManager (it's the
                     // blind-spot arm path), so the camera is now up at the
                     // pipeline's full default profile. Tell RMM to reconcile: if
@@ -434,7 +473,12 @@ public class StreamingApiHandler {
                 } catch (Throwable t) {
                     CameraDaemon.log("ensurePanoStartedNonBlocking: " + t.getMessage());
                 } finally {
+                    pendingLiveViewStreamPreEnable = false;
+                    pendingLiveViewBroadway = false;
                     panoStartInFlight.set(false);
+                    synchronized (panoStartWaitLock) {
+                        panoStartWaitLock.notifyAll();
+                    }
                 }
             }, "PanoColdStart");
             coldStart.setDaemon(true);
@@ -448,6 +492,28 @@ public class StreamingApiHandler {
             armLiveViewOrphanWatchdog(pano);
         }
         return false;
+    }
+
+    private static boolean awaitPanoColdStart(
+            GpuSurveillancePipeline pano, long waitMs, ViewRequest request) {
+        if (pano == null) return false;
+        if (pano.isRunning()) return true;
+        if (waitMs <= 0L) return false;
+        long deadline = android.os.SystemClock.elapsedRealtime()
+                + Math.min(waitMs, MAX_STREAM_VIEW_WAIT_MS);
+        synchronized (panoStartWaitLock) {
+            while (panoStartInFlight.get() && (request == null || request.isCurrent())) {
+                long remaining = deadline - android.os.SystemClock.elapsedRealtime();
+                if (remaining <= 0L) break;
+                try {
+                    panoStartWaitLock.wait(Math.min(remaining, 250L));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        return pano.isRunning();
     }
 
     /**
@@ -681,12 +747,14 @@ public class StreamingApiHandler {
             int queryStart = viewPath.indexOf('?');
             String modeString = queryStart >= 0 ? viewPath.substring(0, queryStart) : viewPath;
             int viewMode = Integer.parseInt(modeString);
+            long waitMs = clampStreamViewWaitMs(GenAiApiHandler.queryParam(path, "waitMs"));
             handleStreamViewMode(
                     out,
                     viewMode,
                     parseViewRequest(path),
                     "broadway".equalsIgnoreCase(
-                            GenAiApiHandler.queryParam(path, "decoder")));
+                            GenAiApiHandler.queryParam(path, "decoder")),
+                    waitMs);
             return true;
         }
         // Blind-spot (view 7/8) LIVE stitch tuning, used by the RoadSense Blind
@@ -2227,7 +2295,8 @@ public class StreamingApiHandler {
             OutputStream out,
             int viewMode,
             ViewRequest request,
-            boolean broadwayDecoder) throws Exception {
+            boolean broadwayDecoder,
+            long waitMs) throws Exception {
         // Live-view stream accepts only modes 0-6. Blind-spot views 7/8 are
         // NOT valid here — they belong to the dedicated BS pipeline on port
         // 8889 and must route through /api/bs/view/{mode} (validated at
@@ -2283,21 +2352,44 @@ public class StreamingApiHandler {
             return;
         }
 
-        // Auto-start pipeline if not running. Cold-start is async — the
-        // 4-9s warmup runs on a dedup'd worker thread and we report
-        // starting=true so the JS poll loop just waits.
-        if (!ensurePanoStartedNonBlocking(pipeline)) {
+        // Auto-start pipeline if not running. Cold-start runs on a dedup'd
+        // worker thread (which pre-enables streaming + view mode before RMM
+        // reconciles). When waitMs > 0, hold this HTTP request briefly for
+        // completion so ready clients avoid extra polling RTTs.
+        if (!pipeline.isRunning()) {
+            pendingLiveViewBroadway = broadwayDecoder;
+            pendingLiveViewStreamPreEnable = true;
+        }
+        boolean ready = ensurePanoStartedNonBlocking(pipeline);
+        if (!ready) {
             armLiveViewOrphanWatchdog(pipeline);
-            JSONObject pending = new JSONObject();
-            pending.put("success", false);
-            pending.put("viewMode", viewMode);
-            pending.put("starting", true);
-            pending.put("error", Messages.getOrDefault("errors.stream_pipeline_starting", "Pipeline starting — try again in a few seconds"));
-            pending.put("errorCode", "pano_starting");
-            HttpResponse.sendJson(out, pending.toString());
-            return;
+            if (waitMs > 0L) {
+                ready = awaitPanoColdStart(pipeline, waitMs, request);
+            }
+            if (!ready) {
+                if (!ensureCurrentViewRequest(out, viewMode, request)) return;
+                JSONObject pending = new JSONObject();
+                pending.put("success", false);
+                pending.put("viewMode", viewMode);
+                pending.put("starting", true);
+                pending.put("error", Messages.getOrDefault("errors.stream_pipeline_starting", "Pipeline starting — try again in a few seconds"));
+                pending.put("errorCode", "pano_starting");
+                HttpResponse.sendJson(out, pending.toString());
+                return;
+            }
         }
         if (!ensureCurrentViewRequest(out, viewMode, request)) return;
+        if (pipeline.isRunning() && pipeline.isStreamingEnabled()
+                && pipeline.getStreamViewMode() == viewMode) {
+            String[] modeNamesReady = {"Mosaic", "Front", "Right", "Rear", "Left", "Raw", "OEM Dashcam",
+                                       "BlindSpot L", "BlindSpot R"};
+            JSONObject ok = new JSONObject();
+            ok.put("success", true);
+            ok.put("viewMode", viewMode);
+            ok.put("viewName", viewMode < modeNamesReady.length ? modeNamesReady[viewMode] : "Unknown");
+            HttpResponse.sendJson(out, ok.toString());
+            return;
+        }
 
         // Enable streaming first if not enabled. enableStreaming is
         // synchronous (allocates encoder + scaler on the GL thread) and

@@ -324,6 +324,7 @@ public class HardwareEventRecorderGpu {
     // on weak-memory ARM cores the trigger could spin the full 2 s on a stale
     // null even after the drainer published the format.
     private volatile MediaFormat savedFormat = null;  // Save format for reuse
+    private final Object formatReadyLock = new Object();
 
     // FIX (audit R5): timestamp of last successful encoded-output dequeue.
     // RMM's wedge ticker reads this via getLastEncodedFrameMs() to detect
@@ -3021,22 +3022,39 @@ public class HardwareEventRecorderGpu {
      * @return true if format became available, false if timeout
      */
     public boolean waitForFormat(long timeoutMs) {
-        long startTime = android.os.SystemClock.elapsedRealtime();
-        while (savedFormat == null) {
-            if (android.os.SystemClock.elapsedRealtime() - startTime > timeoutMs) {
-                return false;
-            }
-            try {
-                Thread.sleep(50);
-            } catch (InterruptedException e) {
-                // Preserve interrupt status so outer callers (lifecycle
-                // executor, stop coordinators) observe the cancellation
-                // signal instead of seeing only a `false` return.
-                Thread.currentThread().interrupt();
-                return false;
-            }
+        if (savedFormat != null) {
+            return true;
         }
-        return true;
+        if (timeoutMs <= 0L) {
+            return false;
+        }
+        long deadline = elapsedRealtimeOrNanoMs() + timeoutMs;
+        synchronized (formatReadyLock) {
+            while (savedFormat == null && !drainerRestartSuppressed) {
+                long remaining = deadline - elapsedRealtimeOrNanoMs();
+                if (remaining <= 0L) {
+                    return false;
+                }
+                try {
+                    formatReadyLock.wait(remaining);
+                } catch (InterruptedException e) {
+                    // Preserve interrupt status so outer callers (lifecycle
+                    // executor, stop coordinators) observe the cancellation
+                    // signal instead of seeing only a `false` return.
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+            return savedFormat != null;
+        }
+    }
+
+    private static long elapsedRealtimeOrNanoMs() {
+        try {
+            return android.os.SystemClock.elapsedRealtime();
+        } catch (RuntimeException notMockedInJvmTest) {
+            return System.nanoTime() / 1_000_000L;
+        }
     }
     
     /**
@@ -5030,6 +5048,9 @@ public class HardwareEventRecorderGpu {
         // Suppress further drainer restarts — closeEventRecording already
         // restarted it; we want the FINAL stop to stick.
         drainerRestartSuppressed = true;
+        synchronized (formatReadyLock) {
+            formatReadyLock.notifyAll();
+        }
         boolean drainerExited = stopDrainerThread();
         // Combined verdict: this stop's result AND the terminal latch. release()
         // can be the FIRST discovery of a wedge (nothing was recording, so the
@@ -6132,6 +6153,9 @@ public class HardwareEventRecorderGpu {
                 // Save format for reuse in subsequent recordings
                 if (savedFormat == null) {
                     savedFormat = format;
+                    synchronized (formatReadyLock) {
+                        formatReadyLock.notifyAll();
+                    }
                     String mime = format.getString(MediaFormat.KEY_MIME);
                     logger.info("Saved encoder format for reuse (codec=" +
                         (mime != null && mime.contains("hevc") ? "H.265" : "H.264") + ")");
