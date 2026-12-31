@@ -57,7 +57,7 @@
 https://github.com/komes2018/Overdrive-release-cn/releases
 ```
 
-文件名形如 `Overdrive-v51.0.0-cn-sec.apk`（选最新版本即可）。
+文件名形如 `Overdrive-v51.2.0-cn-sec.apk`（选最新版本即可）。
 
 ### 2.2 准备车机：开启「开发者选项」与「USB 调试」
 

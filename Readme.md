@@ -237,7 +237,7 @@ OverDrive 核心音视频录制、行车轨迹、车辆控制与配置均 **100%
    - **仅包含以下 6 个非敏感字段**：
      - `id`：180 天自动轮换的纯随机 UUID v4（与车辆硬件无关，不携带 `X-Device-Id` 请求头）；
      - `day`：UTC 日期（`YYYY-MM-DD`）；
-     - `ver`：应用版本号（如 `alpha-v51.0.0`）；
+     - `ver`：应用版本号（如 `alpha-v51.2.0`）；
      - `dilinkGen`：粗粒度 DiLink 代际（`dilink3` / `dilink4` / `dilink5` / `dilink100`）；
      - `vehicleModel`：用户手动选择或已识别的车型代号（未选择车型时不上报，绝不使用默认渲染占位车型）；
      - `androidSdk`：Android API 版本号（如 `30`）。
