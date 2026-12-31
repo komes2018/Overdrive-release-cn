@@ -1913,7 +1913,11 @@ public final class VehicleCommandRouter {
             return CloudCapabilities.Feature.SMART_CHARGING;
         }
         public CloudOutcome executeViaCloud(BydCloudClient client, String vin) throws Exception {
-            return client.startChargingNow(vin) ? CloudOutcome.success() : CloudOutcome.failed();
+            boolean ok = client.startChargingNow(vin, () -> {
+                BydDataCollector collector = BydDataCollector.getInstance();
+                return collector != null ? collector.readBmsStateLocal() : Integer.MIN_VALUE;
+            });
+            return ok ? CloudOutcome.success() : CloudOutcome.failed();
         }
         public boolean allowCloudFallbackFromMqtt() { return true; }
     }

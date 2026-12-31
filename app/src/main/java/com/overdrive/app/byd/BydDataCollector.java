@@ -16871,6 +16871,19 @@ public class BydDataCollector {
     }
 
     /**
+     * Best-effort read of the current BMS state for local confirmation (e.g. SCHEDULED=9,
+     * CHARGING=1, IDLE=15), or Integer.MIN_VALUE when unavailable.
+     */
+    public int readBmsStateLocal() {
+        int live = bmsStateLocal();
+        if (live != Integer.MIN_VALUE) return live;
+        BydVehicleData current = snapshot.get();
+        return (current != null && current.chargingState >= 0)
+                ? current.chargingState
+                : Integer.MIN_VALUE;
+    }
+
+    /**
      * Short, bounded BMS poll (no open-ended loop). Waits up to {@code maxTries} × ~600ms for a
      * READABLE BMS to reach {@code target} (when {@code want}=true) or to leave it (when
      * {@code want}=false). An unreadable BMS (MIN_VALUE) is never counted as satisfying the

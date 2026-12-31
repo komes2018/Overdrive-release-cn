@@ -1085,6 +1085,43 @@ public final class BydCloudClient {
         return findTokenInJson(obj.optJSONObject("respondData"), keys, depth + 1);
     }
 
+    static final int BMS_STATE_CHARGING = 1;
+    static final int BMS_STATE_SCHEDULED = 9;
+    private static final long SMART_CHARGE_INITIAL_DELAY_MS = 1_500L;
+
+    private static Integer parseOptionalInt(Object raw) {
+        if (raw instanceof Number) {
+            return Integer.valueOf(((Number) raw).intValue());
+        }
+        if (raw instanceof String) {
+            String trimmed = ((String) raw).trim();
+            if (trimmed.isEmpty()) return null;
+            try {
+                return Integer.valueOf(Integer.parseInt(trimmed));
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    static boolean isImmediateChargeConfirmedByBmsTransition(int bmsBefore, int bmsAfter) {
+        if (bmsAfter < 0) return false;
+        if (bmsBefore == BMS_STATE_SCHEDULED && bmsAfter != BMS_STATE_SCHEDULED) {
+            return true;
+        }
+        return bmsBefore != BMS_STATE_CHARGING && bmsAfter == BMS_STATE_CHARGING;
+    }
+
+    private static int readBmsSafe(java.util.function.IntSupplier reader) {
+        if (reader == null) return Integer.MIN_VALUE;
+        try {
+            return reader.getAsInt();
+        } catch (Throwable ignored) {
+            return Integer.MIN_VALUE;
+        }
+    }
+
     /** 0=pending/unknown, 1=success, 2=failure. Supports nested CN payloads and smartChargeResult. */
     static int smartChargeTerminalState(JSONObject decoded, boolean isChinaRegion) {
         return smartChargeTerminalState(decoded, isChinaRegion, 0);
@@ -1100,8 +1137,10 @@ public final class BydCloudClient {
             return smartChargeTerminalState(decoded.optJSONObject("data"), isChinaRegion, depth + 1);
         }
         String field = hasRes ? "res" : "smartChargeResult";
-        int value = decoded.optInt(field, -1);
-        if (value == 1) return 0;
+        Integer parsed = parseOptionalInt(decoded.opt(field));
+        if (parsed == null) return 0;
+        int value = parsed.intValue();
+        if (value == 1 || (isChinaRegion && value == 0)) return 0;
         if (value == 2 || (isChinaRegion && value == 4)) return 1;
         return 2;
     }
@@ -1111,17 +1150,29 @@ public final class BydCloudClient {
      * it can report success while leaving the vehicle charging.
      */
     public boolean startChargingNow(String vin) throws IOException {
+        return startChargingNow(vin, null);
+    }
+
+    /**
+     * Start charging now via cloud, optionally confirming via a local BMS state
+     * transition if the cloud accepts the request but changeResult does not report success.
+     */
+    public boolean startChargingNow(String vin,
+                                    java.util.function.IntSupplier localBmsReader) throws IOException {
         BydCloudSession s = ensureSession();
         boolean cn = config.isChinaRegion();
+        int bmsBefore = readBmsSafe(localBmsReader);
         return attemptStartChargingNow(s, vin,
                 "/control/smartCharge/changeChargeStatue",
                 "/control/smartCharge/changeResult",
-                0, cn);
+                0, cn, localBmsReader, bmsBefore);
     }
 
     private boolean attemptStartChargingNow(BydCloudSession s, String vin,
                                             String startEndpoint, String resultEndpoint,
-                                            int cnVersion, boolean allowV2Fallback) throws IOException {
+                                            int cnVersion, boolean allowV2Fallback,
+                                            java.util.function.IntSupplier localBmsReader,
+                                            int bmsBefore) throws IOException {
         boolean cn = config.isChinaRegion();
         long nowMs = System.currentTimeMillis();
         JSONObject inner = buildInner(nowMs);
@@ -1145,7 +1196,7 @@ public final class BydCloudClient {
                 return attemptStartChargingNow(s, vin,
                         "/control/smartCharge/changeChargeStatue2",
                         "/control/smartCharge/changeResult2",
-                        1, false);
+                        1, false, localBmsReader, bmsBefore);
             }
             return false;
         }
@@ -1158,6 +1209,25 @@ public final class BydCloudClient {
         }
         boolean confirmed = pollSmartChargeResult(vin, token, resultEndpoint,
                 SMART_CHARGE_CONFIRM_ATTEMPTS, SMART_CHARGE_CONFIRM_SLEEP_MS);
+        if (!confirmed && localBmsReader != null) {
+            for (int i = 0; i < 4; i++) {
+                int after = readBmsSafe(localBmsReader);
+                if (isImmediateChargeConfirmedByBmsTransition(bmsBefore, after)) {
+                    logger.info("Immediate charge start confirmed via local BMS transition (before="
+                            + bmsBefore + " after=" + after + ") despite cloud changeResult failure");
+                    confirmed = true;
+                    break;
+                }
+                if (i < 3) {
+                    try {
+                        Thread.sleep(500L);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+        }
         if (confirmed) {
             try {
                 SmartChargeCache.updateFromCloud(vin, fetchSmartChargingStatus(vin));
@@ -1285,7 +1355,7 @@ public final class BydCloudClient {
     }
 
     /** Bounded terminal confirmation for saveOrUpdate and immediate start. */
-    private static final int SMART_CHARGE_CONFIRM_ATTEMPTS = 6;
+    private static final int SMART_CHARGE_CONFIRM_ATTEMPTS = 8;
     private static final long SMART_CHARGE_CONFIRM_SLEEP_MS = 2_000L;
 
     /** True only once homePage reflects the complete confirmed simple schedule. */
@@ -1318,8 +1388,16 @@ public final class BydCloudClient {
         BydCloudSession s = ensureSession();
         boolean cn = config.isChinaRegion();
         // The BYD app typically resolves changeResult within ~5–10s. Callers pass
-        // a bounded attempts × sleep budget; for the save path this is kept well
-        // under the router's cloud timeout since the result is already accepted.
+        // a bounded attempts × sleep budget; wait briefly before the first poll so
+        // we don't hit the cloud before the car receives plan_change.
+        if (SMART_CHARGE_INITIAL_DELAY_MS > 0L) {
+            try {
+                Thread.sleep(SMART_CHARGE_INITIAL_DELAY_MS);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
         for (int attempt = 0; attempt < attempts; attempt++) {
             long nowMs = System.currentTimeMillis();
             JSONObject inner = buildInner(nowMs);
@@ -1346,9 +1424,12 @@ public final class BydCloudClient {
                 if (terminalState != 0) {
                     boolean success = (terminalState == 1);
                     logger.info("smartCharge changeResult terminal (" + resultEndpoint + "): state="
-                            + terminalState + " success=" + success + " attempts=" + (attempt + 1));
+                            + terminalState + " success=" + success + " attempts=" + (attempt + 1)
+                            + " payload=" + clipForLog(redactVin(decoded).toString()));
                     return success;
                 }
+                logger.info("smartCharge changeResult pending (" + resultEndpoint + "): attempt="
+                        + (attempt + 1) + " payload=" + clipForLog(redactVin(decoded).toString()));
             }
             try { Thread.sleep(sleepMs); }
             catch (InterruptedException ie) { Thread.currentThread().interrupt(); return false; }

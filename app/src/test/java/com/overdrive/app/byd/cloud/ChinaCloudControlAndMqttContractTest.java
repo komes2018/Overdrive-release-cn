@@ -224,9 +224,17 @@ public class ChinaCloudControlAndMqttContractTest {
                 new JSONObject().put("respondData", cnBareHex), FIXTURE_AES_HEX, false));
 
         assertEquals(0, BydCloudClient.smartChargeTerminalState(null, true));
+        assertEquals(0, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", 0), true));
+        assertEquals(0, BydCloudClient.smartChargeTerminalState(new JSONObject().put("smartChargeResult", 0), true));
+        assertEquals(0, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", ""), true));
+        assertEquals(0, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", "0"), true));
+        assertEquals(0, BydCloudClient.smartChargeTerminalState(new JSONObject().put("smartChargeResult", "  "), true));
         assertEquals(0, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", 1), true));
         assertEquals(1, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", 2), true));
+        assertEquals(1, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", "2"), true));
         assertEquals(1, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", 4), true));
+        assertEquals(1, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", "4"), true));
+        assertEquals(2, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", 0), false));
         assertEquals(2, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", 4), false));
         assertEquals(2, BydCloudClient.smartChargeTerminalState(new JSONObject().put("res", 3), true));
         assertEquals(1, BydCloudClient.smartChargeTerminalState(
@@ -235,6 +243,20 @@ public class ChinaCloudControlAndMqttContractTest {
                 new JSONObject().put("respondData", new JSONObject().put("res", 4)), true));
         assertEquals(2, BydCloudClient.smartChargeTerminalState(
                 new JSONObject().put("respondData", new JSONObject().put("smartChargeResult", 3)), true));
+
+        assertTrue(BydCloudClient.isImmediateChargeConfirmedByBmsTransition(9, 15));
+        assertTrue(BydCloudClient.isImmediateChargeConfirmedByBmsTransition(9, 1));
+        assertTrue(BydCloudClient.isImmediateChargeConfirmedByBmsTransition(15, 1));
+        assertTrue(BydCloudClient.isImmediateChargeConfirmedByBmsTransition(0, 1));
+        assertFalse(BydCloudClient.isImmediateChargeConfirmedByBmsTransition(9, 9));
+        assertFalse(BydCloudClient.isImmediateChargeConfirmedByBmsTransition(15, 15));
+        assertFalse(BydCloudClient.isImmediateChargeConfirmedByBmsTransition(1, 1));
+        assertFalse(BydCloudClient.isImmediateChargeConfirmedByBmsTransition(9, Integer.MIN_VALUE));
+        assertFalse(BydCloudClient.isImmediateChargeConfirmedByBmsTransition(9, -1));
+
+        String client = read("app/src/main/java/com/overdrive/app/byd/cloud/BydCloudClient.java");
+        assertTrue(client.contains("Thread.sleep(SMART_CHARGE_INITIAL_DELAY_MS);"));
+        assertTrue(client.contains("clipForLog(redactVin(decoded).toString())"));
     }
 
     @Test
