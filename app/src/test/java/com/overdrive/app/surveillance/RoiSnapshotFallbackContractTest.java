@@ -48,7 +48,7 @@ public class RoiSnapshotFallbackContractTest {
         assertTrue(roiJs.contains("resp.status === 503"));
         assertTrue(roiJs.contains("URL.revokeObjectURL"));
         assertTrue(survHtml.contains("id=\"roiLiveSnapshotBtn\""));
-        assertTrue(survHtml.contains("roi-schedule.js?v=5"));
+        assertTrue(survHtml.contains("roi-schedule.js?v=6"));
     }
 
     @Test
