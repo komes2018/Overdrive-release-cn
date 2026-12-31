@@ -23,8 +23,13 @@ import java.io.FileReader;
 import java.io.InputStreamReader;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.util.Calendar;
+import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Network Monitor - provides WiFi SSID, IP address, or Mobile Data status
@@ -44,6 +49,8 @@ public class NetworkMonitor {
     private static volatile String ipAddress = "";
     private static volatile int signalPercent = -1;
     private static volatile long lastUpdateElapsed = -1L;
+    private static volatile String lastObservedHint = "";
+    private static final AtomicBoolean networkCallbackRegistered = new AtomicBoolean(false);
     private static final NetworkRefreshGate REFRESH_GATE = new NetworkRefreshGate();
     private static volatile Context appContext;
     private static volatile boolean shellFallbackLogged = false;
@@ -60,6 +67,63 @@ public class NetworkMonitor {
         CameraDaemon.log("NetworkMonitor: init with context=" +
                 (context != null ? context.getClass().getSimpleName() : "null"));
         refresh();
+        registerNetworkCallbackIfPossible(context);
+    }
+
+    /**
+     * Best-effort ConnectivityManager callback so Wi-Fi/cellular switches trigger an immediate
+     * refresh instead of waiting for the 30s background poll throttle. Safe under UID 2000 where
+     * ConnectivityManager may reject callback registration with SecurityException.
+     */
+    private static void registerNetworkCallbackIfPossible(Context context) {
+        if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            return;
+        }
+        if (!networkCallbackRegistered.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            ConnectivityManager cm = (ConnectivityManager)
+                    context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) {
+                networkCallbackRegistered.set(false);
+                return;
+            }
+            cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    dispatchAsyncRefresh(SystemClock.elapsedRealtime(), true);
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    dispatchAsyncRefresh(SystemClock.elapsedRealtime(), true);
+                }
+
+                @Override
+                public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                    String nextType = transportFromCapabilities(caps);
+                    if (!nextType.equals(networkType)) {
+                        dispatchAsyncRefresh(SystemClock.elapsedRealtime(), true);
+                    }
+                }
+            });
+            CameraDaemon.log("NetworkMonitor: default NetworkCallback registered");
+        } catch (SecurityException e) {
+            networkCallbackRegistered.set(false);
+            CameraDaemon.log("NetworkMonitor: NetworkCallback unavailable (UID 2000), relying on interface-hint fast refresh");
+        } catch (Throwable t) {
+            networkCallbackRegistered.set(false);
+            CameraDaemon.log("NetworkMonitor: NetworkCallback error: " + t.getMessage());
+        }
+    }
+
+    private static String transportFromCapabilities(NetworkCapabilities caps) {
+        if (caps == null) return "none";
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "wifi";
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "cellular";
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return "ethernet";
+        return "none";
     }
 
     /**
@@ -70,6 +134,10 @@ public class NetworkMonitor {
     }
 
     private static void refreshNow() {
+        String hintBefore = probeInterfaceTransportHint();
+        if (!hintBefore.isEmpty()) {
+            lastObservedHint = hintBefore;
+        }
         // Try Android APIs first
         if (appContext != null && tryAndroidApis()) {
             return;
@@ -350,10 +418,68 @@ public class NetworkMonitor {
     }
 
     /**
+     * Zero-fork interface transport hint for fast Wi-Fi/cellular transition detection
+     * (especially under UID 2000 where NetworkCallback cannot be registered).
+     */
+    static String inferTransportFromInterfaces(Map<String, String> ipv4ByIface) {
+        if (ipv4ByIface == null || ipv4ByIface.isEmpty()) {
+            return "none";
+        }
+        String wlanIp = ipv4ByIface.get("wlan0");
+        if (wlanIp != null && !wlanIp.isEmpty()) {
+            return "wifi";
+        }
+        for (Map.Entry<String, String> entry : ipv4ByIface.entrySet()) {
+            String iface = entry.getKey();
+            String ip = entry.getValue();
+            if (iface == null || ip == null || ip.isEmpty()) continue;
+            if (iface.startsWith("rmnet_data") || iface.startsWith("rmnet") || iface.startsWith("ccmni")) {
+                return "cellular";
+            }
+        }
+        String ethIp = ipv4ByIface.get("eth0");
+        if (ethIp != null && !ethIp.isEmpty()) {
+            return "ethernet";
+        }
+        return "none";
+    }
+
+    static boolean isTransportHintChanged(String prevHint, String currentHint) {
+        if (currentHint == null || currentHint.isEmpty()) return false;
+        return !currentHint.equals(prevHint);
+    }
+
+    private static String probeInterfaceTransportHint() {
+        try {
+            Map<String, String> addresses = new HashMap<>();
+            Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+            if (ifaces == null) return "";
+            while (ifaces.hasMoreElements()) {
+                NetworkInterface nif = ifaces.nextElement();
+                if (nif == null || !nif.isUp() || nif.isLoopback()) continue;
+                String name = nif.getName();
+                if (name == null) continue;
+                Enumeration<InetAddress> addrs = nif.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress addr = addrs.nextElement();
+                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
+                        addresses.put(name, addr.getHostAddress());
+                        break;
+                    }
+                }
+            }
+            return inferTransportFromInterfaces(addresses);
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    /**
      * Get network info as JSON for the /status endpoint.
      * OPT-03: After the initial sample, returns the cached snapshot immediately and triggers a
-     * single-flight background refresh (throttled to 30 s) so HTTP /status workers never stall
-     * on dumpsys wifi / wpa_cli shell forks.
+     * single-flight background refresh (throttled to 30 s in steady state) so HTTP /status workers
+     * never stall on dumpsys wifi / wpa_cli shell forks. When a zero-fork NetworkInterface probe
+     * detects a transport switch (e.g. wlan0 coming up), the 30 s throttle is bypassed immediately.
      */
     public static JSONObject getNetworkInfo() {
         long now = SystemClock.elapsedRealtime();
@@ -363,32 +489,47 @@ public class NetworkMonitor {
                     NetworkMonitor::refreshNow,
                     NetworkMonitor::buildNetworkInfoJson);
         }
-        if (needsNetworkRefresh(lastUpdateElapsed, now)) {
-            long sinceDispatch = lastAsyncRefreshDispatchElapsed < 0L
-                    ? Long.MAX_VALUE : (now - lastAsyncRefreshDispatchElapsed);
-            if (sinceDispatch >= ASYNC_SHELL_MIN_INTERVAL_MS
-                    && asyncRefreshRunning.compareAndSet(false, true)) {
-                lastAsyncRefreshDispatchElapsed = now;
-                Thread t = new Thread(() -> {
-                    try {
-                        REFRESH_GATE.read(
-                                () -> needsNetworkRefresh(lastUpdateElapsed, SystemClock.elapsedRealtime()),
-                                NetworkMonitor::refreshNow,
-                                () -> Boolean.TRUE);
-                    } catch (Throwable ignored) {
-                    } finally {
-                        asyncRefreshRunning.set(false);
-                    }
-                }, "NetworkMonitorRefresh");
-                t.setDaemon(true);
-                try {
-                    t.start();
-                } catch (Throwable e) {
-                    asyncRefreshRunning.set(false);
-                }
-            }
+        String hint = probeInterfaceTransportHint();
+        boolean transportChanged = isTransportHintChanged(lastObservedHint, hint);
+        if (transportChanged) {
+            dispatchAsyncRefresh(now, true);
+        } else if (needsNetworkRefresh(lastUpdateElapsed, now)) {
+            dispatchAsyncRefresh(now, false);
         }
         return buildNetworkInfoJson();
+    }
+
+    private static void dispatchAsyncRefresh(long now, boolean bypassThrottle) {
+        long sinceDispatch = lastAsyncRefreshDispatchElapsed < 0L
+                ? Long.MAX_VALUE : (now - lastAsyncRefreshDispatchElapsed);
+        if (!bypassThrottle && sinceDispatch < ASYNC_SHELL_MIN_INTERVAL_MS) {
+            return;
+        }
+        if (!asyncRefreshRunning.compareAndSet(false, true)) {
+            return;
+        }
+        lastAsyncRefreshDispatchElapsed = now;
+        Thread t = new Thread(() -> {
+            try {
+                if (bypassThrottle) {
+                    REFRESH_GATE.force(NetworkMonitor::refreshNow);
+                } else {
+                    REFRESH_GATE.read(
+                            () -> needsNetworkRefresh(lastUpdateElapsed, SystemClock.elapsedRealtime()),
+                            NetworkMonitor::refreshNow,
+                            () -> Boolean.TRUE);
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                asyncRefreshRunning.set(false);
+            }
+        }, "NetworkMonitorRefresh");
+        t.setDaemon(true);
+        try {
+            t.start();
+        } catch (Throwable e) {
+            asyncRefreshRunning.set(false);
+        }
     }
 
     private static JSONObject buildNetworkInfoJson() {
