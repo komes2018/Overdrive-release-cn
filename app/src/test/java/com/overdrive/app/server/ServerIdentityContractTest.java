@@ -167,7 +167,7 @@ public class ServerIdentityContractTest {
         String http = readSource("server/HttpServer.java");
         String middleware = readSource("server/AuthMiddleware.java");
 
-        assertTrue(middleware.contains("static String jwtFromHeaders("));
+        assertTrue(middleware.contains("static String extractJwt("));
         assertTrue(middleware.contains("pathOnly.equals(\"/status\")"));
 
         assertTrue(auth.contains("ServerIdentity.resolveNonce(challengeNonceHeader, path)"));

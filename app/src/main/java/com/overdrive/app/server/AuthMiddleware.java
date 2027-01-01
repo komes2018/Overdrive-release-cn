@@ -248,7 +248,11 @@ public class AuthMiddleware {
             jwt == null || jwt.isEmpty() ? "No session token" : "Invalid session token");
     }
 
-    static String jwtFromHeaders(String cookieHeader, String authHeader) {
+    static String extractJwt(String cookieHeader, String authHeader) {
+        return jwtFromHeaders(cookieHeader, authHeader);
+    }
+
+    private static String jwtFromHeaders(String cookieHeader, String authHeader) {
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             return authHeader.substring(7);
         }

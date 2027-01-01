@@ -824,7 +824,7 @@ public class HttpServer {
                 return;
             }
 
-            String callerJwt = AuthMiddleware.jwtFromHeaders(cookieHeader, authHeader);
+            String callerJwt = AuthMiddleware.extractJwt(cookieHeader, authHeader);
             boolean socketLoopback = !hasProxyProtocol
                     && client.getInetAddress() != null
                     && client.getInetAddress().isLoopbackAddress();

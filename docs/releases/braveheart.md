@@ -12,7 +12,7 @@
    - 构建期由 `GenerateIdentityKeyMaterialTask` 从 CI Secret 生成分片 XOR 混淆的 `IdentityKeyMaterial`（零明文 `MIGHAgEA` 写入 `BuildConfig` 或 DEX），并在发版流水线加入 P-256 校验、`k1` 公钥指纹核对与 DEX 明文扫描；
    - 补齐 `ServerIdentityContractTest` 并纳入 `run-targeted-unit-tests.sh`。
 2. **修复带查询串 `/status?...` 未鉴权时的 401 响应**
-   - `AuthMiddleware.handleUnauthorized` 改为按去查询串后的 `pathOnly` 匹配 `/status`，确保返回 `401 Unauthorized` JSON 而非 `302 /login.html`；同步将 `jwtFromHeaders` 调整为包可见供 `HttpServer` 提取会话令牌绑定签名。
+   - `AuthMiddleware.handleUnauthorized` 改为按去查询串后的 `pathOnly` 匹配 `/status`，确保返回 `401 Unauthorized` JSON 而非 `302 /login.html`；同步新增包可见 `AuthMiddleware.extractJwt` 委托供 `HttpServer` 提取会话令牌绑定签名。
 
 ### v51.2.1 已有特性与修复
 
