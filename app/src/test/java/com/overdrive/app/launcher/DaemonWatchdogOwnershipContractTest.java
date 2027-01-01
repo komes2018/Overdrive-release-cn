@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import org.junit.Assume;
 import org.junit.Test;
 
@@ -39,6 +40,7 @@ public class DaemonWatchdogOwnershipContractTest {
             throws Exception {
         Path shell = Paths.get("/bin/sh");
         Assume.assumeTrue(Files.isExecutable(shell));
+        Assume.assumeTrue("this mkdir can let both callers win", mkdirLetsOneCallerWin());
 
         Path root = Files.createTempDirectory("overdrive-watchdog-race-");
         try {
@@ -46,6 +48,11 @@ public class DaemonWatchdogOwnershipContractTest {
             Path pidFile = root.resolve("cam_watchdog.pid");
             Path lockDir = root.resolve("cam_watchdog.lock");
             Path owners = root.resolve("owners.txt");
+            // The owner holds the lock until the losing contender finishes
+            // acquire_watchdog_lock (or a second owner is detected), so no
+            // timing assumption or stale-lock retry race decides the outcome.
+            Path doneDir = Files.createDirectory(root.resolve("done"));
+            Path trace = root.resolve("trace.txt");
 
             String generated = join(DaemonLauncher.Companion
                     .buildCamDaemonWatchdogScript(
@@ -58,8 +65,8 @@ public class DaemonWatchdogOwnershipContractTest {
                     + "fi";
             int end = generated.indexOf(acquisitionEnd);
             assertTrue(end >= 0);
-            String protocol = generated.substring(
-                    0, end + acquisitionEnd.length())
+            String protocol = "echo \"$$ start $(date +%s)\" >> \"" + trace + "\"\n"
+                    + generated.substring(0, end)
                     .replace("/data/local/tmp/start_cam_daemon.sh",
                             scriptPath.toString())
                     .replace("/data/local/tmp/cam_watchdog.pid",
@@ -67,16 +74,42 @@ public class DaemonWatchdogOwnershipContractTest {
                     .replace("/data/local/tmp/cam_watchdog.lock",
                             lockDir.toString())
                     // Make both contenders reach the first atomic directory
-                    // acquisition together without delaying stale-lock retry.
+                    // acquisition together without delaying stale-lock retry,
+                    // and record each mkdir result.
                     .replaceFirst(
                             java.util.regex.Pattern.quote(
                                     "if mkdir \"$WATCHDOG_LOCK_DIR\" 2>/dev/null; then"),
                             java.util.regex.Matcher.quoteReplacement(
                                     "sleep 1\n"
-                                            + "  if mkdir \"$WATCHDOG_LOCK_DIR\" "
-                                            + "2>/dev/null; then"))
-                    + "\necho $$ >> \"" + owners + "\"\n"
-                    + "sleep 2\n";
+                                            + "  mkdir \"$WATCHDOG_LOCK_DIR\" 2>/dev/null\n"
+                                            + "  WD_MKDIR=$?\n"
+                                            + "  echo \"$$ mkdir=$WD_MKDIR $(date +%s)\" >> \"" + trace + "\"\n"
+                                            + "  if [ \"$WD_MKDIR\" -eq 0 ]; then"))
+                    + "if ! acquire_watchdog_lock; then\n"
+                    + "  echo \"$$ lost $(date +%s)\" >> \"" + trace + "\"\n"
+                    + "  : > \"" + doneDir + "/$$\"\n"
+                    + "  exit 0\n"
+                    + "fi\n"
+                    + "echo $$ >> \"" + owners + "\"\n"
+                    + "echo \"$$ won $(date +%s)\" >> \"" + trace + "\"\n"
+                    + "count_dir() {\n"
+                    + "  n=0\n"
+                    + "  for f in \"$1\"/*; do [ -e \"$f\" ] && n=$((n + 1)); done\n"
+                    + "  echo $n\n"
+                    + "}\n"
+                    + "owner_lines() {\n"
+                    + "  if [ -f \"" + owners + "\" ]; then wc -l < \"" + owners + "\" | tr -d ' '; else echo 0; fi\n"
+                    + "}\n"
+                    + "i=0\n"
+                    + "while [ \"$(count_dir \"" + doneDir + "\")\" -lt 1 ] && [ \"$(owner_lines)\" -lt 2 ] && [ $i -lt 60 ]; do\n"
+                    + "  sleep 1\n"
+                    + "  i=$((i + 1))\n"
+                    + "done\n"
+                    + "echo \"$$ release done=$(count_dir \"" + doneDir + "\") owners=$(owner_lines) $(date +%s)\" >> \"" + trace + "\"\n";
+            for (Path expected : new Path[] {scriptPath, pidFile, lockDir}) {
+                assertTrue("protocol does not use " + expected + ":\n" + protocol,
+                        protocol.contains(expected.toString()));
+            }
             Files.write(scriptPath,
                     protocol.getBytes(StandardCharsets.UTF_8));
 
@@ -88,14 +121,27 @@ public class DaemonWatchdogOwnershipContractTest {
                     shell.toString(), scriptPath.toString())
                     .redirectErrorStream(true)
                     .start();
+            boolean firstDone = first.waitFor(90, TimeUnit.SECONDS);
+            boolean secondDone = second.waitFor(90, TimeUnit.SECONDS);
+            if (!firstDone) first.destroyForcibly();
+            if (!secondDone) second.destroyForcibly();
             byte[] firstOutput = first.getInputStream().readAllBytes();
             byte[] secondOutput = second.getInputStream().readAllBytes();
+            String traced = Files.exists(trace)
+                    ? new String(Files.readAllBytes(trace), StandardCharsets.UTF_8) : "";
+            assertTrue("contenders did not finish; trace=\n" + traced, firstDone && secondDone);
             assertEquals(new String(firstOutput, StandardCharsets.UTF_8),
-                    0, first.waitFor());
+                    0, first.exitValue());
             assertEquals(new String(secondOutput, StandardCharsets.UTF_8),
-                    0, second.waitFor());
+                    0, second.exitValue());
 
-            assertEquals(1, Files.readAllLines(owners).size());
+            List<String> ownerLines = Files.exists(owners)
+                    ? Files.readAllLines(owners) : java.util.Collections.emptyList();
+            assertEquals("owners=" + ownerLines
+                            + " first=[" + new String(firstOutput, StandardCharsets.UTF_8)
+                            + "] second=[" + new String(secondOutput, StandardCharsets.UTF_8) + "]"
+                            + " trace=\n" + traced,
+                    1, ownerLines.size());
             assertFalse(Files.exists(pidFile));
             assertFalse(Files.exists(lockDir));
         } finally {
@@ -112,6 +158,19 @@ public class DaemonWatchdogOwnershipContractTest {
                 }
             }
         }
+    }
+
+    /**
+     * Newer Ubuntu versions (e.g. ubuntu-26.04) ship a Rust uutils mkdir that can report
+     * success to two concurrent callers creating the same directory. Android's toybox mkdir
+     * and GNU coreutils return the kernel EEXIST outcome atomically, so only one can win.
+     */
+    private static boolean mkdirLetsOneCallerWin() throws Exception {
+        if (System.getProperty("os.name", "").startsWith("Mac")) return true;
+        Process version = new ProcessBuilder("mkdir", "--version").redirectErrorStream(true).start();
+        String text = new String(version.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        version.waitFor();
+        return text.contains("GNU coreutils");
     }
 
     @Test

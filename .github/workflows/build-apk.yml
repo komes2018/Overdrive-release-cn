@@ -169,9 +169,50 @@ jobs:
           ./gradlew assembleDebug -PoverdriveVersionName="$APP_VERSION" -PoverdriveVersionCode="$APP_VERSION_CODE" -PoverdriveUpdateChannel="$APP_CHANNEL" -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" --build-cache --parallel --stacktrace
 
       - name: Run Full Unit Tests
+        id: unit_tests
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/26.1.10909125
         run: ./gradlew testDebugUnitTest -PoverdriveVersionName="$APP_VERSION" -PoverdriveVersionCode="$APP_VERSION_CODE" -PoverdriveUpdateChannel="$APP_CHANNEL" -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" --build-cache --parallel --stacktrace
+
+      - name: Publish JUnit Failure Summary
+        if: failure() && steps.unit_tests.outcome == 'failure'
+        run: |
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          files = sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml"))
+          failures = []
+          for path in files:
+              root = ET.parse(path).getroot()
+              suite = root.attrib.get("name", path)
+              for tc in root.findall("testcase"):
+                  for tag in ("failure", "error"):
+                      node = tc.find(tag)
+                      if node is not None:
+                          name = tc.attrib.get("name", "?")
+                          msg = (node.attrib.get("message") or "").strip().replace("\n", " ")
+                          detail = (node.text or "").strip().splitlines()
+                          snippet = " | ".join(detail[:6])
+                          failures.append((suite, name, msg, snippet))
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          lines = ["### Unit Test Failures", ""]
+          if not failures:
+              lines.append("No JUnit failure XML entries found (check Gradle compile/execution log).")
+              print("::error::Unit tests failed without JUnit XML failure entries.")
+          else:
+              for suite, name, msg, snippet in failures[:20]:
+                  short_suite = suite.rsplit(".", 1)[-1]
+                  header = f"{short_suite}.{name}"
+                  ann = f"{header}: {msg}" if msg else header
+                  print(f"::error title=Unit test failed::{ann[:400]}")
+                  lines.append(f"- `{suite}.{name}`")
+                  if msg:
+                      lines.append(f"  - Message: `{msg}`")
+                  if snippet:
+                      lines.append(f"  - Trace: `{snippet}`")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+          PY
 
       - name: Verify APK signature fingerprint
         run: |
