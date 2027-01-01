@@ -32,7 +32,7 @@ public class OverlayStatusViewContractTest {
         int dispatch = server.indexOf("if (isOverlayStatusRequest(");
         assertTrue(auth >= 0 && dispatch > auth);
         assertTrue(server.contains("sendOverlayStatus(out);"));
-        assertTrue(server.contains("sendStatus(out);"));
+        assertTrue(server.contains("sendStatus(out, ServerIdentity.resolveNonce(challengeNonceHeader, path), callerJwt);"));
         assertTrue(overlay.contains("\"/status\", \"GET\", 2000, 2000)"));
         assertTrue(overlay.contains("conn.setRequestProperty(\"X-OD-Status-View\", \"overlay\");"));
 

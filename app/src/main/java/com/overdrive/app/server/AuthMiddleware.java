@@ -248,7 +248,7 @@ public class AuthMiddleware {
             jwt == null || jwt.isEmpty() ? "No session token" : "Invalid session token");
     }
 
-    private static String jwtFromHeaders(String cookieHeader, String authHeader) {
+    static String jwtFromHeaders(String cookieHeader, String authHeader) {
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             return authHeader.substring(7);
         }
@@ -307,11 +307,12 @@ public class AuthMiddleware {
      */
     private static boolean handleUnauthorized(String path, OutputStream out, String reason) throws Exception {
         log("Unauthorized: " + path + " - " + reason);
+        String pathOnly = path.contains("?") ? path.substring(0, path.indexOf('?')) : path;
         
         // API requests get 401 JSON
-        if (path.startsWith("/api/") || path.startsWith("/ws") || 
-            path.startsWith("/snapshot/") || path.startsWith("/video/") ||
-            path.startsWith("/thumb/") || path.startsWith("/h264/") || path.equals("/status")) {
+        if (pathOnly.startsWith("/api/") || pathOnly.startsWith("/ws") || 
+            pathOnly.startsWith("/snapshot/") || pathOnly.startsWith("/video/") ||
+            pathOnly.startsWith("/thumb/") || pathOnly.startsWith("/h264/") || pathOnly.equals("/status")) {
             
             String json = "{\"error\":\"Unauthorized\",\"reason\":\"" + reason + "\",\"login\":\"/login.html\"}";
             HttpResponse.sendUnauthorized(out, json);

@@ -569,6 +569,7 @@ public class HttpServer {
             // X-Forwarded-Host. Captured here so isPwaOrigin can match it.
             String forwardedHostHeader = null;
             String statusViewHeader = null;
+            String challengeNonceHeader = null;
 
             while (!(line = head.readHeaderLine()).isEmpty()) {
                 framing.accept(line);
@@ -630,6 +631,8 @@ public class HttpServer {
                     hasTunnelHeaders = true;
                 } else if (lower.startsWith("x-od-status-view:")) {
                     statusViewHeader = line.substring("x-od-status-view:".length()).trim();
+                } else if (lower.startsWith("x-od-challenge-nonce:")) {
+                    challengeNonceHeader = line.substring("x-od-challenge-nonce:".length()).trim();
                 }
             }
             
@@ -759,7 +762,7 @@ public class HttpServer {
                 } else {
                     identity = clientAddrStr;
                 }
-                AuthApiHandler.handle(method, path, body, out, identity);
+                AuthApiHandler.handle(method, path, body, out, identity, challengeNonceHeader);
                 client.close();
                 return;
             }
@@ -821,6 +824,7 @@ public class HttpServer {
                 return;
             }
 
+            String callerJwt = AuthMiddleware.jwtFromHeaders(cookieHeader, authHeader);
             boolean socketLoopback = !hasProxyProtocol
                     && client.getInetAddress() != null
                     && client.getInetAddress().isLoopbackAddress();
@@ -829,7 +833,7 @@ public class HttpServer {
                 sendOverlayStatus(out);
             }
             // Route to modular handlers first
-            else if (routeToHandlers(method, path, body, rangeHeader, ifNoneMatchHeader, out)) {
+            else if (routeToHandlers(method, path, body, rangeHeader, ifNoneMatchHeader, out, challengeNonceHeader, callerJwt)) {
                 // Handled by a modular handler
             }
             // Static pages
@@ -1146,13 +1150,19 @@ public class HttpServer {
      */
     private boolean routeToHandlers(String method, String path, String body, String rangeHeader,
                                      String ifNoneMatchHeader, OutputStream out) throws Exception {
+        return routeToHandlers(method, path, body, rangeHeader, ifNoneMatchHeader, out, null, null);
+    }
+
+    private boolean routeToHandlers(String method, String path, String body, String rangeHeader,
+                                     String ifNoneMatchHeader, OutputStream out,
+                                     String challengeNonceHeader, String callerJwt) throws Exception {
         // Core camera APIs (kept inline for simplicity)
         if (path.startsWith("/snapshot/")) {
             int camId = Integer.parseInt(path.substring(10));
             sendSnapshot(out, camId);
             return true;
-        } else if (path.equals("/status")) {
-            sendStatus(out);
+        } else if (path.equals("/status") || path.startsWith("/status?")) {
+            sendStatus(out, ServerIdentity.resolveNonce(challengeNonceHeader, path), callerJwt);
             return true;
         } else if (path.startsWith("/api/start/")) {
             int camId = Integer.parseInt(path.substring(11));
@@ -1650,9 +1660,22 @@ public class HttpServer {
     }
 
     private void sendStatus(OutputStream out) throws Exception {
+        sendStatus(out, null, null);
+    }
+
+    private void sendStatus(OutputStream out, String nonce, String callerJwt) throws Exception {
         JSONObject status = new JSONObject();
         status.put("status", "ok");
-        status.put("deviceId", CameraDaemon.getDeviceId());
+        String deviceId = CameraDaemon.getDeviceId();
+        status.put("deviceId", deviceId);
+        // Bind session identity proof to AuthManager's deviceId (matching JWT sub) while
+        // preserving CameraDaemon's top-level deviceId field for legacy compatibility.
+        com.overdrive.app.auth.AuthManager.AuthState authState =
+            com.overdrive.app.auth.AuthManager.getState();
+        String proofDeviceId = (authState != null && ServerIdentity.isValidDeviceId(authState.deviceId))
+            ? authState.deviceId.trim()
+            : deviceId;
+        ServerIdentity.appendSessionTo(status, proofDeviceId, callerJwt, nonce);
         try {
             status.put(
                 "screenshotPrivacyMode",

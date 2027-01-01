@@ -1,10 +1,20 @@
-<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 修复国内预约充电态下立即充电轮询误判失败与本地 BMS 状态确认兜底 -->
+<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 新增 overdrive-cn v52 分域 ECDSA 挑战签名、Header Nonce 与 401 修复 -->
 
 ## OverDrive 尝鲜版（braveheart-v{{VERSION}} · 滚动预览通道）
 
 > 本通道用于提前体验主线在 `v51.2.0` 之后已通过 CI 检查的新特性与修复，稳定版车友可继续停留在稳定版通道（`v51.2.0-cn-sec`）。
 
-### 🆕 v51.2.1 新增特性与修复（`versionName={{VERSION}}` · `versionCode={{VERSION_CODE}}` · `UPDATE_CHANNEL=braveheart`）
+### 🆕 v51.2.2 新增特性与修复（`versionName={{VERSION}}` · `versionCode={{VERSION_CODE}}` · `UPDATE_CHANNEL=braveheart`）
+
+1. **新增 `overdrive-cn` v52 离线分域 ECDSA P-256（`ES256-DER`）挑战签名与 `X-OD-Challenge-Nonce` Header 支持**
+   - 新增 `ServerIdentity`，暴露 `edition: "overdrive-cn"` 与 `companionProtocol: 2`，将 `/auth/status`（`preauth` 域）与 `/status`（`session` 域，纳入 `SHA-256(jwt)` 前缀并绑定 `AuthManager` `deviceId`）严格分域隔离，拒绝 `"unknown"` / 含 `|` 的 `deviceId`，防止纯 JSON 伪造、重放及跨作用域预言机中继；
+   - 支持 `X-OD-Challenge-Nonce` 请求头传递随机挑战值（兼顾 `?nonce=`），保持 `/auth/status` 与 `/status` 路径纯净，悬浮窗精简接口 `sendOverlayStatus` 行为不变；
+   - 构建期由 `GenerateIdentityKeyMaterialTask` 从 CI Secret 生成分片 XOR 混淆的 `IdentityKeyMaterial`（零明文 `MIGHAgEA` 写入 `BuildConfig` 或 DEX），并在发版流水线加入 P-256 校验、`k1` 公钥指纹核对与 DEX 明文扫描；
+   - 补齐 `ServerIdentityContractTest` 并纳入 `run-targeted-unit-tests.sh`。
+2. **修复带查询串 `/status?...` 未鉴权时的 401 响应**
+   - `AuthMiddleware.handleUnauthorized` 改为按去查询串后的 `pathOnly` 匹配 `/status`，确保返回 `401 Unauthorized` JSON 而非 `302 /login.html`；同步将 `jwtFromHeaders` 调整为包可见供 `HttpServer` 提取会话令牌绑定签名。
+
+### v51.2.1 已有特性与修复
 
 1. **修复国内预约充电态下「立即充电」轮询误判失败与本地 BMS 状态确认兜底（`6e3bf3ec3`）**
    - `BydCloudClient.smartChargeTerminalState` 将国内返回 `0` 与空白/非数值识别为中间态继续轮询（不再在第 1 次尝试即误判终态失败），同时保留海外 `0` 为失败态；

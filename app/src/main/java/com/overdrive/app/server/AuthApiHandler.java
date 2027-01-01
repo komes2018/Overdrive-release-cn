@@ -64,9 +64,18 @@ public class AuthApiHandler {
      */
     public static boolean handle(String method, String path, String body, OutputStream out,
                                   String rateLimitIdentity) throws Exception {
+        return handle(method, path, body, out, rateLimitIdentity, null);
+    }
 
-        if (path.equals("/auth/status") && method.equals("GET")) {
-            return handleStatus(out);
+    /**
+     * Handle auth API requests with rate-limit identity and optional challenge nonce header.
+     */
+    public static boolean handle(String method, String path, String body, OutputStream out,
+                                  String rateLimitIdentity, String challengeNonceHeader) throws Exception {
+
+        String pathOnly = path.contains("?") ? path.substring(0, path.indexOf('?')) : path;
+        if (pathOnly.equals("/auth/status") && method.equals("GET")) {
+            return handleStatus(ServerIdentity.resolveNonce(challengeNonceHeader, path), out);
         }
 
         if (path.equals("/auth/token") && method.equals("POST")) {
@@ -187,17 +196,14 @@ public class AuthApiHandler {
      * GET /auth/status
      * Returns device info.
      */
-    private static boolean handleStatus(OutputStream out) throws Exception {
+    private static boolean handleStatus(String nonce, OutputStream out) throws Exception {
         AuthManager.AuthState state = AuthManager.getState();
         
         JSONObject response = new JSONObject();
         response.put("status", "ok");
-        
-        if (state != null) {
-            response.put("deviceId", state.deviceId);
-        } else {
-            response.put("deviceId", "unknown");
-        }
+        String deviceId = state != null ? state.deviceId : "unknown";
+        response.put("deviceId", deviceId);
+        ServerIdentity.appendPreAuthTo(response, deviceId, nonce);
         
         HttpResponse.sendJson(out, response.toString());
         return true;

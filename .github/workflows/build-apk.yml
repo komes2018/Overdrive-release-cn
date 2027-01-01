@@ -163,15 +163,64 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          OVERDRIVE_CN_IDENTITY_KEY_ID: ${{ secrets.OVERDRIVE_CN_IDENTITY_KEY_ID || 'k1' }}
+          OVERDRIVE_CN_IDENTITY_PRIVATE_KEY_B64: ${{ secrets.OVERDRIVE_CN_IDENTITY_PRIVATE_KEY_B64 }}
         # assembleDebug: keeps debug flags (no R8 shrink) but now uses our fixed keystore
         run: |
+          if [ -z "$OVERDRIVE_CN_IDENTITY_PRIVATE_KEY_B64" ]; then
+            echo "::error::Missing GitHub Secret OVERDRIVE_CN_IDENTITY_PRIVATE_KEY_B64 (required for Android v52+ challenge-response verification)."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import base64, os, re, subprocess, tempfile
+          from pathlib import Path
+
+          key_id = os.environ.get("OVERDRIVE_CN_IDENTITY_KEY_ID", "k1").strip() or "k1"
+          raw_b64 = os.environ.get("OVERDRIVE_CN_IDENTITY_PRIVATE_KEY_B64", "").strip()
+          if not re.match(r"^[A-Za-z0-9+/=]+$", raw_b64):
+              raise SystemExit("::error::OVERDRIVE_CN_IDENTITY_PRIVATE_KEY_B64 must be raw single-line Base64.")
+          der = base64.b64decode(raw_b64, validate=True)
+          with tempfile.TemporaryDirectory() as d:
+              priv = Path(d) / "priv.der"
+              priv.write_bytes(der)
+              pub_der = subprocess.check_output(
+                  ["openssl", "pkey", "-inform", "DER", "-in", str(priv), "-pubout", "-outform", "DER"]
+              )
+              pub_b64 = base64.b64encode(pub_der).decode("ascii")
+              # Confirm curve is prime256v1 / secp256r1 (P-256)
+              text = subprocess.check_output(
+                  ["openssl", "pkey", "-inform", "DER", "-in", str(priv), "-text", "-noout"],
+                  text=True,
+              )
+              if "prime256v1" not in text and "secp256r1" not in text:
+                  raise SystemExit("::error::Identity private key must be EC P-256 (prime256v1/secp256r1).")
+              expected_k1 = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEy3Ihkfr+cSgKV9g3ATpKL3/nDUeQBrw4Y6iZbSeaFk/3FmFZFRPjHdoflyRM7Zv+HnQIDHDJmIBhRi9+j/G/xw=="
+              if key_id == "k1" and pub_b64 != expected_k1:
+                  raise SystemExit(f"::error::Derived public key for k1 does not match pinned Android key! got={pub_b64}")
+              print(f"Identity key validated (keyId={key_id}, pubSpkiPrefix={pub_b64[:16]}...)")
+          PY
           echo "Building OverDrive version: $APP_VERSION (versionCode: $APP_VERSION_CODE, channel: $APP_CHANNEL)"
           ./gradlew assembleDebug -PoverdriveVersionName="$APP_VERSION" -PoverdriveVersionCode="$APP_VERSION_CODE" -PoverdriveUpdateChannel="$APP_CHANNEL" -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" --build-cache --parallel --stacktrace
+          python3 - <<'PY'
+          import glob, zipfile
+          apks = sorted(glob.glob("app/build/outputs/apk/**/*.apk", recursive=True))
+          if not apks:
+              raise SystemExit("::error::No built APK found for plaintext key scan.")
+          for apk in apks:
+              with zipfile.ZipFile(apk) as zf:
+                  for name in zf.namelist():
+                      if name.startswith("classes") and name.endswith(".dex"):
+                          if b"MIGHAgEA" in zf.read(name):
+                              raise SystemExit(f"::error::Plaintext PKCS#8 private key marker found in {apk}:{name}")
+          print("Verified: no plaintext PKCS#8 private key marker (MIGHAgEA) in built DEX files.")
+          PY
 
       - name: Run Full Unit Tests
         id: unit_tests
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/26.1.10909125
+          OVERDRIVE_CN_IDENTITY_KEY_ID: ${{ secrets.OVERDRIVE_CN_IDENTITY_KEY_ID || 'k1' }}
+          OVERDRIVE_CN_IDENTITY_PRIVATE_KEY_B64: ${{ secrets.OVERDRIVE_CN_IDENTITY_PRIVATE_KEY_B64 }}
         run: ./gradlew testDebugUnitTest -PoverdriveVersionName="$APP_VERSION" -PoverdriveVersionCode="$APP_VERSION_CODE" -PoverdriveUpdateChannel="$APP_CHANNEL" -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" --build-cache --parallel --stacktrace
 
       - name: Publish JUnit Failure Summary

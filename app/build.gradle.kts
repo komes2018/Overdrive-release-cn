@@ -1,4 +1,7 @@
+import java.security.KeyFactory
 import java.security.MessageDigest
+import java.security.spec.PKCS8EncodedKeySpec
+import java.util.Base64
 
 plugins {
     alias(libs.plugins.android.application)
@@ -595,5 +598,143 @@ dependencies {
     // Compile against BYD Auto stubs without bundling dummy mocks into APK classes.dex
     compileOnly(files(bydautoStubsJar.flatMap { it.archiveFile }))
     testImplementation(files(bydautoStubsJar.flatMap { it.archiveFile }))
+}
+
+abstract class GenerateIdentityKeyMaterialTask : DefaultTask() {
+    @get:Input
+    abstract val keyId: Property<String>
+
+    @get:Input
+    abstract val privateKeyB64: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val cleanKeyId = keyId.get().trim().ifEmpty { "k1" }
+        if (!cleanKeyId.matches(Regex("^[A-Za-z0-9._-]+$"))) {
+            throw GradleException("Invalid OVERDRIVE_CN_IDENTITY_KEY_ID: '$cleanKeyId'")
+        }
+        val rawB64 = privateKeyB64.get().trim()
+        val pkgDir = outputDir.get().asFile.resolve("com/overdrive/app/server")
+        pkgDir.mkdirs()
+        val outFile = pkgDir.resolve("IdentityKeyMaterial.java")
+
+        if (rawB64.isEmpty()) {
+            outFile.writeText(
+                """
+                package com.overdrive.app.server;
+
+                final class IdentityKeyMaterial {
+                    private IdentityKeyMaterial() {}
+
+                    static String keyId() {
+                        return "$cleanKeyId";
+                    }
+
+                    static byte[] decodePrivateKeyDer() {
+                        return null;
+                    }
+                }
+                """.trimIndent() + "\n"
+            )
+            return
+        }
+
+        if (!rawB64.matches(Regex("^[A-Za-z0-9+/=]+$"))) {
+            throw GradleException(
+                "OVERDRIVE_CN_IDENTITY_PRIVATE_KEY_B64 must be single-line raw Base64 (no whitespace or PEM headers)."
+            )
+        }
+        val der = try {
+            Base64.getDecoder().decode(rawB64)
+        } catch (e: IllegalArgumentException) {
+            throw GradleException("OVERDRIVE_CN_IDENTITY_PRIVATE_KEY_B64 is not valid Base64: ${e.message}", e)
+        }
+        try {
+            KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(der))
+        } catch (e: Exception) {
+            throw GradleException("OVERDRIVE_CN_IDENTITY_PRIVATE_KEY_B64 is not a valid EC PKCS#8 private key: ${e.message}", e)
+        }
+
+        val maskSeed = MessageDigest.getInstance("SHA-256").digest(
+            der + "od-cn-id-mask-v2".toByteArray(Charsets.UTF_8)
+        )
+        val chunkSize = (der.size + 3) / 4
+        val maskLines = mutableListOf<String>()
+        val chunkLines = mutableListOf<String>()
+        for (i in 0 until 4) {
+            val start = i * chunkSize
+            val end = minOf(start + chunkSize, der.size)
+            val mask = maskSeed.copyOfRange(i * 8, i * 8 + 8)
+            maskLines += "    private static final byte[] M$i = { ${mask.joinToString(", ") { b -> "(byte) 0x%02x".format(b) }} };"
+            val encoded = if (start < end) {
+                ByteArray(end - start) { j ->
+                    val idx = start + j
+                    (der[idx].toInt() xor mask[j and 7].toInt() xor ((idx * 31 + 17) and 0xFF)).toByte()
+                }
+            } else {
+                ByteArray(0)
+            }
+            chunkLines += "    private static final byte[] C$i = { ${encoded.joinToString(", ") { b -> "(byte) 0x%02x".format(b) }} };"
+        }
+        val sb = StringBuilder()
+        sb.appendLine("package com.overdrive.app.server;")
+        sb.appendLine()
+        sb.appendLine("final class IdentityKeyMaterial {")
+        sb.appendLine("    private IdentityKeyMaterial() {}")
+        sb.appendLine()
+        sb.appendLine("    private static final int TOTAL_LEN = ${der.size};")
+        maskLines.forEach { sb.appendLine(it) }
+        chunkLines.forEach { sb.appendLine(it) }
+        sb.appendLine()
+        sb.appendLine("    static String keyId() {")
+        sb.appendLine("        return \"$cleanKeyId\";")
+        sb.appendLine("    }")
+        sb.appendLine()
+        sb.appendLine("    static byte[] decodePrivateKeyDer() {")
+        sb.appendLine("        byte[] out = new byte[TOTAL_LEN];")
+        sb.appendLine("        byte[][] chunks = { C0, C1, C2, C3 };")
+        sb.appendLine("        byte[][] masks = { M0, M1, M2, M3 };")
+        sb.appendLine("        int off = 0;")
+        sb.appendLine("        for (int i = 0; i < 4; i++) {")
+        sb.appendLine("            byte[] c = chunks[i];")
+        sb.appendLine("            byte[] m = masks[i];")
+        sb.appendLine("            for (int j = 0; j < c.length; j++) {")
+        sb.appendLine("                out[off] = (byte) ((c[j] & 0xFF) ^ (m[j & 7] & 0xFF) ^ ((off * 31 + 17) & 0xFF));")
+        sb.appendLine("                off++;")
+        sb.appendLine("            }")
+        sb.appendLine("        }")
+        sb.appendLine("        return out;")
+        sb.appendLine("    }")
+        sb.appendLine("}")
+        der.fill(0)
+        outFile.writeText(sb.toString())
+    }
+}
+
+val resolvedIdentityKeyId = ((project.findProperty("overdriveIdentityKeyId") as? String)
+    ?: System.getenv("OVERDRIVE_CN_IDENTITY_KEY_ID")
+    ?: "k1").trim().ifEmpty { "k1" }
+val resolvedIdentityPrivB64 = ((project.findProperty("overdriveIdentityPrivateKeyB64") as? String)
+    ?: System.getenv("OVERDRIVE_CN_IDENTITY_PRIVATE_KEY_B64")
+    ?: "").trim()
+
+androidComponents {
+    onVariants { variant ->
+        val capName = variant.name.replaceFirstChar { it.uppercaseChar() }
+        val genTask = tasks.register<GenerateIdentityKeyMaterialTask>(
+            "generate${capName}IdentityKeyMaterial"
+        ) {
+            keyId.set(resolvedIdentityKeyId)
+            privateKeyB64.set(resolvedIdentityPrivB64)
+            outputDir.set(layout.buildDirectory.dir("generated/source/identity/${variant.name}"))
+        }
+        variant.sources.java?.addGeneratedSourceDirectory(
+            genTask,
+            GenerateIdentityKeyMaterialTask::outputDir,
+        )
+    }
 }
 

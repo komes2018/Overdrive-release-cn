@@ -40,6 +40,7 @@ TESTS=(
   --tests "com.overdrive.app.server.HttpRequestHeadTest"
   --tests "com.overdrive.app.server.KeymapWatchdogRestartTest"
   --tests "com.overdrive.app.server.OverlayStatusViewContractTest"
+  --tests "com.overdrive.app.server.ServerIdentityContractTest"
   --tests "com.overdrive.app.server.ParkedBluetoothSafeZoneContractTest"
   --tests "com.overdrive.app.server.RecordingIdApiContractTest"
   --tests "com.overdrive.app.server.RecordingsIndexNameContractTest"
