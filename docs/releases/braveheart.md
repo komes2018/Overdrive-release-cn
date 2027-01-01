@@ -1,10 +1,18 @@
-<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 新增 overdrive-cn v52 分域 ECDSA 挑战签名、Header Nonce 与 401 修复 -->
+<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 加快「立即充电」后驻车遥测刷新与本地 BMS 提前确认 -->
 
 ## OverDrive 尝鲜版（braveheart-v{{VERSION}} · 滚动预览通道）
 
 > 本通道用于提前体验主线在 `v51.2.0` 之后已通过 CI 检查的新特性与修复，稳定版车友可继续停留在稳定版通道（`v51.2.0-cn-sec`）。
 
-### 🆕 v51.2.2 新增特性与修复（`versionName={{VERSION}}` · `versionCode={{VERSION_CODE}}` · `UPDATE_CHANNEL=braveheart`）
+### 🆕 v51.2.3 新增特性与修复（`versionName={{VERSION}}` · `versionCode={{VERSION_CODE}}` · `UPDATE_CHANNEL=braveheart`）
+
+1. **缩短驻车态「立即充电」后充电状态 / 功率 / 剩余时间上报延迟**
+   - `BydDataCollector` 新增 `refreshChargingTelemetryNow()` 与有界 `triggerChargingStartRefresh(boolean)`（`BydChargingBurst`，状态、功率、剩余时间齐备即提前停止，避免卡在 90s 驻车轮询），并在 `init()` / `stop()` 中统一清理调度器；
+   - `VehicleControlApiHandler.handleStartCharging` 成功后立即触发一次同步读取与后续有界探测；熄火态 `onBatteryManagementDeviceStateChanged` 检测到启动充电边沿后在锁外异步触发探测；
+   - `BydCloudClient.pollSmartChargeResult` 新增本地 BMS 读取重载，云端 `changeResult` 仍处 `pending` 时若本地 BMS 已进入 `CHARGING(1)` 立即短路返回成功。
+2. **补充 `ChinaCloudControlAndMqttContractTest` 契约断言**，覆盖云端短路、接口刷新触发与采集器方法契约。
+
+### v51.2.2 已有特性与修复
 
 1. **新增 `overdrive-cn` v52 离线分域 ECDSA P-256（`ES256-DER`）挑战签名与 `X-OD-Challenge-Nonce` Header 支持**
    - 新增 `ServerIdentity`，暴露 `edition: "overdrive-cn"` 与 `companionProtocol: 2`，将 `/auth/status`（`preauth` 域）与 `/status`（`session` 域，纳入 `SHA-256(jwt)` 前缀并绑定 `AuthManager` `deviceId`）严格分域隔离，拒绝 `"unknown"` / 含 `|` 的 `deviceId`，防止纯 JSON 伪造、重放及跨作用域预言机中继；

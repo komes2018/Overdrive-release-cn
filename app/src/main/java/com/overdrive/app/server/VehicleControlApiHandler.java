@@ -3379,6 +3379,12 @@ public class VehicleControlApiHandler {
         CommandResult result = VehicleCommandRouter.getInstance()
                 .execute(new VehicleCommandRouter.StartChargingNowCommand());
         logger.info("StartCharging: routed result=" + result.outcome + " path=" + result.path);
+        if (result.outcome == VehicleCommandRouter.Outcome.SUCCESS) {
+            BydDataCollector collector = BydDataCollector.getInstance();
+            if (collector != null && collector.isInitialized()) {
+                collector.triggerChargingStartRefresh(true);
+            }
+        }
         HttpResponse.sendJson(out, routedResponse(result, "start-charging").toString());
     }
 

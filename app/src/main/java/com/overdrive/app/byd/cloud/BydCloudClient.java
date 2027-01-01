@@ -1208,7 +1208,8 @@ public final class BydCloudClient {
             return false;
         }
         boolean confirmed = pollSmartChargeResult(vin, token, resultEndpoint,
-                SMART_CHARGE_CONFIRM_ATTEMPTS, SMART_CHARGE_CONFIRM_SLEEP_MS);
+                SMART_CHARGE_CONFIRM_ATTEMPTS, SMART_CHARGE_CONFIRM_SLEEP_MS,
+                localBmsReader, bmsBefore);
         if (!confirmed && localBmsReader != null) {
             for (int i = 0; i < 4; i++) {
                 int after = readBmsSafe(localBmsReader);
@@ -1385,6 +1386,14 @@ public final class BydCloudClient {
 
     private boolean pollSmartChargeResult(String vin, String token, String resultEndpoint,
                                           int attempts, long sleepMs) throws IOException {
+        return pollSmartChargeResult(vin, token, resultEndpoint, attempts, sleepMs,
+                null, Integer.MIN_VALUE);
+    }
+
+    private boolean pollSmartChargeResult(String vin, String token, String resultEndpoint,
+                                          int attempts, long sleepMs,
+                                          java.util.function.IntSupplier localBmsReader,
+                                          int bmsBefore) throws IOException {
         BydCloudSession s = ensureSession();
         boolean cn = config.isChinaRegion();
         // The BYD app typically resolves changeResult within ~5–10s. Callers pass
@@ -1427,6 +1436,14 @@ public final class BydCloudClient {
                             + terminalState + " success=" + success + " attempts=" + (attempt + 1)
                             + " payload=" + clipForLog(redactVin(decoded).toString()));
                     return success;
+                }
+                if (localBmsReader != null) {
+                    int liveBms = readBmsSafe(localBmsReader);
+                    if (bmsBefore != BMS_STATE_CHARGING && liveBms == BMS_STATE_CHARGING) {
+                        logger.info("Immediate charge start short-circuited on pending changeResult: local BMS reached CHARGING (before="
+                                + bmsBefore + " after=" + liveBms + " attempt=" + (attempt + 1) + ")");
+                        return true;
+                    }
                 }
                 logger.info("smartCharge changeResult pending (" + resultEndpoint + "): attempt="
                         + (attempt + 1) + " payload=" + clipForLog(redactVin(decoded).toString()));

@@ -1511,6 +1511,7 @@ public class BydDataCollector {
             pollScheduler.shutdownNow();
             pollScheduler = null;
         }
+        shutdownChargingBurstScheduler();
 
         // Initialize each device type. Charging-critical listeners are identity/generation-fenced:
         // an old HAL handle can remain registered after re-init, but it must never remain an
@@ -1796,6 +1797,107 @@ public class BydDataCollector {
         }
     }
 
+    /**
+     * Immediately reads charging, instrument, engine-power, and rest-time HAL signals and
+     * publishes them through the ordered collector/detector fence. Used after remote
+     * start-charging or a parked BMS startup edge so live charging status/power/ETA appear
+     * within seconds instead of waiting up to 90s for the next parked poll.
+     */
+    public synchronized void refreshChargingTelemetryNow() {
+        if (!initialized || isDiLink5DaemonProcess()) return;
+        try (com.overdrive.app.monitor.ChargingDetector.PublicationMutation ignored =
+                     com.overdrive.app.monitor.ChargingDetector.beginPublicationMutation()) {
+            long pollGeneration = chargingPollGeneration.incrementAndGet();
+            BydVehicleData current = snapshot.get();
+            BydVehicleData.Builder b =
+                    current != null ? current.toBuilder() : new BydVehicleData.Builder();
+            ChargingObservationVersions observed = collectChargingOrdered(b);
+            collectInstrumentOrdered(b, observed);
+            collectEngineOrdered(b, observed);
+            collectChargingExtended(b);
+            publishCollectedSnapshot(b.build(), observed, pollGeneration);
+        } catch (Throwable t) {
+            logger.debug("refreshChargingTelemetryNow error: " + t.getMessage());
+        }
+    }
+
+    private boolean isChargingTelemetryHydrated() {
+        try {
+            if (!com.overdrive.app.monitor.ChargingDetector.getInstance().isCharging()) {
+                return false;
+            }
+            com.overdrive.app.monitor.VehicleDataMonitor monitor =
+                    com.overdrive.app.monitor.VehicleDataMonitor.getInstance();
+            com.overdrive.app.monitor.ChargingStateData cs =
+                    monitor != null ? monitor.getChargingState() : null;
+            if (cs == null || !Double.isFinite(cs.chargingPowerKW) || cs.chargingPowerKW <= 0.1) {
+                return false;
+            }
+            BydVehicleData cur = snapshot.get();
+            return cur != null && (
+                    cur.chargingRestTimeHours != BydVehicleData.UNAVAILABLE
+                            || cur.chargingRestTimeMinutes != BydVehicleData.UNAVAILABLE);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void shutdownChargingBurstScheduler() {
+        synchronized (chargingBurstLock) {
+            chargingBurstGeneration.incrementAndGet();
+            if (chargingBurstScheduler != null) {
+                chargingBurstScheduler.shutdownNow();
+                chargingBurstScheduler = null;
+            }
+        }
+    }
+
+    /**
+     * Runs a bounded short-lived burst of charging telemetry reads after remote start-charging
+     * or a parked BMS startup transition so L2/L3 charging status, power, and ETA settle within
+     * seconds without waiting for the 90s parked poll. Exits early once fully hydrated.
+     */
+    public void triggerChargingStartRefresh(boolean runImmediateSync) {
+        if (!initialized || isDiLink5DaemonProcess()) return;
+        if (runImmediateSync) {
+            refreshChargingTelemetryNow();
+        }
+        final long gen;
+        final java.util.concurrent.ScheduledExecutorService scheduler;
+        synchronized (chargingBurstLock) {
+            if (!initialized || isDiLink5DaemonProcess()) return;
+            gen = chargingBurstGeneration.incrementAndGet();
+            if (chargingBurstScheduler == null || chargingBurstScheduler.isShutdown()) {
+                chargingBurstScheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                    Thread t = new Thread(r, "BydChargingBurst");
+                    t.setDaemon(true);
+                    return t;
+                });
+            }
+            scheduler = chargingBurstScheduler;
+        }
+        long[] delays = runImmediateSync
+                ? new long[]{2_500L, 5_500L, 9_500L, 13_500L, 18_000L}
+                : new long[]{1_500L, 4_500L, 8_500L, 13_000L, 18_000L};
+        for (long delayMs : delays) {
+            try {
+                scheduler.schedule(() -> {
+                    if (!initialized || chargingBurstGeneration.get() != gen) return;
+                    if (isChargingTelemetryHydrated()) {
+                        chargingBurstGeneration.compareAndSet(gen, gen + 1L);
+                        return;
+                    }
+                    refreshChargingTelemetryNow();
+                    if (isChargingTelemetryHydrated()) {
+                        chargingBurstGeneration.compareAndSet(gen, gen + 1L);
+                    }
+                }, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.RejectedExecutionException ignored) {
+                break;
+            }
+        }
+    }
+
     static double distanceToKmFactorForMileageUnit(int unit) {
         if (unit == 0 || unit == 2) return MILES_TO_KM;
         if (unit == 1) return 1.0;
@@ -1998,6 +2100,10 @@ public class BydDataCollector {
     }
 
     private java.util.concurrent.ScheduledExecutorService pollScheduler;
+    private final Object chargingBurstLock = new Object();
+    private final java.util.concurrent.atomic.AtomicLong chargingBurstGeneration =
+            new java.util.concurrent.atomic.AtomicLong(0L);
+    private java.util.concurrent.ScheduledExecutorService chargingBurstScheduler;
     /**
      * Upper bound on a RAW charging-rate reading whose unit is not yet known, in raw units.
      *
@@ -3361,6 +3467,7 @@ public class BydDataCollector {
             pollScheduler.shutdownNow();
             pollScheduler = null;
         }
+        shutdownChargingBurstScheduler();
         cancelPersistedDaemonEnergyReconciliation(true);
         if (safetyBeltDevice != null) {
             if (BydDeviceHelper.unregisterSafetyBeltListener(safetyBeltDevice)) {
@@ -13035,6 +13142,7 @@ public class BydDataCollector {
             try {
                 int state = ((Number) args[0]).intValue();
                 if (state >= 0 && state <= 15) {
+                    boolean triggerParkedChargingBurst = false;
                     synchronized (chargingStateTransitionLock) {
                         int previous = BydVehicleData.UNAVAILABLE;
                         boolean changed = false;
@@ -13113,7 +13221,13 @@ public class BydDataCollector {
                                             : state == 3 ? "DISCHARGING"
                                             : state == 15 ? "IDLE" : "OTHER") + ")");
                             notifyChargingStateListeners(previous, state);
+                            triggerParkedChargingBurst = !accIsOn
+                                    && (state == 1
+                                        || (previous == 9 && state != 9 && !isTerminalChargingState(state)));
                         }
+                    }
+                    if (triggerParkedChargingBurst) {
+                        triggerChargingStartRefresh(false);
                     }
                 }
             } catch (Exception e) { /* ignore */ }

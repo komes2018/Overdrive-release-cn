@@ -257,6 +257,14 @@ public class ChinaCloudControlAndMqttContractTest {
         String client = read("app/src/main/java/com/overdrive/app/byd/cloud/BydCloudClient.java");
         assertTrue(client.contains("Thread.sleep(SMART_CHARGE_INITIAL_DELAY_MS);"));
         assertTrue(client.contains("clipForLog(redactVin(decoded).toString())"));
+        assertTrue(client.contains("bmsBefore != BMS_STATE_CHARGING && liveBms == BMS_STATE_CHARGING"));
+
+        String handler = read("app/src/main/java/com/overdrive/app/server/VehicleControlApiHandler.java");
+        assertTrue(handler.contains("collector.triggerChargingStartRefresh(true);"));
+
+        String collector = read("app/src/main/java/com/overdrive/app/byd/BydDataCollector.java");
+        assertTrue(collector.contains("public synchronized void refreshChargingTelemetryNow()"));
+        assertTrue(collector.contains("public void triggerChargingStartRefresh(boolean runImmediateSync)"));
     }
 
     @Test
