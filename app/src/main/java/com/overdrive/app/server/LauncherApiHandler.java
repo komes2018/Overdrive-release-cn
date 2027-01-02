@@ -144,6 +144,80 @@ public final class LauncherApiHandler {
         HttpResponse.sendJson(out, root.toString());
     }
 
+    /**
+     * Lightweight, zero-H2-query telemetry extras slice embedded into {@code GET /status}
+     * when the companion app requests {@code X-OD-Status-Include: extras}.
+     * Avoids {@link #buildTrip()} database reads while keeping wire-format parity with
+     * {@code /api/launcher/v1/summary}'s {@code power}, {@code battery}, {@code air},
+     * {@code env}, {@code telemetry}, and {@code consumption} blocks.
+     */
+    static JSONObject buildCompanionExtrasJson() {
+        JSONObject root = new JSONObject();
+        try {
+            root.put("ts", System.currentTimeMillis());
+            root.put("power", buildPower());
+            root.put("battery", buildBattery());
+            root.put("air", buildAir());
+            root.put("env", buildEnvTempOnly());
+
+            com.overdrive.app.byd.BydDataCollector collector =
+                    com.overdrive.app.byd.BydDataCollector.getInstance();
+            com.overdrive.app.byd.BydVehicleData vd =
+                    collector != null ? collector.getData() : null;
+            if (vd != null) {
+                JSONObject telemetry = new JSONObject();
+                if (!Double.isNaN(vd.speedKmh)) telemetry.put("speedKmh", round1(vd.speedKmh));
+                if (vd.powerLevel != com.overdrive.app.byd.BydVehicleData.UNAVAILABLE) {
+                    telemetry.put("powerLevel", vd.powerLevel);
+                }
+                if (vd.energyMode != com.overdrive.app.byd.BydVehicleData.UNAVAILABLE) {
+                    telemetry.put("energyMode", String.valueOf(vd.energyMode));
+                }
+                if (vd.operationMode != com.overdrive.app.byd.BydVehicleData.UNAVAILABLE) {
+                    telemetry.put("operationMode", String.valueOf(vd.operationMode));
+                }
+                if (telemetry.length() > 0) root.put("telemetry", telemetry);
+
+                JSONObject consumption = new JSONObject();
+                if (!Double.isNaN(vd.last50KmConsumption) && Double.isFinite(vd.last50KmConsumption)) {
+                    consumption.put("last50KmElecKwh", round1(vd.last50KmConsumption));
+                }
+                if (!Double.isNaN(vd.avgElecConPer100Km) && Double.isFinite(vd.avgElecConPer100Km)) {
+                    consumption.put("avgElecPer100Km", round1(vd.avgElecConPer100Km));
+                }
+                if (consumption.length() > 0) root.put("consumption", consumption);
+            }
+        } catch (Throwable ignored) {}
+        return root;
+    }
+
+    private static Object buildEnvTempOnly() {
+        try {
+            Object tempC = JSONObject.NULL;
+            try {
+                double wt = com.overdrive.app.weather.WeatherTemperature.getCached();
+                if (!Double.isNaN(wt)) tempC = (int) Math.round(wt);
+            } catch (Throwable ignored) {}
+            if (tempC == JSONObject.NULL) {
+                com.overdrive.app.byd.BydDataCollector collector =
+                        com.overdrive.app.byd.BydDataCollector.getInstance();
+                if (collector != null && collector.isInitialized()) {
+                    com.overdrive.app.byd.BydVehicleData data = collector.getData();
+                    if (data != null && !Double.isNaN(data.outsideTempC)) {
+                        int t = (int) Math.round(data.outsideTempC);
+                        if (t > -60 && t < 80) tempC = t;
+                    }
+                }
+            }
+            if (tempC == JSONObject.NULL) return JSONObject.NULL;
+            JSONObject o = new JSONObject();
+            o.put("tempC", tempC);
+            return o;
+        } catch (Throwable t) {
+            return JSONObject.NULL;
+        }
+    }
+
     /** vehicle: modelId/color/driveSide from UnifiedConfigManager.getVehicle();
      *  name/isPhev from the models manifest entry for the selected modelId. */
     private static Object buildVehicle() {

@@ -9,6 +9,55 @@ import java.util.Map;
  * HTTP Response utilities - shared by all handlers.
  */
 public class HttpResponse {
+
+    static final int KEEP_ALIVE_TIMEOUT_SECONDS = 6;
+    static final int KEEP_ALIVE_MAX_REQUESTS = 40;
+
+    private static final class RequestFramingContext {
+        final boolean allowKeepAlive;
+        final boolean headOnly;
+        boolean keepAliveFramed;
+
+        RequestFramingContext(boolean allowKeepAlive, boolean headOnly) {
+            this.allowKeepAlive = allowKeepAlive;
+            this.headOnly = headOnly;
+        }
+    }
+
+    private static final ThreadLocal<RequestFramingContext> REQUEST_CONTEXT = new ThreadLocal<>();
+
+    static void beginRequest(boolean allowKeepAlive, boolean headOnly) {
+        REQUEST_CONTEXT.set(new RequestFramingContext(allowKeepAlive, headOnly));
+    }
+
+    static void endRequest() {
+        REQUEST_CONTEXT.remove();
+    }
+
+    static boolean isHeadRequest() {
+        RequestFramingContext ctx = REQUEST_CONTEXT.get();
+        return ctx != null && ctx.headOnly;
+    }
+
+    static boolean wasKeepAliveFramed() {
+        RequestFramingContext ctx = REQUEST_CONTEXT.get();
+        return ctx != null && ctx.keepAliveFramed;
+    }
+
+    /**
+     * Emits either keep-alive or close connection headers for responses that carry an exact
+     * Content-Length (or 204/304 zero-body framing). Unbounded/error responses never call this.
+     */
+    static String connectionHeaderTailForExactLength() {
+        RequestFramingContext ctx = REQUEST_CONTEXT.get();
+        if (ctx != null && ctx.allowKeepAlive) {
+            ctx.keepAliveFramed = true;
+            return "Connection: keep-alive\r\n"
+                    + "Keep-Alive: timeout=" + KEEP_ALIVE_TIMEOUT_SECONDS
+                    + ", max=" + KEEP_ALIVE_MAX_REQUESTS + "\r\n\r\n";
+        }
+        return "Connection: close\r\n\r\n";
+    }
     
     public static void sendError(OutputStream out, int code, String message) throws Exception {
         String response = "HTTP/1.1 " + code + " " + message + "\r\n" +
@@ -24,9 +73,11 @@ public class HttpResponse {
         String headers = "HTTP/1.1 200 OK\r\n" +
                         "Content-Type: text/html; charset=utf-8\r\n" +
                         "Content-Length: " + body.length + "\r\n" +
-                        "Connection: close\r\n\r\n";
+                        connectionHeaderTailForExactLength();
         out.write(headers.getBytes());
-        out.write(body);
+        if (!isHeadRequest()) {
+            out.write(body);
+        }
         out.flush();
     }
 
@@ -62,9 +113,11 @@ public class HttpResponse {
         headers.append("Cache-Control: no-cache, no-store\r\n")
                 .append("X-Content-Type-Options: nosniff\r\n")
                 .append("Content-Length: ").append(body.length).append("\r\n")
-                .append("Connection: close\r\n\r\n");
+                .append(connectionHeaderTailForExactLength());
         out.write(headers.toString().getBytes(StandardCharsets.UTF_8));
-        out.write(body);
+        if (!isHeadRequest()) {
+            out.write(body);
+        }
         out.flush();
     }
     
@@ -92,9 +145,11 @@ public class HttpResponse {
                    .append("X-Overdrive-Capture-Backend, X-Overdrive-Frame-Sequence, ")
                    .append("X-Overdrive-Activity\r\n");
         }
-        headers.append("Connection: close\r\n\r\n");
+        headers.append(connectionHeaderTailForExactLength());
         out.write(headers.toString().getBytes(StandardCharsets.UTF_8));
-        out.write(body);
+        if (!isHeadRequest()) {
+            out.write(body);
+        }
         out.flush();
     }
 
@@ -165,7 +220,7 @@ public class HttpResponse {
                         "Access-Control-Allow-Headers: Content-Type, Authorization\r\n" +
                         "Access-Control-Max-Age: 86400\r\n" +
                         "Content-Length: 0\r\n" +
-                        "Connection: close\r\n\r\n";
+                        connectionHeaderTailForExactLength();
         out.write(headers.getBytes());
         out.flush();
     }
@@ -180,7 +235,7 @@ public class HttpResponse {
                         "Access-Control-Allow-Headers: Content-Type, Authorization\r\n" +
                         "Access-Control-Max-Age: 600\r\n" +
                         "Content-Length: 0\r\n" +
-                        "Connection: close\r\n\r\n";
+                        connectionHeaderTailForExactLength();
         out.write(headers.getBytes(StandardCharsets.UTF_8));
         out.flush();
     }
@@ -230,9 +285,11 @@ public class HttpResponse {
                         "Set-Cookie: " + cookie + "\r\n" +
                         "Access-Control-Allow-Origin: *\r\n" +
                         "Content-Length: " + body.length + "\r\n" +
-                        "Connection: close\r\n\r\n";
+                        connectionHeaderTailForExactLength();
         out.write(headers.getBytes());
-        out.write(body);
+        if (!isHeadRequest()) {
+            out.write(body);
+        }
         out.flush();
     }
     
@@ -497,7 +554,7 @@ public class HttpResponse {
         headers.append("HTTP/1.1 304 Not Modified\r\n")
                .append("ETag: ").append(etag).append("\r\n")
                .append("Cache-Control: ").append(VIDEO_CACHE_CONTROL).append("\r\n")
-               .append("Connection: close\r\n\r\n");
+               .append(connectionHeaderTailForExactLength());
         out.write(headers.toString().getBytes());
         out.flush();
     }
@@ -522,18 +579,21 @@ public class HttpResponse {
             return;
         }
 
+        long fileLen = file.length();
         String headers = "HTTP/1.1 200 OK\r\n" +
                         "Content-Type: " + contentType + "\r\n" +
-                        "Content-Length: " + file.length() + "\r\n" +
+                        "Content-Length: " + fileLen + "\r\n" +
                         "Cache-Control: " + cacheControl + "\r\n" +
-                        "Connection: close\r\n\r\n";
+                        connectionHeaderTailForExactLength();
         out.write(headers.getBytes());
 
-        try (java.io.FileInputStream fis = new java.io.FileInputStream(file)) {
-            byte[] buffer = new byte[8192];
-            int count;
-            while ((count = fis.read(buffer)) != -1) {
-                out.write(buffer, 0, count);
+        if (!isHeadRequest()) {
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(file)) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = fis.read(buffer)) != -1) {
+                    out.write(buffer, 0, count);
+                }
             }
         }
         out.flush();
@@ -547,9 +607,11 @@ public class HttpResponse {
                         "Content-Type: " + contentType + "\r\n" +
                         "Content-Length: " + data.length + "\r\n" +
                         "Cache-Control: public, max-age=86400\r\n" +
-                        "Connection: close\r\n\r\n";
+                        connectionHeaderTailForExactLength();
         out.write(headers.getBytes());
-        out.write(data);
+        if (!isHeadRequest()) {
+            out.write(data);
+        }
         out.flush();
     }
 }

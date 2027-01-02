@@ -67,6 +67,9 @@ public class HttpServer {
     private static final int HTTP_WORKER_THREADS = 32;
     private static final int HTTP_PENDING_CONNECTIONS = 64;
     static final int LISTEN_BACKLOG = 128;
+    static final int KEEP_ALIVE_IDLE_TIMEOUT_MS = 6000;
+    static final int KEEP_ALIVE_MAX_ACTIVE_WORKERS = 16;
+    private static final ThreadLocal<String> REQUEST_STATUS_INCLUDE = new ThreadLocal<>();
     private final ExecutorService threadPool = new ThreadPoolExecutor(
             HTTP_WORKER_THREADS,
             HTTP_WORKER_THREADS,
@@ -483,51 +486,77 @@ public class HttpServer {
         return hasProxyProtocol ? proxySourceAddress : forwardedHeader;
     }
 
+    static boolean shouldOfferKeepAlive(
+            boolean serverRunning,
+            int requestsServedOnConn,
+            int activeWorkerThreads,
+            String httpVersion,
+            String connectionHeader) {
+        if (!serverRunning) return false;
+        if (requestsServedOnConn + 1 >= HttpResponse.KEEP_ALIVE_MAX_REQUESTS) return false;
+        if (activeWorkerThreads > KEEP_ALIVE_MAX_ACTIVE_WORKERS) return false;
+        String connLower = connectionHeader == null
+                ? "" : connectionHeader.toLowerCase(java.util.Locale.ROOT);
+        if (connLower.contains("close")) return false;
+        if ("HTTP/1.0".equalsIgnoreCase(httpVersion)) {
+            return connLower.contains("keep-alive");
+        }
+        return httpVersion != null && httpVersion.toUpperCase(java.util.Locale.ROOT).startsWith("HTTP/1.1");
+    }
+
     private void handleClient(Socket client) {
         ResponseTrackingOutputStream trackedOut = null;
         // Only a routed HTTP request gets an error reply; idle or upgraded sockets do not.
         boolean routed = false;
         try {
+            try { client.setTcpNoDelay(true); } catch (Exception ignored) {}
             client.setSoTimeout(15000);
             // Read network-controlled request lines/headers as bounded bytes,
             // without letting BufferedReader.readLine() allocate indefinitely.
-            // Reuse this same stream for the body: no header-byte read-ahead is lost.
+            // Reuse this same stream across bounded HTTP/1.1 keep-alive requests so
+            // pipelined/back-to-back bytes are never stranded in a discarded buffer.
             BufferedInputStream input = new BufferedInputStream(client.getInputStream(), 8192);
-            HttpRequestHead head = new HttpRequestHead(input);
-            trackedOut = new ResponseTrackingOutputStream(new BufferedOutputStream(client.getOutputStream()));
-            OutputStream out = trackedOut;
-
-            String requestLine = head.readRequestLine();
-            if (requestLine == null) {
-                client.close();
-                return;
-            }
+            BufferedOutputStream rawBufferedOut = new BufferedOutputStream(client.getOutputStream());
 
             // Tailscale runs in userspace-networking mode, so a raw tailnet
             // connection otherwise arrives from 127.0.0.1 and is
             // indistinguishable from an in-device caller. The dashboard is
             // therefore published through `tailscale serve --tcp` with PROXY
-            // protocol v1. Consume its trusted preamble before parsing HTTP
-            // and mark the request as tunnel-originated so AuthMiddleware
-            // disables only the loopback fallback; direct localhost callers
-            // continue to work without a JWT.
-            boolean hasProxyProtocol = false;
-            String proxySourceAddress = null;
-            if (requestLine.startsWith("PROXY")) {
-                proxySourceAddress = proxyProtocolV1Source(requestLine);
-                if (!client.getInetAddress().isLoopbackAddress()
-                        || proxySourceAddress == null) {
-                    HttpResponse.sendError(out, 400, "Invalid proxy protocol");
-                    client.close();
-                    return;
-                }
-                hasProxyProtocol = true;
-                requestLine = head.readRequestLine();
+            // protocol v1. Consume its trusted preamble ONCE per TCP connection
+            // and inherit it for every keep-alive request on this socket so a
+            // second request can never regain the loopback Tier-2 auth bypass.
+            boolean connectionHasProxyProtocol = false;
+            String connectionProxySourceAddress = null;
+            int requestsServed = 0;
+
+            while (running && requestsServed < HttpResponse.KEEP_ALIVE_MAX_REQUESTS) {
+                routed = false;
+                trackedOut = new ResponseTrackingOutputStream(rawBufferedOut);
+                OutputStream out = trackedOut;
+                client.setSoTimeout(requestsServed == 0 ? 15000 : KEEP_ALIVE_IDLE_TIMEOUT_MS);
+                HttpRequestHead head = new HttpRequestHead(input);
+
+                String requestLine = head.readRequestLine(requestsServed > 0);
                 if (requestLine == null) {
-                    client.close();
                     return;
                 }
-            }
+                client.setSoTimeout(15000);
+
+                if (requestsServed == 0 && requestLine.startsWith("PROXY")) {
+                    connectionProxySourceAddress = proxyProtocolV1Source(requestLine);
+                    if (!client.getInetAddress().isLoopbackAddress()
+                            || connectionProxySourceAddress == null) {
+                        HttpResponse.sendError(out, 400, "Invalid proxy protocol");
+                        return;
+                    }
+                    connectionHasProxyProtocol = true;
+                    requestLine = head.readRequestLine(false);
+                    if (requestLine == null) {
+                        return;
+                    }
+                }
+                boolean hasProxyProtocol = connectionHasProxyProtocol;
+                String proxySourceAddress = connectionProxySourceAddress;
             
             // Skip logging high-frequency polling endpoints to keep the daemon log
             // readable: the blind-spot overlay polls /api/stream/turn every 250ms
@@ -569,7 +598,9 @@ public class HttpServer {
             // X-Forwarded-Host. Captured here so isPwaOrigin can match it.
             String forwardedHostHeader = null;
             String statusViewHeader = null;
+            String statusIncludeHeader = null;
             String challengeNonceHeader = null;
+            String connectionHeader = null;
 
             while (!(line = head.readHeaderLine()).isEmpty()) {
                 framing.accept(line);
@@ -631,8 +662,12 @@ public class HttpServer {
                     hasTunnelHeaders = true;
                 } else if (lower.startsWith("x-od-status-view:")) {
                     statusViewHeader = line.substring("x-od-status-view:".length()).trim();
+                } else if (lower.startsWith("x-od-status-include:")) {
+                    statusIncludeHeader = line.substring("x-od-status-include:".length()).trim();
                 } else if (lower.startsWith("x-od-challenge-nonce:")) {
                     challengeNonceHeader = line.substring("x-od-challenge-nonce:".length()).trim();
+                } else if (lower.startsWith("connection:")) {
+                    connectionHeader = line.substring("connection:".length()).trim();
                 }
             }
             
@@ -658,6 +693,17 @@ public class HttpServer {
 
             String method = parts[0];
             String path = parts[1];
+            String httpVersion = parts.length >= 3 ? parts[2] : "HTTP/1.0";
+            boolean allowKeepAlive = shouldOfferKeepAlive(
+                    running,
+                    requestsServed,
+                    ((ThreadPoolExecutor) threadPool).getActiveCount(),
+                    httpVersion,
+                    connectionHeader);
+            HttpResponse.beginRequest(allowKeepAlive, "HEAD".equals(method));
+            REQUEST_STATUS_INCLUDE.set(statusIncludeHeader);
+            boolean keepConnectionOpen = false;
+            try {
             
             // Extend timeout for slow BYD cloud API calls (login + verify can take 10-15s) and remote-access long-poll
             if (path.startsWith("/api/bydcloud") || path.startsWith("/api/vehicle/lock") || 
@@ -763,25 +809,20 @@ public class HttpServer {
                     identity = clientAddrStr;
                 }
                 AuthApiHandler.handle(method, path, body, out, identity, challengeNonceHeader);
-                client.close();
-                return;
-            }
-            
+                keepConnectionOpen = HttpResponse.wasKeepAliveFramed();
+            } else {
             // Serve login page (public) - strip query string for matching
             String pathOnly = path.contains("?") ? path.substring(0, path.indexOf("?")) : path;
             if (pathOnly.equals("/login") || pathOnly.equals("/login.html")) {
                 if (!serveStaticFile(out, "local/login.html")) {
                     HttpResponse.sendError(out, 404, "login.html not found");
                 }
-                client.close();
-                return;
-            }
-            
+                keepConnectionOpen = HttpResponse.wasKeepAliveFramed();
+            } else {
             boolean genAiRequest = GenAiRequestSecurity.isGenAiPath(pathOnly);
             if (genAiRequest && !GenAiRequestSecurity.isAllowedOrigin(
                     originHeader, hostHeader, forwardedHostHeader)) {
                 HttpResponse.sendError(out, 403, "Forbidden origin");
-                client.close();
                 return;
             }
 
@@ -795,9 +836,8 @@ public class HttpServer {
                 } else {
                     HttpResponse.sendCorsPreflightResponse(out);
                 }
-                client.close();
-                return;
-            }
+                keepConnectionOpen = HttpResponse.wasKeepAliveFramed();
+            } else {
             
             // Check authentication for all other paths
             boolean remoteDevRequest = pathOnly.equals("/remote-dev-view")
@@ -1019,6 +1059,19 @@ public class HttpServer {
             } else {
                 HttpResponse.sendError(out, 404, "Not Found");
             }
+            keepConnectionOpen = HttpResponse.wasKeepAliveFramed();
+            }
+            }
+            }
+            } finally {
+                REQUEST_STATUS_INCLUDE.remove();
+                HttpResponse.endRequest();
+            }
+            requestsServed++;
+            if (!keepConnectionOpen) {
+                return;
+            }
+            } // end keep-alive while
         } catch (HttpRequestHead.HeadException e) {
             // Fail before authentication/routing: do not echo attacker-supplied
             // header values or request targets in this response.
@@ -1719,6 +1772,12 @@ public class HttpServer {
         // Safe zone status (so UI can show suppressed state)
         com.overdrive.app.surveillance.SafeLocationManager safeMgr =
             com.overdrive.app.surveillance.SafeLocationManager.getInstance();
+        try {
+            status.put("surveillanceEnabled",
+                    com.overdrive.app.config.UnifiedConfigManager.isSurveillanceEnabled());
+        } catch (Exception ignored) {
+            status.put("surveillanceEnabled", CameraDaemon.isSurveillanceEnabled());
+        }
         status.put("safeZoneSuppressed", CameraDaemon.isSafeZoneSuppressed());
         status.put("inSafeZone", safeMgr.isInSafeZone());
         // BYD100F (#1911): parked Surveillance held off (no opt-in) — shown as unavailable.
@@ -1909,6 +1968,7 @@ public class HttpServer {
                         com.overdrive.app.monitor.SocHistoryDatabase.getInstance());
             status.put("charging", chargingPublication.toStatusJson());
         }
+        appendRequestedStatusIncludes(status, callerJwt);
         HttpResponse.sendJson(out, status.toString());
     }
 
@@ -2112,6 +2172,49 @@ public class HttpServer {
     }
 
     /**
+     * Appends optional first-paint companion aggregation blocks ({@code vehicleState} and/or
+     * {@code telemetryExtras}) to {@code /status} when requested via {@code X-OD-Status-Include}.
+     *
+     * <p>Security gate: {@code /api/vehicle/*} is a strict sensitive surface in
+     * {@link AuthMiddleware#isStrictSensitivePath(String)} that refuses Tier-2 loopback
+     * JWT-free bypass. Therefore aggregation blocks are attached ONLY when {@code callerJwt}
+     * passes explicit Tier-1 JWT verification.
+     */
+    static void appendRequestedStatusIncludes(JSONObject status, String callerJwt) {
+        String rawInclude = REQUEST_STATUS_INCLUDE.get();
+        if (rawInclude == null || rawInclude.isEmpty()) return;
+        if (callerJwt == null || callerJwt.isEmpty()) return;
+        AuthManager.JwtValidation validation = AuthManager.validateJwt(callerJwt);
+        if (validation == null || !validation.valid) return;
+
+        boolean wantVehicle = false;
+        boolean wantExtras = false;
+        for (String token : rawInclude.split(",")) {
+            String t = token.trim().toLowerCase(java.util.Locale.ROOT);
+            if ("vehicle".equals(t)) wantVehicle = true;
+            else if ("extras".equals(t)) wantExtras = true;
+        }
+        if (!wantVehicle && !wantExtras) return;
+
+        if (wantVehicle) {
+            try {
+                status.put("vehicleState",
+                        VehicleControlApiHandler.getCachedOrBuildVehicleStateJson());
+            } catch (Throwable t) {
+                CameraDaemon.log("status include=vehicle failed: " + t.getMessage());
+            }
+        }
+        if (wantExtras) {
+            try {
+                status.put("telemetryExtras",
+                        LauncherApiHandler.buildCompanionExtrasJson());
+            } catch (Throwable t) {
+                CameraDaemon.log("status include=extras failed: " + t.getMessage());
+            }
+        }
+    }
+
+    /**
      * Block briefly until BydDataCollector reports initialized, so the very
      * first /status request after boot doesn't return a shell with every
      * vehicle field omitted. The collector typically finishes inside ~600 ms
@@ -2224,7 +2327,7 @@ public class HttpServer {
                 out.write(("HTTP/1.1 304 Not Modified\r\n"
                         + "ETag: " + etag + "\r\n"
                         + "Cache-Control: " + cacheControl + "\r\n"
-                        + "Connection: close\r\n\r\n").getBytes());
+                        + HttpResponse.connectionHeaderTailForExactLength()).getBytes());
                 out.flush();
                 return true;
             }
@@ -2239,14 +2342,16 @@ public class HttpServer {
                 headers.append("Pragma: no-cache\r\n")
                        .append("Expires: 0\r\n");
             }
-            headers.append("Connection: close\r\n\r\n");
+            headers.append(HttpResponse.connectionHeaderTailForExactLength());
             out.write(headers.toString().getBytes());
             
-            // Stream in 16KB chunks
-            byte[] buffer = new byte[16384];
-            int count;
-            while ((count = fis.read(buffer)) != -1) {
-                out.write(buffer, 0, count);
+            if (!HttpResponse.isHeadRequest()) {
+                // Stream in 16KB chunks
+                byte[] buffer = new byte[16384];
+                int count;
+                while ((count = fis.read(buffer)) != -1) {
+                    out.write(buffer, 0, count);
+                }
             }
             out.flush();
             
@@ -2310,7 +2415,7 @@ public class HttpServer {
                 out.write(("HTTP/1.1 304 Not Modified\r\n"
                         + "ETag: " + etag + "\r\n"
                         + "Cache-Control: " + cacheControl + "\r\n"
-                        + "Connection: close\r\n\r\n").getBytes("UTF-8"));
+                        + HttpResponse.connectionHeaderTailForExactLength()).getBytes("UTF-8"));
                 out.flush();
                 return true;
             }
@@ -2319,9 +2424,11 @@ public class HttpServer {
                     + "Content-Length: " + data.length + "\r\n"
                     + "ETag: " + etag + "\r\n"
                     + "Cache-Control: " + cacheControl + "\r\n"
-                    + "Connection: close\r\n\r\n";
+                    + HttpResponse.connectionHeaderTailForExactLength();
             out.write(headers.getBytes("UTF-8"));
-            out.write(data);
+            if (!HttpResponse.isHeadRequest()) {
+                out.write(data);
+            }
             out.flush();
             return true;
         } catch (Exception e) {

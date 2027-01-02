@@ -38,6 +38,8 @@ TESTS=(
   --tests "com.overdrive.app.remoteaccess.RemoteAccessSettingsSnappyTimingTest"
   --tests "com.overdrive.app.server.CabinAudioAssetContractTest"
   --tests "com.overdrive.app.server.HttpRequestHeadTest"
+  --tests "com.overdrive.app.server.HttpServerKeepAliveAndIncludeTest"
+  --tests "com.overdrive.app.server.ZhTwCatalogParityContractTest"
   --tests "com.overdrive.app.server.KeymapWatchdogRestartTest"
   --tests "com.overdrive.app.server.OverlayStatusViewContractTest"
   --tests "com.overdrive.app.server.ServerIdentityContractTest"

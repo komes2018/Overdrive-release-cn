@@ -1,10 +1,19 @@
-<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 加快「立即充电」后驻车遥测刷新与本地 BMS 提前确认 -->
+<!-- title: OverDrive 尝鲜版 braveheart-v{{VERSION}} - 优化手机 App 冷启动首连速度（HTTP/1.1 Keep-Alive、首屏 1-RTT 聚合与繁中词库对齐） -->
 
 ## OverDrive 尝鲜版（braveheart-v{{VERSION}} · 滚动预览通道）
 
 > 本通道用于提前体验主线在 `v51.2.0` 之后已通过 CI 检查的新特性与修复，稳定版车友可继续停留在稳定版通道（`v51.2.0-cn-sec`）。
 
-### 🆕 v51.2.3 新增特性与修复（`versionName={{VERSION}}` · `versionCode={{VERSION_CODE}}` · `UPDATE_CHANNEL=braveheart`）
+### 🆕 v51.2.4 新增特性与修复（`versionName={{VERSION}}` · `versionCode={{VERSION_CODE}}` · `UPDATE_CHANNEL=braveheart`）
+
+1. **优化车机 HTTP 服务与手机 App 首连速度（无损车机待机功耗，兼容 Web 端）**
+   - `HttpServer` / `HttpResponse` / `HttpRequestHead` 启用 `TCP_NODELAY` 并新增有界 HTTP/1.1 Keep-Alive 长连接复用（`timeout=6s`、`max=40`、活跃线程水位 `16`，空闲首字节超时静默关闭，非精确长度/鉴权失败/错误响应强制关闭）与 `HEAD` 零响应体优化；Tailscale `PROXY` v1 源地址按连接级持久化，杜绝复用后越权回环鉴权；
+   - `/status` 新增持久化 `surveillanceEnabled` 标志，并支持严格校验 Tier-1 JWT 的 `X-OD-Status-Include: vehicle,extras` 首屏 1-RTT 内联聚合（联合 `VehicleControlApiHandler` 450ms 短 TTL 快照缓存与 `LauncherApiHandler.buildCompanionExtrasJson()` 零 H2 查询拼装，且 `CloudLockRefresh` 收敛为单线程有界超时池）；
+   - 新增 `HttpServerKeepAliveAndIncludeTest` 单元测试覆盖 Keep-Alive 水位、`HEAD` 零体、空闲超时、`PROXY` 隔离与 JWT 门禁。
+2. **补齐繁体中文（`zh-TW`）Web 与服务端词库键位及占位符一致性**
+   - 补齐 `app/src/main/assets/web/i18n/zh-TW.json` 与 `server-i18n/zh-TW.json` 词条与占位符，并新增 `ZhTwCatalogParityContractTest` 契约门禁防止后续繁中词库漂移。
+
+### v51.2.3 已有特性与修复
 
 1. **缩短驻车态「立即充电」后充电状态 / 功率 / 剩余时间上报延迟**
    - `BydDataCollector` 新增 `refreshChargingTelemetryNow()` 与有界 `triggerChargingStartRefresh(boolean)`（`BydChargingBurst`，状态、功率、剩余时间齐备即提前停止，避免卡在 90s 驻车轮询），并在 `init()` / `stop()` 中统一清理调度器；

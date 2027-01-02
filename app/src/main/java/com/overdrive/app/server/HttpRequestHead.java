@@ -44,11 +44,19 @@ final class HttpRequestHead {
 
     /** Allow one HTTP request line, plus one trusted PROXY v1 preamble. */
     String readRequestLine() throws IOException {
+        return readRequestLine(false);
+    }
+
+    /**
+     * Read the initial request line, optionally returning {@code null} silently when an idle
+     * keep-alive connection expires before any byte of the next request arrives.
+     */
+    String readRequestLine(boolean allowSilentIdleTimeout) throws IOException {
         if (headerCount != 0 || headersComplete || requestLineCount >= 2) {
             throw new IllegalStateException("Request line read out of order");
         }
         requestLineCount++;
-        return readLine(MAX_REQUEST_LINE_BYTES, 414);
+        return readLine(MAX_REQUEST_LINE_BYTES, 414, allowSilentIdleTimeout);
     }
 
     /** Read one header line, returning the empty string at the terminator. */
@@ -56,7 +64,7 @@ final class HttpRequestHead {
         if (requestLineCount == 0 || headersComplete) {
             throw new IllegalStateException("Headers read out of order");
         }
-        String line = readLine(MAX_HEADER_LINE_BYTES, 431);
+        String line = readLine(MAX_HEADER_LINE_BYTES, 431, false);
         if (line == null) throw new HeadException(400, "Incomplete request headers");
         if (line.isEmpty()) {
             headersComplete = true;
@@ -69,19 +77,26 @@ final class HttpRequestHead {
         return line;
     }
 
-    private String readLine(int lineLimit, int oversizedStatus) throws IOException {
+    private String readLine(int lineLimit, int oversizedStatus, boolean allowSilentIdleTimeout)
+            throws IOException {
         LineBuffer line = headLine;
         line.reset();
         while (true) {
             // Socket SO_TIMEOUT bounds a single blocked read. This independent
             // elapsed budget also stops a peer that trickles one byte per read.
             if (System.nanoTime() - startedNanos >= MAX_HEAD_NANOS) {
+                if (allowSilentIdleTimeout && bytesRead == 0 && line.size() == 0) {
+                    return null;
+                }
                 throw new HeadException(408, "Request headers timed out");
             }
             int b;
             try {
                 b = input.read();
             } catch (SocketTimeoutException timedOut) {
+                if (allowSilentIdleTimeout && bytesRead == 0 && line.size() == 0) {
+                    return null;
+                }
                 throw new HeadException(408, "Request headers timed out");
             }
             if (b < 0) {

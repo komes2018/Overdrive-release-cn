@@ -71,6 +71,39 @@ public class VehicleControlApiHandler {
     /** Upper bound for the lease status file; anything larger is treated as corrupt. */
     private static final long DI5_KEEPALIVE_STATUS_MAX_BYTES = 64L * 1024L;
 
+    /**
+     * Short-lived cache (450 ms, well below the companion app's 1.2 s post-command verification
+     * delay) coalescing concurrent /status?include=vehicle and /api/vehicle/state Binder reads.
+     * Any non-GET call to {@link #handle} immediately invalidates this cache.
+     */
+    static final long VEHICLE_STATE_CACHE_TTL_MS = 450L;
+    private static final Object VEHICLE_STATE_CACHE_LOCK = new Object();
+    private static volatile String cachedVehicleStateJson = null;
+    private static volatile long cachedVehicleStateAtNanos = 0L;
+
+    /** Bounded single-thread executor replacing per-request `new Thread("CloudLockRefresh")`. */
+    private static final java.util.concurrent.ThreadPoolExecutor CLOUD_LOCK_REFRESH_EXECUTOR =
+            createCloudLockRefreshExecutor();
+
+    private static java.util.concurrent.ThreadPoolExecutor createCloudLockRefreshExecutor() {
+        java.util.concurrent.ThreadPoolExecutor exec = new java.util.concurrent.ThreadPoolExecutor(
+                1, 1, 30L, java.util.concurrent.TimeUnit.SECONDS,
+                new java.util.concurrent.ArrayBlockingQueue<>(1),
+                r -> {
+                    Thread t = new Thread(r, "CloudLockRefresh");
+                    t.setDaemon(true);
+                    return t;
+                },
+                new java.util.concurrent.ThreadPoolExecutor.DiscardPolicy());
+        exec.allowCoreThreadTimeOut(true);
+        return exec;
+    }
+
+    static void invalidateVehicleStateCache() {
+        cachedVehicleStateJson = null;
+        cachedVehicleStateAtNanos = 0L;
+    }
+
     private static void handleDi5KeepAliveStatus(OutputStream out) throws Exception {
         org.json.JSONObject response = new org.json.JSONObject();
         response.put("success", true);
@@ -103,6 +136,17 @@ public class VehicleControlApiHandler {
     }
 
     public static boolean handle(String method, String path, String body, OutputStream out) throws Exception {
+        boolean isReadOnlyGet = "GET".equalsIgnoreCase(method);
+        try {
+            return handleDispatched(method, path, body, out);
+        } finally {
+            if (!isReadOnlyGet) {
+                invalidateVehicleStateCache();
+            }
+        }
+    }
+
+    private static boolean handleDispatched(String method, String path, String body, OutputStream out) throws Exception {
         String cleanPath = path.contains("?") ? path.substring(0, path.indexOf("?")) : path;
 
         if (cleanPath.equals("/api/system/ivi-reboot")
@@ -754,6 +798,45 @@ public class VehicleControlApiHandler {
      * doors, windows, trunk, lock status, SOC, range.
      */
     private static void handleGetState(OutputStream out) throws Exception {
+        HttpResponse.sendJson(out, getCachedOrBuildVehicleStateJsonString());
+    }
+
+    static JSONObject getCachedOrBuildVehicleStateJson() throws Exception {
+        return new JSONObject(getCachedOrBuildVehicleStateJsonString());
+    }
+
+    static String getCachedOrBuildVehicleStateJsonString() throws Exception {
+        long nowNanos = System.nanoTime();
+        String cached = cachedVehicleStateJson;
+        long stamped = cachedVehicleStateAtNanos;
+        if (cached != null && stamped != 0L
+                && (nowNanos - stamped) >= 0L
+                && (nowNanos - stamped) < java.util.concurrent.TimeUnit.MILLISECONDS
+                        .toNanos(VEHICLE_STATE_CACHE_TTL_MS)) {
+            return cached;
+        }
+        synchronized (VEHICLE_STATE_CACHE_LOCK) {
+            nowNanos = System.nanoTime();
+            cached = cachedVehicleStateJson;
+            stamped = cachedVehicleStateAtNanos;
+            if (cached != null && stamped != 0L
+                    && (nowNanos - stamped) >= 0L
+                    && (nowNanos - stamped) < java.util.concurrent.TimeUnit.MILLISECONDS
+                            .toNanos(VEHICLE_STATE_CACHE_TTL_MS)) {
+                return cached;
+            }
+            JSONObject freshObj = buildVehicleStateJson();
+            String fresh = freshObj.toString();
+            // Do not cache transient "vehicle data unavailable" responses during cold boot.
+            if (freshObj.optBoolean("success", false)) {
+                cachedVehicleStateJson = fresh;
+                cachedVehicleStateAtNanos = System.nanoTime();
+            }
+            return fresh;
+        }
+    }
+
+    static JSONObject buildVehicleStateJson() throws Exception {
         JSONObject response = new JSONObject();
         boolean diLink5Selected =
                 com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected();
@@ -765,8 +848,7 @@ public class VehicleControlApiHandler {
         if (data == null) {
             response.put("success", false);
             response.put("error", Messages.get("errors.vehicle_data_unavailable"));
-            HttpResponse.sendJson(out, response.toString());
-            return;
+            return response;
         }
 
         response.put("success", true);
@@ -872,7 +954,7 @@ public class VehicleControlApiHandler {
             // stale. The call is internally rate-limited (30s cooldown) and
             // runs asynchronously; the *current* snapshot is used to render
             // this response, but the next request will see fresh data.
-            new Thread(provider::refreshLockStateIfStale, "CloudLockRefresh").start();
+            CLOUD_LOCK_REFRESH_EXECUTOR.execute(provider::refreshLockStateIfStale);
             com.overdrive.app.byd.cloud.VehicleCloudSnapshot cs = provider.getSnapshot();
             if (cs != null && cs.isLockStateFresh() && cs.hasValidLockState()) {
                 cloudAvailable = true;
@@ -1237,7 +1319,7 @@ public class VehicleControlApiHandler {
         // field against the cluster's own readout first.
 
         response.put("timestamp", data.timestamp);
-        HttpResponse.sendJson(out, response.toString());
+        return response;
     }
 
     /**
